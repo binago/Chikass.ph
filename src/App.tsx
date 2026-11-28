@@ -51,17 +51,27 @@ const getCashInStandaloneUrl = (
   return `${window.location.origin}${window.location.pathname}?${params.toString()}`;
 };
 
-const getGcashDirectUrl = (): string => {
+const getGcashIntentUrl = (amount?: number, hostPath = 'com.mynt.gcash/', scheme = 'gcash'): string => {
+  const fallbackUrl = getCashInStandaloneUrl(amount || 150, undefined, { gcash_fallback: '1' });
+  return `intent://${hostPath}#Intent;scheme=${scheme};package=com.globe.gcash.android;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end;`;
+};
+
+const getGcashDirectUrl = (amount?: number): string => {
   const platform = getDevicePlatform();
-  if (platform === 'android' || platform === 'ios') {
+  if (platform === 'android') {
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isAndroidChromium =
+      /chrome|crios|edga|opr|samsungbrowser|brave/i.test(ua) &&
+      !/fbav|fban|messenger|instagram|tiktok|bytedance|firefox/i.test(ua);
+    if (isAndroidChromium) {
+      return getGcashIntentUrl(amount, 'com.mynt.gcash/', 'gcash');
+    }
+    return 'gcash://';
+  }
+  if (platform === 'ios') {
     return 'gcash://';
   }
   return GCASH_WEB_URL;
-};
-
-const getGcashIntentUrl = (amount?: number): string => {
-  const fallbackUrl = getCashInStandaloneUrl(amount || 150, undefined, { gcash_fallback: '1' });
-  return `intent://#Intent;scheme=gcash;package=com.globe.gcash.android;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end;`;
 };
 
 
@@ -3129,8 +3139,10 @@ export default function App() {
                 const neededAmount = callPackage === '1hour' ? 500 : 150;
                 const devicePlatform = getDevicePlatform();
                 const inIframe = isInsideIframe();
-                const directGcashHref = getGcashDirectUrl();
-                const androidIntentHref = getGcashIntentUrl(neededAmount);
+                const directGcashHref = getGcashDirectUrl(neededAmount);
+                const androidIntentDefaultHref = getGcashIntentUrl(neededAmount, '', 'gcash');
+                const androidIntentQrHref = getGcashIntentUrl(neededAmount, 'qr', 'gcash');
+                const androidIntentWebHref = getGcashIntentUrl(neededAmount, 'm.gcash.com/', 'https');
                 const isExternalHttp = directGcashHref.startsWith('http');
 
                 return (
@@ -3187,16 +3199,16 @@ export default function App() {
                         {devicePlatform === 'android' && (
                           <>
                             <a
-                              href={androidIntentHref}
+                              href={androidIntentDefaultHref}
                               target={inIframe ? '_blank' : undefined}
                               rel={inIframe ? 'noopener noreferrer' : undefined}
                               onClick={(e) => handleRecordPendingGcashCashIn(neededAmount, e)}
                               className="px-3 py-1.5 rounded-lg bg-[#162033] hover:bg-[#1f2e47] border border-cyan-500/40 text-[11px] font-bold text-cyan-300"
                             >
-                              GCash Intent Launch
+                              Buksan GCash App
                             </a>
                             <a
-                              href="gcash://qr"
+                              href={androidIntentQrHref}
                               target={inIframe ? '_blank' : undefined}
                               rel={inIframe ? 'noopener noreferrer' : undefined}
                               onClick={(e) => handleRecordPendingGcashCashIn(neededAmount, e)}
@@ -3205,13 +3217,22 @@ export default function App() {
                               Buksan GCash QR
                             </a>
                             <a
-                              href="gcash://com.mynt.gcash"
+                              href={androidIntentWebHref}
                               target={inIframe ? '_blank' : undefined}
                               rel={inIframe ? 'noopener noreferrer' : undefined}
                               onClick={(e) => handleRecordPendingGcashCashIn(neededAmount, e)}
                               className="px-3 py-1.5 rounded-lg bg-[#162033] hover:bg-[#1f2e47] border border-pink-500/40 text-[11px] font-bold text-pink-300"
                             >
                               Alternatibong Launch
+                            </a>
+                            <a
+                              href="gcash://"
+                              target={inIframe ? '_blank' : undefined}
+                              rel={inIframe ? 'noopener noreferrer' : undefined}
+                              onClick={(e) => handleRecordPendingGcashCashIn(neededAmount, e)}
+                              className="px-3 py-1.5 rounded-lg bg-[#162033] hover:bg-[#1f2e47] border border-slate-500/40 text-[11px] font-bold text-slate-300"
+                            >
+                              Direct App Link
                             </a>
                           </>
                         )}
@@ -3266,8 +3287,10 @@ export default function App() {
         const devicePlatform = getDevicePlatform();
         const inIframe = isInsideIframe();
         const activeTopUpAmount = parseInt(gcashTopUpAmount, 10) || 150;
-        const directGcashHref = getGcashDirectUrl();
-        const androidIntentHref = getGcashIntentUrl(activeTopUpAmount);
+        const directGcashHref = getGcashDirectUrl(activeTopUpAmount);
+        const androidIntentDefaultHref = getGcashIntentUrl(activeTopUpAmount, '', 'gcash');
+        const androidIntentQrHref = getGcashIntentUrl(activeTopUpAmount, 'qr', 'gcash');
+        const androidIntentWebHref = getGcashIntentUrl(activeTopUpAmount, 'm.gcash.com/', 'https');
         const isExternalHttp = directGcashHref.startsWith('http');
 
         return (
@@ -3378,12 +3401,12 @@ export default function App() {
                 <div className="bg-emerald-500/15 border-2 border-emerald-400/60 rounded-xl p-3 text-center space-y-2.5">
                   <p className="text-xs font-extrabold text-emerald-300">
                     {isGcashFallbackTriggered
-                      ? '👇 Pindutin ang "Buksan GCash App" sa ibaba para direktang lumabas ang GCash:'
+                      ? '👇 Subukan ang direktang GCash Intent buttons sa ibaba para lumabas ang GCash App:'
                       : '✅ Handa na sa Full Browser! Pindutin ang button sa ibaba para lumabas ang GCash App:'}
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <a
-                      href="gcash://"
+                      href={devicePlatform === 'android' ? directGcashHref : 'gcash://'}
                       onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
                       className="flex-1 min-w-[140px] bg-gradient-to-r from-blue-600 to-cyan-500 hover:opacity-95 text-white font-extrabold py-2.5 px-3 rounded-xl text-xs shadow-lg text-center"
                     >
@@ -3391,11 +3414,11 @@ export default function App() {
                     </a>
                     {devicePlatform === 'android' && (
                       <a
-                        href="gcash://qr"
+                        href={androidIntentDefaultHref}
                         onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
                         className="flex-1 min-w-[130px] bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-2.5 px-3 rounded-xl text-xs shadow-lg text-center"
                       >
-                        📷 Buksan GCash QR
+                        🚀 GCash Intent #2
                       </a>
                     )}
                   </div>
@@ -3424,16 +3447,16 @@ export default function App() {
                     {devicePlatform === 'android' && (
                       <>
                         <a
-                          href={androidIntentHref}
+                          href={androidIntentDefaultHref}
                           target={inIframe ? '_blank' : undefined}
                           rel={inIframe ? 'noopener noreferrer' : undefined}
                           onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
                           className="px-3 py-1.5 rounded-lg bg-[#101521] hover:bg-[#1b2438] border border-cyan-500/40 text-[11px] font-bold text-cyan-300"
                         >
-                          GCash Intent Launch
+                          Buksan GCash App
                         </a>
                         <a
-                          href="gcash://qr"
+                          href={androidIntentQrHref}
                           target={inIframe ? '_blank' : undefined}
                           rel={inIframe ? 'noopener noreferrer' : undefined}
                           onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
@@ -3442,13 +3465,22 @@ export default function App() {
                           Buksan GCash QR
                         </a>
                         <a
-                          href="gcash://com.mynt.gcash"
+                          href={androidIntentWebHref}
                           target={inIframe ? '_blank' : undefined}
                           rel={inIframe ? 'noopener noreferrer' : undefined}
                           onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
                           className="px-3 py-1.5 rounded-lg bg-[#101521] hover:bg-[#1b2438] border border-pink-500/40 text-[11px] font-bold text-pink-300"
                         >
                           Alternatibong Launch
+                        </a>
+                        <a
+                          href="gcash://"
+                          target={inIframe ? '_blank' : undefined}
+                          rel={inIframe ? 'noopener noreferrer' : undefined}
+                          onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
+                          className="px-3 py-1.5 rounded-lg bg-[#101521] hover:bg-[#1b2438] border border-slate-500/40 text-[11px] font-bold text-slate-300"
+                        >
+                          Direct App Link
                         </a>
                       </>
                     )}

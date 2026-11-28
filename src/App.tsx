@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 
 const GCASH_QR_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-11-28-09963c17-b835-465c-8d57-3ec6ebbb5a1c.jpg';
-const GCASH_ANDROID_PACKAGE = 'com.globe.gcash.android';
 const GCASH_WEB_URL = 'https://www.gcash.com/';
 
 const getDevicePlatform = (): 'android' | 'ios' | 'desktop' => {
@@ -30,10 +29,16 @@ const isInsideIframe = (): boolean => {
   }
 };
 
-const getGcashDirectUrl = (): string => {
+const getCashInStandaloneUrl = (amount: number): string => {
+  if (typeof window === 'undefined') return `?cashin=gcash&amount=${amount}`;
+  return `${window.location.origin}${window.location.pathname}?cashin=gcash&amount=${amount}`;
+};
+
+const getGcashDirectUrl = (amount?: number): string => {
   const platform = getDevicePlatform();
   if (platform === 'android') {
-    return `intent://#Intent;scheme=gcash;package=${GCASH_ANDROID_PACKAGE};S.browser_fallback_url=${encodeURIComponent('gcash://')};end;`;
+    const fallbackUrl = getCashInStandaloneUrl(amount || 150);
+    return `intent://app#Intent;scheme=gcash;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end;`;
   }
   if (platform === 'ios') {
     return 'gcash://';
@@ -41,10 +46,6 @@ const getGcashDirectUrl = (): string => {
   return GCASH_WEB_URL;
 };
 
-const getCashInStandaloneUrl = (amount: number): string => {
-  if (typeof window === 'undefined') return `?cashin=gcash&amount=${amount}`;
-  return `${window.location.origin}${window.location.pathname}?cashin=gcash&amount=${amount}`;
-};
 
 const MODEL_ONLINE_PROMO_PIC = 'https://cdn.phototourl.com/anon/2026-11-28-b14074ef-b1e3-4b19-b51c-93d4e6fd0700.jpg';
 const DINA_BAY_PIC = 'https://cdn.phototourl.com/anon/2026-11-28-4df79f43-46c4-4e54-bf82-63ed252e3a8a.jpg';
@@ -3029,7 +3030,7 @@ export default function App() {
                 const neededAmount = callPackage === '1hour' ? 500 : 150;
                 const devicePlatform = getDevicePlatform();
                 const inIframe = isInsideIframe();
-                const directGcashHref = getGcashDirectUrl();
+                const directGcashHref = getGcashDirectUrl(neededAmount);
                 const isExternalHttp = directGcashHref.startsWith('http');
 
                 return (
@@ -3080,6 +3081,16 @@ export default function App() {
                     </button>
                   </div>
 
+                  {devicePlatform === 'android' && !inIframe && (
+                    <a
+                      href="gcash://"
+                      onClick={() => handleRecordPendingGcashCashIn(neededAmount)}
+                      className="inline-block text-[11px] font-bold text-cyan-300 underline hover:text-cyan-200"
+                    >
+                      Buksan direkta ang GCash App
+                    </a>
+                  )}
+
                   {devicePlatform === 'desktop' && (
                     <p className="text-[10px] text-cyan-300">
                       Naka-PC/Desktop ka: I-scan ang QR Code gamit ang GCash app sa cellphone mo, o buksan ang site sa mobile browser para dumiretso sa GCash App.
@@ -3105,9 +3116,9 @@ export default function App() {
       {isGcashSyncModalOpen && maleUser.isRegistered && (() => {
         const devicePlatform = getDevicePlatform();
         const inIframe = isInsideIframe();
-        const directGcashHref = getGcashDirectUrl();
-        const isExternalHttp = directGcashHref.startsWith('http');
         const activeTopUpAmount = parseInt(gcashTopUpAmount, 10) || 150;
+        const directGcashHref = getGcashDirectUrl(activeTopUpAmount);
+        const isExternalHttp = directGcashHref.startsWith('http');
 
         return (
         <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
@@ -3216,9 +3227,9 @@ export default function App() {
 
               {/* DIRECT GCASH APP BUTTON (NO PLAY STORE) */}
               <a
-                href={directGcashHref}
-                target={isExternalHttp ? '_blank' : undefined}
-                rel={isExternalHttp ? 'noopener noreferrer' : undefined}
+                href={inIframe && devicePlatform !== 'desktop' ? getCashInStandaloneUrl(activeTopUpAmount) : directGcashHref}
+                target={inIframe || isExternalHttp ? '_blank' : undefined}
+                rel={inIframe || isExternalHttp ? 'noopener noreferrer' : undefined}
                 onClick={() => handleRecordPendingGcashCashIn(activeTopUpAmount)}
                 className="w-full bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3.5 px-4 rounded-xl text-xs sm:text-sm shadow-lg shadow-blue-500/30 flex items-center justify-center gap-2 transition-transform active:scale-[0.99]"
               >
@@ -3229,6 +3240,18 @@ export default function App() {
                     : `💸 CASH IN — Diretso sa GCash App (₱${activeTopUpAmount}.00)`}
                 </span>
               </a>
+
+              {devicePlatform === 'android' && !inIframe && (
+                <div className="text-center">
+                  <a
+                    href="gcash://"
+                    onClick={() => handleRecordPendingGcashCashIn(activeTopUpAmount)}
+                    className="inline-block text-[11px] font-bold text-cyan-300 underline hover:text-cyan-200"
+                  >
+                    Direktang buksan ang GCash App
+                  </a>
+                </div>
+              )}
 
               <div className="bg-[#101521] border border-[#242e47] rounded-xl p-2.5 text-[11px] text-slate-300 space-y-1">
                 <p className="font-bold text-white">Paano mag-Cash In gamit ang Totoong GCash:</p>

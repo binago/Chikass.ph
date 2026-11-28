@@ -11,8 +11,6 @@ import {
 
 const GCASH_QR_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-11-28-09963c17-b835-465c-8d57-3ec6ebbb5a1c.jpg';
 const GCASH_ANDROID_PACKAGE = 'com.globe.gcash.android';
-const GCASH_PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.globe.gcash.android';
-const GCASH_APP_STORE_URL = 'https://apps.apple.com/ph/app/gcash/id520020791';
 const GCASH_WEB_URL = 'https://www.gcash.com/';
 
 const getDevicePlatform = (): 'android' | 'ios' | 'desktop' => {
@@ -32,10 +30,10 @@ const isInsideIframe = (): boolean => {
   }
 };
 
-const getGcashDeeplinkUrl = (): string => {
+const getGcashDirectUrl = (): string => {
   const platform = getDevicePlatform();
   if (platform === 'android') {
-    return `intent://#Intent;scheme=gcash;package=${GCASH_ANDROID_PACKAGE};S.browser_fallback_url=${encodeURIComponent(GCASH_PLAY_STORE_URL)};end`;
+    return `intent://#Intent;scheme=gcash;package=${GCASH_ANDROID_PACKAGE};S.browser_fallback_url=${encodeURIComponent('gcash://')};end;`;
   }
   if (platform === 'ios') {
     return 'gcash://';
@@ -1703,7 +1701,7 @@ export default function App() {
     } catch {}
   }, [pendingGcashPayments]);
 
-  const handleRecordPendingGcashDeeplink = (overrideAmount?: number) => {
+  const handleRecordPendingGcashCashIn = (overrideAmount?: number) => {
     if (!maleUser.isRegistered) {
       setIsUserRegisterModalOpen(true);
       return;
@@ -1718,7 +1716,7 @@ export default function App() {
       amount,
       modelName: selectedModel.stageName,
       gcashNumber: maleUser.gcashNumber || 'GCash App',
-      refNo: gcashReferenceInput.trim() || 'GCash Deeplink Opened',
+      refNo: gcashReferenceInput.trim() || 'Waiting GCash Payment',
       status: 'Waiting Payment',
       createdAt: new Date().toLocaleTimeString()
     };
@@ -1726,8 +1724,8 @@ export default function App() {
     setPendingGcashPayments(prev => [pendingItem, ...prev]);
     pushAdminNotification(
       'user_cashin',
-      'User GCash Deeplink Cash-In Initiated',
-      `Si @${maleUser.username} ay nagbukas ng GCash Deeplink (₱${amount}.00) para mag-add ng credit.`,
+      'User GCash Cash-In Initiated',
+      `Si @${maleUser.username} ay nagbukas ng GCash App (₱${amount}.00) para mag-add ng credit.`,
       amount
     );
     showToast(`🚀 Binubuksan ang GCash App! Magbayad ng ₱${amount}.00 gamit ang QR Code, tapos i-verify ang Ref No.`, 'success');
@@ -2252,7 +2250,7 @@ export default function App() {
           {maleUser.isRegistered && (
             <button
               onClick={() => handleOpenGcashTopUp(150)}
-              title="Pindutin para mag-laman ng Credit via GCash Deeplink"
+              title="Pindutin para mag-laman ng Credit via GCash"
               className="flex items-center gap-1.5 bg-[#181d2a] hover:bg-[#222a3d] border border-amber-500/40 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold text-amber-400 transition-colors"
             >
               <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -3031,17 +3029,17 @@ export default function App() {
                 const neededAmount = callPackage === '1hour' ? 500 : 150;
                 const devicePlatform = getDevicePlatform();
                 const inIframe = isInsideIframe();
-                const deeplinkHref = getGcashDeeplinkUrl();
-                const isExternalHttp = deeplinkHref.startsWith('http');
+                const directGcashHref = getGcashDirectUrl();
+                const isExternalHttp = directGcashHref.startsWith('http');
 
                 return (
                 <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-4 space-y-3 text-center">
                   <p className="text-xs text-amber-300 font-semibold">
-                    Ang Credit Balance mo ay <strong className="text-white">₱{maleUser.balanceCredit}.00</strong>. Pindutin ang <strong>GCash Deeplink</strong> sa ibaba para dumiretso sa mismong GCash app at magbayad gamit ang QR Code para kay <strong className="text-pink-400">{selectedModel.stageName}</strong>.
+                    Ang Credit Balance mo ay <strong className="text-white">₱{maleUser.balanceCredit}.00</strong>. I-save ang GCash QR Code sa ibaba o pindutin ang <strong>CASH IN</strong> para dumiretso sa mismong GCash app at makabayad para kay <strong className="text-pink-400">{selectedModel.stageName}</strong>.
                   </p>
 
-                  {/* QR CODE IMAGE FOR USER PAYMENT */}
-                  <div className="bg-white rounded-2xl p-2.5 w-48 mx-auto shadow-xl border-2 border-cyan-400">
+                  {/* LARGE QR CODE IMAGE FOR USER PAYMENT */}
+                  <div className="bg-white rounded-2xl p-3.5 w-64 sm:w-72 mx-auto shadow-2xl border-2 border-cyan-400">
                     <img
                       src={GCASH_QR_IMAGE_URL}
                       alt="GCash Payment QR Code"
@@ -3053,19 +3051,19 @@ export default function App() {
                       download="CHIKAS_GCASH_QR.jpg"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-[10px] font-black text-blue-700 hover:underline flex items-center justify-center gap-1 mt-1"
+                      className="mt-2 w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow"
                     >
-                      <Download className="w-3 h-3" />
-                      <span>I-SAVE ANG QR (UPLOAD SA GCASH)</span>
+                      <Download className="w-3.5 h-3.5" />
+                      <span>I-SAVE ANG QR CODE</span>
                     </a>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <a
-                      href={inIframe && devicePlatform !== 'desktop' ? getCashInStandaloneUrl(neededAmount) : deeplinkHref}
+                      href={inIframe && devicePlatform !== 'desktop' ? getCashInStandaloneUrl(neededAmount) : directGcashHref}
                       target={inIframe || isExternalHttp ? '_blank' : undefined}
                       rel="noopener noreferrer"
-                      onClick={() => handleRecordPendingGcashDeeplink(neededAmount)}
+                      onClick={() => handleRecordPendingGcashCashIn(neededAmount)}
                       className="w-full bg-gradient-to-r from-blue-600 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3 px-3 rounded-xl text-xs shadow-lg flex items-center justify-center gap-2"
                     >
                       <Wallet className="w-4 h-4" />
@@ -3103,17 +3101,17 @@ export default function App() {
         </div>
       )}
 
-      {/* 2B. GCASH TOP-UP DEEPLINK & QR PAYMENT MODAL */}
+      {/* 2B. GCASH DIRECT CASH-IN & QR PAYMENT MODAL */}
       {isGcashSyncModalOpen && maleUser.isRegistered && (() => {
         const devicePlatform = getDevicePlatform();
         const inIframe = isInsideIframe();
-        const deeplinkHref = getGcashDeeplinkUrl();
-        const isExternalHttp = deeplinkHref.startsWith('http');
+        const directGcashHref = getGcashDirectUrl();
+        const isExternalHttp = directGcashHref.startsWith('http');
         const activeTopUpAmount = parseInt(gcashTopUpAmount, 10) || 150;
 
         return (
         <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#121620] border border-cyan-500/40 rounded-2xl w-full max-w-md p-6 space-y-5 shadow-2xl relative my-8">
+          <div className="bg-[#121620] border border-cyan-500/40 rounded-2xl w-full max-w-lg p-6 space-y-5 shadow-2xl relative my-8">
             <div className="flex items-center justify-between border-b border-[#212635] pb-3">
               <button 
                 onClick={() => setIsGcashSyncModalOpen(false)}
@@ -3122,7 +3120,7 @@ export default function App() {
                 <ArrowLeft className="w-4 h-4" /> Balik
               </button>
               <span className="text-[11px] font-extrabold text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-2.5 py-1 rounded-lg">
-                GCash Deeplink Active
+                Direct GCash Cash-In
               </span>
               <button 
                 onClick={() => setIsGcashSyncModalOpen(false)}
@@ -3135,7 +3133,7 @@ export default function App() {
             <div className="text-center space-y-1.5">
               <h2 className="text-xl font-black text-white">GCash Direct Cash-In</h2>
               <p className="text-xs text-slate-300">
-                Piliin ang halaga, i-save/i-scan ang official QR Code, at pindutin ang <strong>GCash Deeplink</strong> para dumiretso sa totoong GCash app at magbayad.
+                Piliin ang halaga, i-save o i-scan ang official QR Code, at pindutin ang <strong>CASH IN</strong> button para dumiretso sa totoong GCash app.
               </p>
               <div className="text-xs font-bold text-amber-400">
                 Current Credit: ₱{maleUser.balanceCredit}.00
@@ -3174,13 +3172,13 @@ export default function App() {
               />
             </div>
 
-            {/* STEP 2: PROMINENT GCASH QR CODE + DIRECT DEEPLINK LAUNCH */}
-            <div className="bg-[#161c2a] border border-cyan-500/35 rounded-2xl p-4 space-y-3">
+            {/* STEP 2: LARGE GCASH QR CODE + DIRECT GCASH LAUNCH */}
+            <div className="bg-[#161c2a] border border-cyan-500/35 rounded-2xl p-4 space-y-3.5">
               <span className="text-xs font-bold text-cyan-300 block text-center">
                 2. I-save / I-scan ang QR Code at Buksan ang GCash App
               </span>
 
-              <div className="bg-white rounded-2xl p-3 w-52 mx-auto shadow-2xl border-2 border-cyan-400 text-center space-y-1.5">
+              <div className="bg-white rounded-2xl p-4 w-72 sm:w-80 mx-auto shadow-2xl border-2 border-cyan-400 text-center space-y-2.5">
                 <img
                   src={GCASH_QR_IMAGE_URL}
                   alt="Official CHIKAS.PH GCash QR Code"
@@ -3192,17 +3190,17 @@ export default function App() {
                   download="CHIKAS_GCASH_QR.jpg"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-extrabold text-blue-700 hover:underline"
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold py-2.5 px-3 rounded-xl inline-flex items-center justify-center gap-1.5 shadow"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>I-save ang QR (Para sa Upload QR)</span>
+                  <Download className="w-4 h-4" />
+                  <span>I-SAVE ANG QR CODE (PARA SA UPLOAD QR)</span>
                 </a>
               </div>
 
               {inIframe && devicePlatform !== 'desktop' && (
                 <div className="bg-blue-500/15 border border-blue-400/40 rounded-xl p-2.5 text-center space-y-2">
                   <p className="text-[11px] text-blue-200 font-semibold">
-                    Naka-preview frame ka — buksan sa full mobile browser para agad mag-launch ang GCash App:
+                    Buksan sa full mobile browser kung hindi nag-open ang GCash App mula sa preview:
                   </p>
                   <a
                     href={getCashInStandaloneUrl(activeTopUpAmount)}
@@ -3211,18 +3209,18 @@ export default function App() {
                     className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-2.5 px-3 rounded-xl text-xs shadow flex items-center justify-center gap-1.5"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Buksan sa Full Browser + GCash Deeplink</span>
+                    <span>Buksan sa Full Browser para mag-GCash</span>
                   </a>
                 </div>
               )}
 
-              {/* PRIMARY PLATFORM-AWARE GCASH DEEPLINK */}
+              {/* DIRECT GCASH APP BUTTON (NO PLAY STORE) */}
               <a
-                href={deeplinkHref}
+                href={directGcashHref}
                 target={isExternalHttp ? '_blank' : undefined}
                 rel={isExternalHttp ? 'noopener noreferrer' : undefined}
-                onClick={() => handleRecordPendingGcashDeeplink(activeTopUpAmount)}
-                className="w-full bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3.5 px-4 rounded-xl text-xs shadow-lg shadow-blue-500/30 flex items-center justify-center gap-2 transition-transform active:scale-[0.99]"
+                onClick={() => handleRecordPendingGcashCashIn(activeTopUpAmount)}
+                className="w-full bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3.5 px-4 rounded-xl text-xs sm:text-sm shadow-lg shadow-blue-500/30 flex items-center justify-center gap-2 transition-transform active:scale-[0.99]"
               >
                 <Wallet className="w-4 h-4" />
                 <span>
@@ -3232,40 +3230,9 @@ export default function App() {
                 </span>
               </a>
 
-              {/* DIRECT FALLBACK DEEPLINK CONTROLS */}
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-1">
-                <a
-                  href="gcash://"
-                  onClick={() => handleRecordPendingGcashDeeplink(activeTopUpAmount)}
-                  className="text-cyan-400 hover:underline font-semibold flex items-center gap-1"
-                >
-                  <ExternalLink className="w-3 h-3" /> Direct gcash:// App Link
-                </a>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(devicePlatform === 'android' ? deeplinkHref : 'gcash://');
-                    showToast('Copied GCash App Deeplink!', 'success');
-                  }}
-                  className="text-slate-300 hover:text-white font-semibold flex items-center gap-1"
-                >
-                  <Copy className="w-3 h-3" /> Copy Deeplink
-                </button>
-
-                <a
-                  href={devicePlatform === 'ios' ? GCASH_APP_STORE_URL : GCASH_PLAY_STORE_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-amber-300 hover:underline font-semibold"
-                >
-                  Install GCash
-                </a>
-              </div>
-
               <div className="bg-[#101521] border border-[#242e47] rounded-xl p-2.5 text-[11px] text-slate-300 space-y-1">
                 <p className="font-bold text-white">Paano mag-Cash In gamit ang Totoong GCash:</p>
-                <p>1. I-save ang QR Code sa itaas (o i-scan mula sa ibang device).</p>
+                <p>1. Pindutin ang <strong>I-SAVE ANG QR CODE</strong> sa itaas (o i-scan mula sa ibang cellphone).</p>
                 <p>2. Pindutin ang <strong>CASH IN — Diretso sa GCash App</strong>.</p>
                 <p>3. Sa GCash App, pindutin ang <strong>QR → Upload QR</strong>, ilagay ang <strong>₱{activeTopUpAmount}.00</strong>, at magbayad.</p>
                 <p>4. Ilagay ang <strong>GCash Reference Number</strong> sa ibaba para pumasok ang Credit.</p>
@@ -4769,14 +4736,14 @@ export default function App() {
               </div>
             )}
 
-            {/* BOX 4: USER GCASH DEEPLINK CASH-IN PAYMENTS */}
+            {/* BOX 4: USER GCASH CASH-IN PAYMENTS */}
             {adminActiveTab === 'user_cashin' && (
               <div className="bg-[#181d2a] p-5 rounded-2xl border border-cyan-500/40 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252e44] pb-3">
                   <div className="flex items-center gap-2.5">
                     <QrCode className="w-5 h-5 text-cyan-400" />
                     <div>
-                      <h3 className="text-sm font-black text-white">User GCash QR & Deeplink Cash-In Payments Box</h3>
+                      <h3 className="text-sm font-black text-white">User GCash QR Cash-In Payments Box</h3>
                       <p className="text-xs text-slate-400">I-confirm ang natanggap na GCash payment ng user para pumasok ang credit sa account nila</p>
                     </div>
                   </div>

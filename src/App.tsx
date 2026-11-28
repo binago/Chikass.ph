@@ -37,8 +37,15 @@ const getCashInStandaloneUrl = (amount: number): string => {
 const getGcashDirectUrl = (amount?: number): string => {
   const platform = getDevicePlatform();
   if (platform === 'android') {
-    const fallbackUrl = getCashInStandaloneUrl(amount || 150);
-    return `intent://app#Intent;scheme=gcash;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end;`;
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isAndroidChromium =
+      /chrome|crios|edga|opr|samsungbrowser|brave/i.test(ua) &&
+      !/fbav|fban|messenger|instagram|tiktok|bytedance|firefox/i.test(ua);
+    if (isAndroidChromium) {
+      const fallbackUrl = getCashInStandaloneUrl(amount || 150);
+      return `intent://#Intent;scheme=gcash;package=com.globe.gcash.android;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end;`;
+    }
+    return 'gcash://';
   }
   if (platform === 'ios') {
     return 'gcash://';
@@ -1702,8 +1709,9 @@ export default function App() {
     } catch {}
   }, [pendingGcashPayments]);
 
-  const handleRecordPendingGcashCashIn = (overrideAmount?: number) => {
+  const handleRecordPendingGcashCashIn = (overrideAmount?: number, e?: React.MouseEvent) => {
     if (!maleUser.isRegistered) {
+      e?.preventDefault();
       setIsUserRegisterModalOpen(true);
       return;
     }
@@ -2184,7 +2192,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0b0d12] text-[#f1f5f9] flex flex-col font-sans selection:bg-[#ff007f] selection:text-white">
+    <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#0b0d12] text-[#f1f5f9] flex flex-col font-sans selection:bg-[#ff007f] selection:text-white">
       
       {/* IN-APP TOAST NOTIFICATION */}
       {toastNotice && (
@@ -2195,7 +2203,7 @@ export default function App() {
               : 'bg-red-950/95 border-red-500 text-red-200'
           }`}>
             <span>{toastNotice.text}</span>
-            <button onClick={() => setToastNotice(null)} className="p-1 hover:opacity-80">
+            <button onClick={() => setToastNotice(null)} className="p-1 hover:opacity-80 shrink-0">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -2204,8 +2212,8 @@ export default function App() {
 
       {/* 18+ AGE VERIFICATION GATE MODAL */}
       {!isAgeVerified && (
-        <div className="fixed inset-0 z-50 bg-black/95 backdrop-blur-xl flex items-center justify-center p-4">
-          <div className="bg-[#121622] border-2 border-pink-500/50 rounded-3xl w-full max-w-md p-8 space-y-6 shadow-2xl text-center relative">
+        <div className="fixed inset-0 z-50 bg-black/95 backdrop-blur-xl flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-[#121622] border-2 border-pink-500/50 rounded-3xl w-full max-w-md max-h-[92dvh] overflow-y-auto p-6 sm:p-8 space-y-5 sm:space-y-6 shadow-2xl text-center relative">
             <div className="w-16 h-16 bg-gradient-to-tr from-pink-600 to-rose-600 rounded-2xl mx-auto flex items-center justify-center shadow-lg shadow-pink-600/40">
               <ShieldAlert className="w-8 h-8 text-white" />
             </div>
@@ -2240,25 +2248,25 @@ export default function App() {
       )}
 
       {/* TOP NAVIGATION BAR */}
-      <header className="sticky top-0 z-40 bg-[#0f1219]/95 backdrop-blur-md border-b border-[#212635] px-4 lg:px-8 py-3 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-40 bg-[#0f1219]/95 backdrop-blur-md border-b border-[#212635] px-3 sm:px-4 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
         {/* Brand Zone with 5-Click Easter Egg on TV Logo */}
-        <div className="flex items-center gap-3 shrink-0">
-          <div onClick={handleLogoClick} className="flex items-center gap-2 group cursor-pointer" title="Click 5 times for Admin Dashboard">
-            <div className="bg-gradient-to-r from-[#ff007f] to-[#00a2ff] p-2 rounded-xl shadow-lg shadow-[#ff007f]/20 group-hover:scale-105 transition-transform">
-              <Tv className="w-6 h-6 text-white" />
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+          <div onClick={handleLogoClick} className="flex items-center gap-1.5 sm:gap-2 group cursor-pointer" title="Click 5 times for Admin Dashboard">
+            <div className="bg-gradient-to-r from-[#ff007f] to-[#00a2ff] p-1.5 sm:p-2 rounded-xl shadow-lg shadow-[#ff007f]/20 group-hover:scale-105 transition-transform shrink-0">
+              <Tv className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
             </div>
-            <div className="flex flex-col">
-              <span className="text-xl lg:text-2xl font-black tracking-tight flex items-center">
-                <span className="text-white bg-slate-900 px-2 py-0.5 rounded-l-lg border-y border-l border-slate-700">CHIKAS</span>
-                <span className="text-white bg-gradient-to-r from-[#ff007f] to-[#00a2ff] px-2.5 py-0.5 rounded-r-lg shadow-sm">.PH</span>
+            <div className="flex flex-col min-w-0">
+              <span className="text-base sm:text-xl lg:text-2xl font-black tracking-tight flex items-center whitespace-nowrap">
+                <span className="text-white bg-slate-900 px-1.5 sm:px-2 py-0.5 rounded-l-lg border-y border-l border-slate-700">CHIKAS</span>
+                <span className="text-white bg-gradient-to-r from-[#ff007f] to-[#00a2ff] px-1.5 sm:px-2.5 py-0.5 rounded-r-lg shadow-sm">.PH</span>
               </span>
-              <span className="text-[10px] text-pink-400 font-semibold tracking-wider uppercase">Live Video Call 18+</span>
+              <span className="text-[9px] sm:text-[10px] text-pink-400 font-semibold tracking-wider uppercase whitespace-nowrap">Live Video Call 18+</span>
             </div>
           </div>
         </div>
 
         {/* Center Search Zone */}
-        <div className="flex-1 max-w-2xl hidden md:flex items-center relative">
+        <div className="flex-1 max-w-2xl hidden md:flex items-center relative min-w-0">
           <input 
             type="text"
             value={searchQuery}
@@ -2266,22 +2274,22 @@ export default function App() {
             placeholder="Search live models, videos..."
             className="w-full bg-[#161b26] border border-[#2d3548] rounded-l-full py-2.5 pl-5 pr-4 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-[#ff007f] transition-colors"
           />
-          <button className="bg-gradient-to-r from-[#ff007f] to-[#ff3399] hover:from-[#e0006f] hover:to-[#e02888] text-white px-6 rounded-r-full font-semibold flex items-center justify-center transition-all shadow-md shadow-[#ff007f]/20">
+          <button className="bg-gradient-to-r from-[#ff007f] to-[#ff3399] hover:from-[#e0006f] hover:to-[#e02888] text-white px-6 py-2.5 rounded-r-full font-semibold flex items-center justify-center transition-all shadow-md shadow-[#ff007f]/20 shrink-0">
             <Search className="w-4 h-4" />
           </button>
         </div>
 
         {/* Right Actions Zone */}
-        <div className="flex items-center gap-3 shrink-0 relative">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3 shrink-0 relative">
           
           {/* MALE USER CREDIT BALANCE DISPLAY (Visible on Mobile & Desktop) */}
           {maleUser.isRegistered && (
             <button
               onClick={() => handleOpenGcashTopUp(150)}
               title="Pindutin para mag-laman ng Credit via GCash"
-              className="flex items-center gap-1.5 bg-[#181d2a] hover:bg-[#222a3d] border border-amber-500/40 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold text-amber-400 transition-colors"
+              className="flex items-center gap-1 sm:gap-1.5 bg-[#181d2a] hover:bg-[#222a3d] border border-amber-500/40 px-2 sm:px-3 py-1.5 min-h-[38px] sm:min-h-[40px] rounded-xl text-[11px] sm:text-xs font-bold text-amber-400 transition-colors whitespace-nowrap shrink-0 tabular-nums"
             >
-              <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span>₱{maleUser.balanceCredit}.00</span>
               <span className="hidden md:inline text-cyan-300">+ Cash In</span>
             </button>
@@ -2290,36 +2298,38 @@ export default function App() {
           {/* RANDOM VIDEO CALL */}
           <button
             onClick={handleOpenRandomCall}
-            className="flex items-center gap-1.5 bg-[#182032] hover:bg-[#222c44] border border-cyan-500/50 text-cyan-300 px-3 py-2 rounded-xl font-bold text-xs lg:text-sm shadow transition-all"
+            aria-label="Random Video Call"
+            className="flex items-center justify-center gap-1.5 bg-[#182032] hover:bg-[#222c44] border border-cyan-500/50 text-cyan-300 px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl font-bold text-xs lg:text-sm shadow transition-all whitespace-nowrap shrink-0"
           >
-            <Shuffle className="w-4 h-4 text-cyan-400" />
+            <Shuffle className="w-4 h-4 text-cyan-400 shrink-0" />
             <span className="hidden sm:inline">Random Call</span>
           </button>
 
           {/* AVAIL VIDEO CALL */}
           <button 
             onClick={handleAvailVideoCall}
-            className="flex items-center gap-2 bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-90 text-white px-4 py-2 rounded-xl font-bold text-xs lg:text-sm shadow-lg shadow-pink-600/30 transition-all hover:scale-105 animate-pulse"
+            className="flex items-center justify-center gap-1.5 sm:gap-2 bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-90 text-white px-2.5 sm:px-4 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl font-bold text-[11px] sm:text-xs lg:text-sm shadow-lg shadow-pink-600/30 transition-all hover:scale-105 animate-pulse whitespace-nowrap shrink-0"
           >
-            <Video className="w-4 h-4 fill-white" />
-            <span>{hasAvailVideoCall ? 'VIP Active ✅' : 'AVAIL VIDEO CALL'}</span>
+            <Video className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-white shrink-0" />
+            <span className="sm:hidden">{hasAvailVideoCall ? 'VIP ✅' : 'CALL'}</span>
+            <span className="hidden sm:inline">{hasAvailVideoCall ? 'VIP Active ✅' : 'AVAIL VIDEO CALL'}</span>
           </button>
 
           {/* REGISTER AS MODEL / GO LIVE (MODELS ONLY) */}
           {loggedInModelId && !maleUser.isRegistered ? (
             <button 
               onClick={handleOpenModelDashboard}
-              className="hidden sm:flex items-center gap-2 bg-[#1f2636] hover:bg-[#2a3348] text-amber-400 px-3.5 py-2 rounded-xl font-bold text-xs lg:text-sm border border-amber-500/40 transition-all"
+              className="hidden lg:flex items-center gap-2 bg-[#1f2636] hover:bg-[#2a3348] text-amber-400 px-3.5 py-2 min-h-[40px] rounded-xl font-bold text-xs lg:text-sm border border-amber-500/40 transition-all whitespace-nowrap shrink-0"
             >
-              <Radio className="w-4 h-4 text-red-500 animate-pulse" />
+              <Radio className="w-4 h-4 text-red-500 animate-pulse shrink-0" />
               <span>{isModelLiveBroadcast ? '🔴 LIVE NOW (Model)' : 'Go Live / Model Studio'}</span>
             </button>
           ) : !maleUser.isRegistered ? (
             <button 
               onClick={() => setIsModelRegisterModalOpen(true)}
-              className="hidden sm:flex items-center gap-2 bg-[#1f2636] hover:bg-[#2a3348] text-white px-3.5 py-2 rounded-xl font-medium text-xs lg:text-sm border border-[#323d54] transition-all"
+              className="hidden lg:flex items-center gap-2 bg-[#1f2636] hover:bg-[#2a3348] text-white px-3.5 py-2 min-h-[40px] rounded-xl font-medium text-xs lg:text-sm border border-[#323d54] transition-all whitespace-nowrap shrink-0"
             >
-              <UserPlus className="w-4 h-4 text-pink-400" />
+              <UserPlus className="w-4 h-4 text-pink-400 shrink-0" />
               <span>Register as Model</span>
             </button>
           ) : null}
@@ -2337,7 +2347,8 @@ export default function App() {
                 <>
                   <button 
                     onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-                    className="w-10 h-10 rounded-full bg-gradient-to-tr from-pink-500 to-cyan-400 p-0.5 flex items-center justify-center shadow-md cursor-pointer hover:scale-105 transition-transform focus:outline-none"
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-tr from-pink-500 to-cyan-400 p-0.5 flex items-center justify-center shadow-md cursor-pointer hover:scale-105 transition-transform focus:outline-none shrink-0"
+                    aria-label="Account Menu"
                   >
                     {activeProfilePic ? (
                       <img 
@@ -2348,14 +2359,14 @@ export default function App() {
                       />
                     ) : (
                       <div className="w-full h-full rounded-full bg-[#121622] flex items-center justify-center text-white">
-                        <User className="w-5 h-5 text-slate-300" />
+                        <User className="w-4 h-4 sm:w-5 sm:h-5 text-slate-300" />
                       </div>
                     )}
                   </button>
 
                   {/* Profile Dropdown Menu */}
                   {isProfileMenuOpen && (
-                    <div className="absolute right-0 mt-2 w-64 bg-[#141925] border border-[#263148] rounded-2xl shadow-2xl py-2 z-50 text-slate-200 divide-y divide-[#212a3d]">
+                    <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] bg-[#141925] border border-[#263148] rounded-2xl shadow-2xl py-2 z-50 text-slate-200 divide-y divide-[#212a3d]">
                       <div className="px-4 py-3 flex items-center gap-3">
                         <div className="w-10 h-10 rounded-full border border-pink-500 overflow-hidden bg-[#121622] flex items-center justify-center shrink-0">
                           {activeProfilePic ? (
@@ -2548,12 +2559,12 @@ export default function App() {
       </div>
 
       {/* CATEGORIES / FILTER PILLS BAR */}
-      <div className="bg-[#0f1219] border-b border-[#212635] px-4 lg:px-8 py-2.5 overflow-x-auto whitespace-nowrap scrollbar-none flex items-center gap-2">
+      <div className="bg-[#0f1219] border-b border-[#212635] px-3 sm:px-4 lg:px-8 py-2.5 overflow-x-auto whitespace-nowrap scrollbar-none flex items-center gap-2">
         {CATEGORIES.map(category => (
           <button
             key={category}
             onClick={() => setSelectedCategory(category)}
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 ${
+            className={`px-3.5 sm:px-4 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold transition-all shrink-0 ${
               selectedCategory === category
                 ? 'bg-gradient-to-r from-[#ff007f] to-[#ff3399] text-white shadow-md shadow-[#ff007f]/30'
                 : 'bg-[#181f2d] text-slate-300 hover:bg-[#222a3d] hover:text-white border border-[#273044]'
@@ -2565,20 +2576,20 @@ export default function App() {
       </div>
 
       {/* MAIN CONTAINER */}
-      <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 lg:px-8 py-6 flex flex-col gap-8">
+      <main className="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-4 lg:px-8 py-4 sm:py-6 flex flex-col gap-6 sm:gap-8 min-w-0">
 
         {/* MULTI-COLUMN LIVE MODELS GRID */}
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#212635] pb-3">
-            <div className="flex items-center gap-2">
-              <div className="w-3 h-3 rounded-full bg-red-600 animate-pulse"></div>
-              <span className="text-xs text-emerald-400 font-bold bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/30">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-3 h-3 rounded-full bg-red-600 animate-pulse shrink-0"></div>
+              <span className="text-[11px] sm:text-xs text-emerald-400 font-bold bg-emerald-500/10 px-2.5 sm:px-3 py-1 rounded-full border border-emerald-500/30 truncate tabular-nums">
                 {simulatedLiveCount.toLocaleString()} Models Broadcasting Live
               </span>
             </div>
             <button
               onClick={handleOpenRandomCall}
-              className="flex items-center gap-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:opacity-95 text-white px-3.5 py-1.5 rounded-xl text-xs font-extrabold shadow-md shadow-cyan-500/20 transition-all"
+              className="flex items-center gap-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:opacity-95 text-white px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-extrabold shadow-md shadow-cyan-500/20 transition-all shrink-0"
             >
               <Shuffle className="w-3.5 h-3.5" />
               <span>Random Video Call</span>
@@ -2586,7 +2597,7 @@ export default function App() {
           </div>
 
           {/* Multi-Screen Grid of All Available Models */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3">
             {[...modelsList]
               .sort((a, b) => Number(b.isOnline) - Number(a.isOnline))
               .map(model => {
@@ -2662,49 +2673,49 @@ export default function App() {
         </section>
 
         {/* PROMINENT AVAIL VIDEO CALL BANNER */}
-        <section className="bg-gradient-to-r from-[#1c1226] via-[#161b28] to-[#121b2b] rounded-2xl border border-pink-500/30 p-6 lg:p-8 shadow-2xl flex flex-col md:flex-row items-center justify-between gap-6 relative overflow-hidden">
+        <section className="bg-gradient-to-r from-[#1c1226] via-[#161b28] to-[#121b2b] rounded-2xl border border-pink-500/30 p-4 sm:p-6 lg:p-8 shadow-2xl flex flex-col md:flex-row items-center justify-between gap-5 sm:gap-6 relative overflow-hidden">
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-pink-500/10 via-transparent to-cyan-500/10 pointer-events-none"></div>
           
-          <div className="space-y-3 z-10 text-center md:text-left">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-pink-500/15 border border-pink-500/30 text-pink-400 text-xs font-bold uppercase tracking-wider">
-              <Video className="w-3.5 h-3.5" />
-              <span>PRIVATE SOLO 1 HOUR (₱500) OR 15 MINUTES (₱150)</span>
+          <div className="space-y-3 z-10 text-center md:text-left min-w-0">
+            <div className="inline-flex items-center justify-center gap-2 px-3 py-1 rounded-full bg-pink-500/15 border border-pink-500/30 text-pink-400 text-[10px] sm:text-xs font-bold uppercase tracking-wider max-w-full">
+              <Video className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate sm:whitespace-normal">PRIVATE SOLO 1 HOUR (₱500) OR 15 MINUTES (₱150)</span>
             </div>
-            <h2 className="text-2xl lg:text-4xl font-black text-white">
+            <h2 className="text-xl sm:text-2xl lg:text-4xl font-black text-white leading-tight [text-wrap:balance]">
               Pumili ng Online & Live Model para sa <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#ff007f] to-[#00a2ff]">Private Video Call</span>!
             </h2>
-            <p className="text-xs lg:text-sm text-slate-300 max-w-xl">
+            <p className="text-xs lg:text-sm text-slate-300 max-w-xl mx-auto md:mx-0">
               {hasAvailVideoCall ? '✅ VIP Pass Active! Ang mga live models ay unblurred na.' : '🔒 Piliin ang iyong modelong naka-Online at mag-avail ng 15 mins (₱150) o Private Solo 1 Hour (₱500).'}
             </p>
           </div>
 
-          <div className="z-10 shrink-0 flex flex-col gap-2 items-center">
+          <div className="z-10 shrink-0 w-full md:w-auto flex flex-col gap-2 items-center">
             <button 
               onClick={handleAvailVideoCall}
-              className="flex items-center gap-3 bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-95 text-white px-8 py-4 rounded-2xl font-extrabold text-sm lg:text-base shadow-xl shadow-pink-600/40 transform hover:scale-105 transition-all"
+              className="w-full md:w-auto flex items-center justify-center gap-2.5 sm:gap-3 bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-95 text-white px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-extrabold text-xs sm:text-sm lg:text-base shadow-xl shadow-pink-600/40 transform hover:scale-105 transition-all"
             >
-              <Video className="w-5 h-5 fill-white animate-bounce" />
+              <Video className="w-5 h-5 fill-white animate-bounce shrink-0" />
               <span>{hasAvailVideoCall ? 'Simulan ang Video Call Now 🎥' : 'AVAIL PRIVATE VIDEO CALL'}</span>
             </button>
-            <span className="text-[10px] text-slate-400">Credit Balance: ₱{maleUser.balanceCredit}.00</span>
+            <span className="text-[10px] text-slate-400 tabular-nums">Credit Balance: ₱{maleUser.balanceCredit}.00</span>
           </div>
         </section>
 
         {/* VIDEOS & LIVE MODELS SECTION HEADER */}
-        <div className="flex items-center justify-between border-b border-[#212635] pb-4">
-          <div className="flex items-center gap-3">
-            <div className="bg-pink-500/10 p-2 rounded-lg text-pink-500 border border-pink-500/20">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#212635] pb-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="bg-pink-500/10 p-2 rounded-lg text-pink-500 border border-pink-500/20 shrink-0">
               <Flame className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-xl lg:text-2xl font-extrabold text-white">Featured Videos & Streams</h2>
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl lg:text-2xl font-extrabold text-white">Featured Videos & Streams</h2>
               <p className="text-xs text-slate-400">
                 {hasAvailVideoCall ? 'VIP Unlocked: Full HD Clear Previews' : '🔒 Previews are blurred until registration & payment'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
+          <div className="flex items-center gap-2 text-xs font-medium text-slate-400 shrink-0">
             <span>Filter:</span>
             <span className="text-pink-400 font-semibold">{selectedCategory}</span>
           </div>
@@ -2712,7 +2723,7 @@ export default function App() {
 
         {/* VIDEO & LIVE MODEL GRID WITH BLUR LOGIC */}
         {filteredVideos.length === 0 ? (
-          <div className="py-20 text-center flex flex-col items-center justify-center gap-3 bg-[#121620] rounded-2xl border border-[#212635]">
+          <div className="py-16 sm:py-20 text-center flex flex-col items-center justify-center gap-3 bg-[#121620] rounded-2xl border border-[#212635] px-4">
             <Search className="w-10 h-10 text-slate-500" />
             <h3 className="text-lg font-bold text-white">No items found</h3>
             <button 
@@ -2723,7 +2734,7 @@ export default function App() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
             {filteredVideos.map(video => {
               const isBlurred = !hasAvailVideoCall && video.isLiveModel;
               const matchingModel = modelsList.find(m => m.stageName === video.creator);
@@ -2829,10 +2840,10 @@ export default function App() {
       </main>
 
       {/* FOOTER */}
-      <footer className="mt-auto bg-[#090b10] border-t border-[#1d2331] py-8 px-4 lg:px-8 text-xs text-slate-400">
-        <div className="max-w-[1600px] mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
+      <footer className="mt-auto bg-[#090b10] border-t border-[#1d2331] py-7 sm:py-8 px-4 sm:px-6 lg:px-8 text-xs text-slate-400">
+        <div className="max-w-[1600px] mx-auto flex flex-col md:flex-row items-center justify-between gap-5 sm:gap-6 text-center md:text-left">
           <div className="flex items-center gap-3">
-            <div className="bg-gradient-to-r from-[#ff007f] to-[#00a2ff] p-1.5 rounded-lg text-white font-black text-sm">
+            <div className="bg-gradient-to-r from-[#ff007f] to-[#00a2ff] p-1.5 rounded-lg text-white font-black text-sm shrink-0">
               CH
             </div>
             <div>
@@ -2841,12 +2852,12 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-6 text-slate-400 font-medium">
-            <a href="#" className="hover:text-pink-400 transition-colors">Privacy Policy</a>
-            <a href="#" className="hover:text-pink-400 transition-colors">Terms of Service</a>
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2.5 text-slate-400 font-medium">
+            <a href="#" className="hover:text-pink-400 transition-colors py-1">Privacy Policy</a>
+            <a href="#" className="hover:text-pink-400 transition-colors py-1">Terms of Service</a>
             <a 
               href="#" 
-              className="hover:text-pink-400 transition-colors" 
+              className="hover:text-pink-400 transition-colors py-1" 
               onClick={(e) => {
                 e.preventDefault();
                 handleOpenModelDashboard();
@@ -2854,11 +2865,11 @@ export default function App() {
             >
               Model Payout Dashboard
             </a>
-            <a href="#" className="hover:text-pink-400 transition-colors">Contact Us</a>
+            <a href="#" className="hover:text-pink-400 transition-colors py-1">Contact Us</a>
           </div>
 
-          <div className="flex items-center gap-3 bg-[#131824] px-4 py-2 rounded-xl border border-[#212838] text-white">
-            <Globe className="w-4 h-4 text-pink-400" />
+          <div className="flex items-center gap-2.5 bg-[#131824] px-4 py-2 rounded-xl border border-[#212838] text-white shrink-0">
+            <Globe className="w-4 h-4 text-pink-400 shrink-0" />
             <span className="font-semibold text-xs">Philippines (18+ Verified)</span>
           </div>
         </div>
@@ -2866,26 +2877,30 @@ export default function App() {
 
       {/* 1. MALE USER REGISTRATION MODAL */}
       {isUserRegisterModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#121620] border border-cyan-500/40 rounded-2xl w-full max-w-md p-6 space-y-6 shadow-2xl relative my-8">
-            <div className="flex items-center justify-between border-b border-[#212635] pb-3">
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#121620] border border-cyan-500/40 rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
+            <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button 
+                type="button"
                 onClick={() => setIsUserRegisterModalOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
                 <ArrowLeft className="w-4 h-4" /> Balik
               </button>
               <button 
+                type="button"
                 onClick={() => setIsUserRegisterModalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
+                aria-label="Isara"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
             <div className="text-center space-y-2">
-              <div className="w-16 h-16 bg-gradient-to-tr from-cyan-500 to-blue-600 rounded-full mx-auto flex items-center justify-center shadow-xl shadow-cyan-500/30">
-                <UserPlus className="w-8 h-8 text-white" />
+              <div className="w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-tr from-cyan-500 to-blue-600 rounded-full mx-auto flex items-center justify-center shadow-xl shadow-cyan-500/30">
+                <UserPlus className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
               </div>
               <h2 className="text-xl font-black text-white">User Registration</h2>
               <p className="text-xs text-slate-300">
@@ -2963,6 +2978,7 @@ export default function App() {
               >
                 May account na? Mag-Log In dito
               </button>
+            </div>
             </div>
           </div>
         </div>
@@ -3083,7 +3099,7 @@ export default function App() {
                   </p>
 
                   {/* LARGE QR CODE IMAGE FOR USER PAYMENT */}
-                  <div className="bg-white rounded-2xl p-3.5 w-64 sm:w-72 mx-auto shadow-2xl border-2 border-cyan-400">
+                  <div className="bg-white rounded-2xl p-3 sm:p-3.5 w-full max-w-[260px] sm:max-w-[290px] mx-auto shadow-2xl border-2 border-cyan-400">
                     <img
                       src={GCASH_QR_IMAGE_URL}
                       alt="GCash Payment QR Code"
@@ -3104,13 +3120,13 @@ export default function App() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <a
-                      href={inIframe && devicePlatform !== 'desktop' ? getCashInStandaloneUrl(neededAmount) : directGcashHref}
+                      href={directGcashHref}
                       target={inIframe || isExternalHttp ? '_blank' : undefined}
-                      rel="noopener noreferrer"
-                      onClick={() => handleRecordPendingGcashCashIn(neededAmount)}
+                      rel={inIframe || isExternalHttp ? 'noopener noreferrer' : undefined}
+                      onClick={(e) => handleRecordPendingGcashCashIn(neededAmount, e)}
                       className="w-full bg-gradient-to-r from-blue-600 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3 px-3 rounded-xl text-xs shadow-lg flex items-center justify-center gap-2"
                     >
-                      <Wallet className="w-4 h-4" />
+                      <Wallet className="w-4 h-4 shrink-0" />
                       <span>CASH IN (Diretso sa GCash ₱{neededAmount})</span>
                     </a>
 
@@ -3119,19 +3135,44 @@ export default function App() {
                       onClick={() => handleOpenGcashTopUp(neededAmount)}
                       className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-3 px-3 rounded-xl text-xs shadow-lg flex items-center justify-center gap-2"
                     >
-                      <CheckCircle className="w-4 h-4" />
+                      <CheckCircle className="w-4 h-4 shrink-0" />
                       <span>I-verify / Ilagay ang Ref No. (₱{neededAmount})</span>
                     </button>
                   </div>
 
-                  {devicePlatform === 'android' && !inIframe && (
-                    <a
-                      href="gcash://"
-                      onClick={() => handleRecordPendingGcashCashIn(neededAmount)}
-                      className="inline-block text-[11px] font-bold text-cyan-300 underline hover:text-cyan-200"
-                    >
-                      Buksan direkta ang GCash App
-                    </a>
+                  {devicePlatform !== 'desktop' && (
+                    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 pt-0.5">
+                      <a
+                        href="gcash://"
+                        target={inIframe ? '_blank' : undefined}
+                        rel={inIframe ? 'noopener noreferrer' : undefined}
+                        onClick={(e) => handleRecordPendingGcashCashIn(neededAmount, e)}
+                        className="text-[11px] font-bold text-cyan-300 underline hover:text-cyan-200"
+                      >
+                        Buksan Direkta ang GCash App
+                      </a>
+                      {devicePlatform === 'android' && (
+                        <a
+                          href="gcash://com.mynt.gcash"
+                          target={inIframe ? '_blank' : undefined}
+                          rel={inIframe ? 'noopener noreferrer' : undefined}
+                          onClick={(e) => handleRecordPendingGcashCashIn(neededAmount, e)}
+                          className="text-[11px] font-bold text-pink-300 underline hover:text-pink-200"
+                        >
+                          Alternatibong Launch sa GCash
+                        </a>
+                      )}
+                      {inIframe && (
+                        <a
+                          href={getCashInStandaloneUrl(neededAmount)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] font-bold text-emerald-300 underline hover:text-emerald-200"
+                        >
+                          Buksan sa Full Browser
+                        </a>
+                      )}
+                    </div>
                   )}
 
                   {devicePlatform === 'desktop' && (
@@ -3258,7 +3299,7 @@ export default function App() {
                 2. I-save / I-scan ang QR Code at Buksan ang GCash App
               </span>
 
-              <div className="bg-white rounded-2xl p-4 w-72 sm:w-80 mx-auto shadow-2xl border-2 border-cyan-400 text-center space-y-2.5">
+              <div className="bg-white rounded-2xl p-3.5 sm:p-4 w-full max-w-[280px] sm:max-w-[320px] mx-auto shadow-2xl border-2 border-cyan-400 text-center space-y-2.5">
                 <img
                   src={GCASH_QR_IMAGE_URL}
                   alt="Official CHIKAS.PH GCash QR Code"
@@ -3296,13 +3337,13 @@ export default function App() {
 
               {/* DIRECT GCASH APP BUTTON (NO PLAY STORE) */}
               <a
-                href={inIframe && devicePlatform !== 'desktop' ? getCashInStandaloneUrl(activeTopUpAmount) : directGcashHref}
+                href={directGcashHref}
                 target={inIframe || isExternalHttp ? '_blank' : undefined}
                 rel={inIframe || isExternalHttp ? 'noopener noreferrer' : undefined}
-                onClick={() => handleRecordPendingGcashCashIn(activeTopUpAmount)}
+                onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
                 className="w-full bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3.5 px-4 rounded-xl text-xs sm:text-sm shadow-lg shadow-blue-500/30 flex items-center justify-center gap-2 transition-transform active:scale-[0.99]"
               >
-                <Wallet className="w-4 h-4" />
+                <Wallet className="w-4 h-4 shrink-0" />
                 <span>
                   {devicePlatform === 'desktop'
                     ? `💸 BUKSAN ANG GCASH WEBSITE (₱${activeTopUpAmount}.00)`
@@ -3310,15 +3351,28 @@ export default function App() {
                 </span>
               </a>
 
-              {devicePlatform === 'android' && !inIframe && (
-                <div className="text-center">
+              {devicePlatform !== 'desktop' && (
+                <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-center">
                   <a
                     href="gcash://"
-                    onClick={() => handleRecordPendingGcashCashIn(activeTopUpAmount)}
+                    target={inIframe ? '_blank' : undefined}
+                    rel={inIframe ? 'noopener noreferrer' : undefined}
+                    onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
                     className="inline-block text-[11px] font-bold text-cyan-300 underline hover:text-cyan-200"
                   >
                     Direktang buksan ang GCash App
                   </a>
+                  {devicePlatform === 'android' && (
+                    <a
+                      href="gcash://com.mynt.gcash"
+                      target={inIframe ? '_blank' : undefined}
+                      rel={inIframe ? 'noopener noreferrer' : undefined}
+                      onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
+                      className="inline-block text-[11px] font-bold text-pink-300 underline hover:text-pink-200"
+                    >
+                      Alternatibong Launch sa GCash
+                    </a>
+                  )}
                 </div>
               )}
 
@@ -3422,32 +3476,36 @@ export default function App() {
 
       {/* 2C. USER REQUEST WITHDRAWAL MODAL (Notifies Admin Dashboard) */}
       {isUserWithdrawModalOpen && maleUser.isRegistered && (
-        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#121620] border border-amber-500/50 rounded-2xl w-full max-w-md p-6 space-y-5 shadow-2xl relative my-8">
-            <div className="flex items-center justify-between border-b border-[#212635] pb-3">
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#121620] border border-amber-500/50 rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
+            <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button
+                type="button"
                 onClick={() => setIsUserWithdrawModalOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
-                <ArrowLeft className="w-4 h-4" /> Balik
+                <ArrowLeft className="w-4 h-4" /> Back
               </button>
-              <h3 className="text-sm font-black text-amber-400">User Withdrawal Request</h3>
+              <h3 className="text-sm font-black text-amber-400 truncate">User Withdrawal Request</h3>
               <button
+                type="button"
                 onClick={() => setIsUserWithdrawModalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
+                aria-label="Isara"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="bg-[#181d2a] border border-amber-500/30 rounded-xl p-4 flex items-center justify-between">
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+            <div className="bg-[#181d2a] border border-amber-500/30 rounded-xl p-4 flex items-center justify-between gap-2">
               <div>
                 <span className="text-[11px] text-slate-400 block">Available Credit Balance</span>
-                <span className="text-2xl font-black text-amber-400">₱{maleUser.balanceCredit}.00</span>
+                <span className="text-2xl font-black text-amber-400 tabular-nums">₱{maleUser.balanceCredit}.00</span>
               </div>
-              <div className="text-right">
+              <div className="text-right min-w-0">
                 <span className="text-[11px] text-slate-400 block">Account</span>
-                <span className="text-xs font-bold text-white">@{maleUser.username}</span>
+                <span className="text-xs font-bold text-white truncate block">@{maleUser.username}</span>
               </div>
             </div>
 
@@ -3498,9 +3556,9 @@ export default function App() {
                   {userWithdrawalRequests
                     .filter(r => r.username.toLowerCase() === maleUser.username.toLowerCase())
                     .map(req => (
-                      <div key={req.id} className="bg-[#181d2a] px-3 py-2 rounded-lg flex items-center justify-between text-xs">
-                        <span className="text-white font-semibold">₱{req.amount}.00 ({req.gcashNumber})</span>
-                        <span className={`font-bold ${req.status === 'Paid' ? 'text-emerald-400' : 'text-amber-400'}`}>
+                      <div key={req.id} className="bg-[#181d2a] px-3 py-2 rounded-lg flex items-center justify-between gap-2 text-xs">
+                        <span className="text-white font-semibold truncate">₱{req.amount}.00 ({req.gcashNumber})</span>
+                        <span className={`font-bold shrink-0 ${req.status === 'Paid' ? 'text-emerald-400' : 'text-amber-400'}`}>
                           {req.status === 'Paid' ? '✅ Paid' : '⏳ Pending'}
                         </span>
                       </div>
@@ -3508,6 +3566,7 @@ export default function App() {
                 </div>
               </div>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -3516,26 +3575,26 @@ export default function App() {
       {isRandomCallOpen && (
         <div className="fixed inset-0 z-50 w-full h-[100dvh] bg-[#07090e] flex flex-col overflow-hidden text-white select-none">
           {/* OmeTV Top Header Bar */}
-          <div className="h-14 sm:h-16 px-3 sm:px-5 bg-[#0a0d14]/90 backdrop-blur-md border-b border-[#1b2234] flex items-center justify-between gap-2 shrink-0 z-20">
+          <div className="h-14 sm:h-16 px-2.5 sm:px-5 bg-[#0a0d14]/90 backdrop-blur-md border-b border-[#1b2234] flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 z-20">
             {/* Brand / Logo */}
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 shrink-0">
               <button
                 onClick={handleCloseRandomCall}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141b2b] hover:bg-[#1f2940] border border-[#273550] text-slate-200 text-xs font-bold transition-all"
+                className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl bg-[#141b2b] hover:bg-[#1f2940] border border-[#273550] text-slate-200 text-xs font-bold transition-all shrink-0"
                 title="Bumalik sa portal"
               >
                 <ArrowLeft className="w-4 h-4 text-cyan-400" />
                 <span className="hidden sm:inline">Balik</span>
               </button>
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-500 via-blue-600 to-pink-500 flex items-center justify-center shadow-md shadow-cyan-500/20">
+              <div className="hidden xs:flex w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-500 via-blue-600 to-pink-500 items-center justify-center shadow-md shadow-cyan-500/20 shrink-0">
                 <Shuffle className="w-4 h-4 text-white" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm sm:text-base font-black tracking-wide bg-gradient-to-r from-cyan-400 via-blue-400 to-pink-400 bg-clip-text text-transparent">
+                  <span className="text-xs sm:text-base font-black tracking-wide bg-gradient-to-r from-cyan-400 via-blue-400 to-pink-400 bg-clip-text text-transparent whitespace-nowrap">
                     CHIKAS.PH
                   </span>
-                  <span className="hidden md:inline text-[10px] uppercase font-black px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">
+                  <span className="hidden md:inline text-[10px] uppercase font-black px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/40 whitespace-nowrap">
                     OmeTV Mode
                   </span>
                 </div>
@@ -3544,8 +3603,8 @@ export default function App() {
             </div>
 
             {/* Center: Country Selector */}
-            <div className="flex items-center gap-1.5 bg-[#121724] border border-[#26334d] hover:border-cyan-500/60 transition-all rounded-xl px-2.5 sm:px-3 py-1.5 shadow-sm">
-              <Globe className="w-4 h-4 text-cyan-400 shrink-0" />
+            <div className="flex items-center gap-1 sm:gap-1.5 bg-[#121724] border border-[#26334d] hover:border-cyan-500/60 transition-all rounded-xl px-2 sm:px-3 py-1.5 shadow-sm min-w-0">
+              <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-400 shrink-0" />
               <span className="hidden lg:inline text-xs font-semibold text-slate-300">Bansa:</span>
               <select
                 value={randomSelectedCountry}
@@ -3557,7 +3616,7 @@ export default function App() {
                   }
                 }}
                 aria-label="Piliin ang Bansa"
-                className="bg-transparent text-white text-xs sm:text-sm font-bold outline-none cursor-pointer max-w-[140px] sm:max-w-[200px] truncate"
+                className="bg-transparent text-white text-[11px] sm:text-sm font-bold outline-none cursor-pointer max-w-[105px] sm:max-w-[200px] truncate"
               >
                 {RANDOM_CALL_COUNTRIES.map(c => (
                   <option key={c.code} value={c.code} className="bg-[#121724] text-white">
@@ -3568,7 +3627,7 @@ export default function App() {
             </div>
 
             {/* Right: Partner Status + Close button */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {randomCallPhase === 'connected' && randomMatch && (
                 <div className="hidden sm:flex items-center gap-2 bg-[#121724] border border-[#222c42] rounded-xl px-3 py-1">
                   <span className={`w-2.5 h-2.5 rounded-full animate-pulse ${randomMatch.gender === 'female' ? 'bg-pink-500' : 'bg-emerald-500'}`}></span>
@@ -3588,7 +3647,7 @@ export default function App() {
 
               <button
                 onClick={handleCloseRandomCall}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600/30 border border-red-500/40 text-red-300 hover:text-white font-bold text-xs sm:text-sm transition-all"
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl bg-red-600/20 hover:bg-red-600/30 border border-red-500/40 text-red-300 hover:text-white font-bold text-xs sm:text-sm transition-all shrink-0"
                 title="Tigil / Exit"
               >
                 <LogOut className="w-4 h-4" />
@@ -3597,12 +3656,12 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 w-full p-2 sm:p-4 flex flex-col overflow-y-auto max-w-4xl mx-auto justify-center">
+          <div className="flex-1 min-h-0 w-full p-3 sm:p-4 flex flex-col overflow-y-auto max-w-4xl mx-auto justify-start sm:justify-center">
             {/* IDLE SCREEN */}
             {randomCallPhase === 'idle' && (
-              <div className="bg-[#181d2a] border border-[#262f44] rounded-2xl p-6 text-center space-y-5">
-                <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-cyan-500 to-pink-500 mx-auto flex items-center justify-center shadow-lg">
-                  <Shuffle className="w-8 h-8 text-white" />
+              <div className="bg-[#181d2a] border border-[#262f44] rounded-2xl p-4 sm:p-6 text-center space-y-4 sm:space-y-5">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-tr from-cyan-500 to-pink-500 mx-auto flex items-center justify-center shadow-lg">
+                  <Shuffle className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
                 </div>
 
                 <div className="space-y-1">
@@ -3617,10 +3676,10 @@ export default function App() {
                 </div>
 
                 {/* Country Selection Box */}
-                <div className="bg-[#121620] border border-[#262f44] rounded-2xl p-4 text-left space-y-3">
+                <div className="bg-[#121620] border border-[#262f44] rounded-2xl p-3 sm:p-4 text-left space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#20273a] pb-2">
                     <label className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                      <Globe className="w-4 h-4 text-cyan-400" />
+                      <Globe className="w-4 h-4 text-cyan-400 shrink-0" />
                       <span>Piliin ang Gusto Mong Bansa na Ka-Random:</span>
                     </label>
                     <span className="text-xs font-extrabold text-cyan-300">
@@ -3635,7 +3694,7 @@ export default function App() {
                         key={c.code}
                         type="button"
                         onClick={() => setRandomSelectedCountry(c.code)}
-                        className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all text-left flex items-center gap-2 ${
+                        className={`px-2.5 sm:px-3 py-2 min-h-[38px] rounded-xl text-xs font-bold border transition-all text-left flex items-center gap-1.5 sm:gap-2 min-w-0 ${
                           randomSelectedCountry === c.code
                             ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200 shadow-md shadow-cyan-500/20'
                             : 'bg-[#181d2a] border-[#2b354c] text-slate-300 hover:border-slate-500'
@@ -3652,7 +3711,7 @@ export default function App() {
                     <select
                       value={randomSelectedCountry}
                       onChange={(e) => setRandomSelectedCountry(e.target.value)}
-                      className="w-full bg-[#181d2a] border border-[#2d374e] rounded-xl px-3.5 py-2 text-xs font-semibold text-white focus:outline-none focus:border-cyan-400"
+                      className="w-full bg-[#181d2a] border border-[#2d374e] rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white focus:outline-none focus:border-cyan-400"
                     >
                       {RANDOM_CALL_COUNTRIES.map(c => (
                         <option key={c.code} value={c.code} className="bg-[#181d2a] text-white">
@@ -3664,11 +3723,11 @@ export default function App() {
                 </div>
 
                 {!loggedInModelId && !maleUser.isRegistered && (
-                  <div className="flex items-center justify-center gap-3">
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
                     <button
                       type="button"
                       onClick={() => setRandomCallerGender('male')}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all ${
+                      className={`px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-bold border transition-all ${
                         randomCallerGender === 'male'
                           ? 'bg-cyan-600/25 border-cyan-400 text-cyan-300'
                           : 'bg-[#121620] border-[#2d374f] text-slate-400'
@@ -3679,7 +3738,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setRandomCallerGender('female')}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all ${
+                      className={`px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-bold border transition-all ${
                         randomCallerGender === 'female'
                           ? 'bg-pink-600/25 border-pink-400 text-pink-300'
                           : 'bg-[#121620] border-[#2d374f] text-slate-400'
@@ -3692,20 +3751,20 @@ export default function App() {
 
                 <button
                   onClick={() => startRandomMatchSearch()}
-                  className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-600 to-pink-600 hover:opacity-95 text-white font-extrabold text-sm shadow-lg inline-flex items-center justify-center gap-2"
+                  className="w-full sm:w-auto px-5 sm:px-8 py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-600 to-pink-600 hover:opacity-95 text-white font-extrabold text-xs sm:text-sm shadow-lg inline-flex items-center justify-center gap-2"
                 >
-                  <Shuffle className="w-4 h-4" />
-                  <span>Start Random Video Call ({RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.flag} {RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.code === 'ALL' ? 'Worldwide' : RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.name})</span>
+                  <Shuffle className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Start Random Video Call ({RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.flag} {RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.code === 'ALL' ? 'Worldwide' : RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.name})</span>
                 </button>
               </div>
             )}
 
             {/* SEARCHING SCREEN */}
             {randomCallPhase === 'searching' && (
-              <div className="bg-[#181d2a] border border-cyan-500/30 rounded-2xl p-10 text-center space-y-4">
+              <div className="bg-[#181d2a] border border-cyan-500/30 rounded-2xl p-6 sm:p-10 text-center space-y-4">
                 <div className="w-16 h-16 rounded-full border-4 border-cyan-400 border-t-transparent animate-spin mx-auto"></div>
                 <div className="space-y-1">
-                  <h4 className="text-base font-black text-white flex items-center justify-center gap-2">
+                  <h4 className="text-base font-black text-white flex flex-wrap items-center justify-center gap-2">
                     <span>Naghahanap ng Random Match</span>
                     <span>{RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.flag}</span>
                     <span className="text-cyan-300">{RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.name}...</span>
@@ -3884,7 +3943,7 @@ export default function App() {
 
             {/* EXPIRED SCREEN (After 15 seconds on Female random call, or end of 15 min VIP) */}
             {randomCallPhase === 'expired' && randomMatch && (
-              <div className="bg-[#181d2a] border border-pink-500/40 rounded-2xl p-6 text-center space-y-5">
+              <div className="bg-[#181d2a] border border-pink-500/40 rounded-2xl p-4 sm:p-6 text-center space-y-4 sm:space-y-5">
                 <div className="w-16 h-16 rounded-full bg-red-500/20 border border-red-500/50 mx-auto flex items-center justify-center text-red-400">
                   <PhoneCall className="w-8 h-8" />
                 </div>
@@ -3951,26 +4010,30 @@ export default function App() {
 
       {/* 3. MODEL REGISTRATION MODAL */}
       {isModelRegisterModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#121620] border border-pink-500/40 rounded-2xl w-full max-w-lg p-6 space-y-6 shadow-2xl relative my-8">
-            <div className="flex items-center justify-between border-b border-[#212635] pb-3">
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#121620] border border-pink-500/40 rounded-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
+            <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button 
+                type="button"
                 onClick={() => setIsModelRegisterModalOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
                 <ArrowLeft className="w-4 h-4" /> Balik
               </button>
               <button 
+                type="button"
                 onClick={() => setIsModelRegisterModalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
+                aria-label="Isara"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
             <div className="text-center space-y-2">
-              <div className="w-16 h-16 bg-gradient-to-tr from-pink-600 to-rose-600 rounded-2xl mx-auto flex items-center justify-center shadow-xl shadow-pink-500/30">
-                <UserPlus className="w-8 h-8 text-white" />
+              <div className="w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-tr from-pink-600 to-rose-600 rounded-2xl mx-auto flex items-center justify-center shadow-xl shadow-pink-500/30">
+                <UserPlus className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
               </div>
               <h2 className="text-xl font-black text-white">Model Registration</h2>
               <p className="text-xs text-slate-300">
@@ -4033,7 +4096,7 @@ export default function App() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-300">Edad (18+ Only) *</label>
                   <input 
@@ -4075,6 +4138,7 @@ export default function App() {
                 May Model account na? Mag-Log In dito
               </button>
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -4084,10 +4148,11 @@ export default function App() {
         const currentModel = modelsList.find(m => m.id === loggedInModelId);
         if (!currentModel) return null;
         return (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#121620] border border-amber-500/40 rounded-2xl w-full max-w-3xl p-6 space-y-6 shadow-2xl relative my-8">
-            <div className="flex items-center justify-between border-b border-[#212635] pb-3">
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#121620] border border-amber-500/40 rounded-2xl w-full max-w-3xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
+            <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button 
+                type="button"
                 onClick={() => setIsModelDashboardOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
@@ -4096,6 +4161,7 @@ export default function App() {
               
               {/* MODEL LOG OUT BUTTON */}
               <button 
+                type="button"
                 onClick={handleLogoutAccount}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-600/20 text-red-400 border border-red-500/30 hover:bg-red-600/30 text-xs font-bold"
               >
@@ -4103,20 +4169,21 @@ export default function App() {
               </button>
             </div>
 
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
             <div className="flex items-center gap-3">
-              <div className="p-3 bg-amber-500/20 rounded-xl text-amber-400">
-                <DollarSign className="w-6 h-6" />
+              <div className="p-2.5 sm:p-3 bg-amber-500/20 rounded-xl text-amber-400 shrink-0">
+                <DollarSign className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div>
-                <h2 className="text-xl font-black text-white">Model Live Status & Credit Dashboard</h2>
+              <div className="min-w-0">
+                <h2 className="text-lg sm:text-xl font-black text-white">Model Live Status & Credit Dashboard</h2>
                 <p className="text-xs text-slate-400">Owner Verified: <strong className="text-pink-400">{currentModel.stageName}</strong> — Ikaw lang bilang may-ari ang may access sa account na ito.</p>
               </div>
             </div>
 
             <div className="space-y-6">
                   {/* Status & Live Toggle Card */}
-                  <div className="bg-[#181d2a] p-5 rounded-2xl border border-[#262f44] flex flex-col md:flex-row items-center justify-between gap-6">
-                    <div className="flex items-center gap-4">
+                  <div className="bg-[#181d2a] p-4 sm:p-5 rounded-2xl border border-[#262f44] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-5">
+                    <div className="flex flex-col sm:flex-row items-center sm:items-start md:items-center gap-4 text-center sm:text-left min-w-0">
                       <div className="relative group w-20 h-20 rounded-full border-2 border-pink-500 shadow-lg overflow-hidden bg-[#121622] flex items-center justify-center shrink-0">
                         {currentModel.profilePic ? (
                           <img 
@@ -4216,9 +4283,9 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="text-right bg-[#131722] p-4 rounded-xl border border-[#222a3d] min-w-[200px]">
+                    <div className="w-full md:w-auto md:min-w-[200px] text-center md:text-right bg-[#131722] p-4 rounded-xl border border-[#222a3d]">
                       <span className="text-[11px] text-slate-400 block">Credit Balance</span>
-                      <span className="text-2xl font-black text-amber-400">₱{currentModel.balance}.00</span>
+                      <span className="text-2xl font-black text-amber-400 tabular-nums">₱{currentModel.balance}.00</span>
                       <button 
                         onClick={() => {
                           if (currentModel.balance < 300) {
@@ -4254,22 +4321,22 @@ export default function App() {
                   </div>
 
                   {/* UNLIMITED PHOTO ALBUM UPLOAD MANAGER */}
-                  <div className="bg-[#181d2a] p-5 rounded-2xl border border-[#262f44] space-y-4">
-                    <div className="flex items-center justify-between">
+                  <div className="bg-[#181d2a] p-4 sm:p-5 rounded-2xl border border-[#262f44] space-y-4">
+                    <div className="flex items-center justify-between gap-2">
                       <h4 className="font-bold text-white text-sm flex items-center gap-2">
                         <ImageIcon className="w-4 h-4 text-pink-400" />
                         <span>Photo Album ({currentModel.album.length} Photos)</span>
                       </h4>
-                      <span className="text-xs text-slate-400">Unlimited upload</span>
+                      <span className="text-xs text-slate-400 shrink-0">Unlimited upload</span>
                     </div>
 
-                    <div className="flex gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2">
                       <input 
                         type="text"
                         value={newAlbumPhotoUrl}
                         onChange={(e) => setNewAlbumPhotoUrl(e.target.value)}
                         placeholder="Paste photo image URL or asset path..."
-                        className="flex-1 bg-[#131722] border border-[#2d374f] rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-pink-500"
+                        className="flex-1 min-w-0 bg-[#131722] border border-[#2d374f] rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-pink-500"
                       />
                       <button 
                         onClick={() => {
@@ -4283,7 +4350,7 @@ export default function App() {
                           setNewAlbumPhotoUrl('');
                           alert('Photo added to album successfully!');
                         }}
-                        className="bg-pink-600 hover:bg-pink-500 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1 shadow"
+                        className="bg-pink-600 hover:bg-pink-500 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 shadow shrink-0"
                       >
                         <Plus className="w-4 h-4" />
                         <span>Upload Photo</span>
@@ -4291,7 +4358,7 @@ export default function App() {
                     </div>
 
                     {/* Album Grid */}
-                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 pt-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-2">
                       {currentModel.album.map((photo, index) => (
                         <div key={index} className="relative group aspect-square rounded-xl overflow-hidden border border-[#273046] bg-black">
                           <img src={photo} alt={`Album ${index}`} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
@@ -4305,7 +4372,8 @@ export default function App() {
                                 return m;
                               }));
                             }}
-                            className="absolute top-2 right-2 p-1.5 bg-red-600/80 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity"
+                            className="absolute top-2 right-2 p-1.5 bg-red-600/85 text-white rounded-lg opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                            aria-label="Delete photo"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -4314,6 +4382,7 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+            </div>
           </div>
         </div>
         );
@@ -4321,8 +4390,8 @@ export default function App() {
 
       {/* 5. ADMIN LOGIN MODAL (5 clicks on TV logo) */}
       {isAdminLoginModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-[#121620] border-2 border-pink-500/50 rounded-2xl w-full max-w-sm p-6 space-y-6 text-center shadow-2xl relative">
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-[#121620] border-2 border-pink-500/50 rounded-2xl w-full max-w-sm max-h-[92dvh] overflow-y-auto p-5 sm:p-6 space-y-6 text-center shadow-2xl relative">
             <div className="flex items-center justify-between border-b border-[#212635] pb-3">
               <button 
                 onClick={() => setIsAdminLoginModalOpen(false)}
@@ -4473,47 +4542,52 @@ export default function App() {
         ];
 
         return (
-        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-start justify-center p-3 sm:p-5 overflow-y-auto">
-          <div className="bg-[#121620] border border-pink-500/40 rounded-2xl w-full max-w-6xl p-4 sm:p-6 space-y-5 shadow-2xl relative my-4">
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-5">
+          <div className="bg-[#121620] border border-pink-500/40 rounded-2xl w-full max-w-6xl max-h-[94dvh] flex flex-col overflow-hidden shadow-2xl relative">
             {/* Top Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#212635] pb-4">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-[#212635] px-4 sm:px-6 py-3.5 bg-[#121620] shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                 <button 
+                  type="button"
                   onClick={() => setIsAdminDashboardOpen(false)}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold shadow"
+                  className="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold shadow shrink-0"
                 >
-                  <ArrowLeft className="w-4 h-4" /> <span>Balik sa Website</span>
+                  <ArrowLeft className="w-4 h-4" /> <span className="hidden xs:inline">Balik sa Website</span><span className="xs:hidden">Back</span>
                 </button>
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2.5 bg-pink-500/20 rounded-xl text-pink-400 hidden sm:flex">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="p-2.5 bg-pink-500/20 rounded-xl text-pink-400 hidden sm:flex shrink-0">
                     <ShieldCheck className="w-5 h-5" />
                   </div>
-                  <div>
-                    <h2 className="text-lg sm:text-xl font-black text-white">Admin Manage System Dashboard</h2>
-                    <p className="text-[11px] text-slate-400">Hiwalay na kategorya para sa Notifications, User/Model Withdrawals, Cash-In, Models, Ads & Promoters</p>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-lg lg:text-xl font-black text-white truncate">Admin Manage System Dashboard</h2>
+                    <p className="hidden sm:block text-[11px] text-slate-400 truncate">Hiwalay na kategorya para sa Notifications, User/Model Withdrawals, Cash-In, Models, Ads & Promoters</p>
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   onClick={() => handleSelectAdminTab('notifications')}
-                  className="px-3 py-1.5 rounded-xl bg-[#181d2a] border border-pink-500/40 text-xs font-bold text-white flex items-center gap-1.5 hover:bg-[#202739]"
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#181d2a] border border-pink-500/40 text-xs font-bold text-white flex items-center gap-1.5 hover:bg-[#202739]"
                 >
                   <Bell className={`w-4 h-4 ${unreadNotifCount > 0 ? 'text-red-400 animate-pulse' : 'text-slate-400'}`} />
-                  <span>{unreadNotifCount} New Notif</span>
+                  <span>{unreadNotifCount} <span className="hidden sm:inline">New Notif</span></span>
                 </button>
                 <span className="text-xs bg-emerald-500/20 text-emerald-400 px-3 py-1.5 rounded-xl font-bold hidden md:inline">
                   Admin: Edwin
                 </span>
                 <button 
+                  type="button"
                   onClick={() => setIsAdminDashboardOpen(false)}
                   className="p-2 rounded-xl bg-[#1b2230] text-white hover:bg-[#28324a]"
+                  aria-label="Isara"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
 
             {/* 4 KPI Summary Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -4563,7 +4637,7 @@ export default function App() {
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 pb-2 block">
                 Pumili ng Category Box (Magkahiwalay ang Users Box at Models Box):
               </span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                 {categoryButtons.map(btn => {
                   const isActive = adminActiveTab === btn.id;
                   return (
@@ -4966,27 +5040,27 @@ export default function App() {
                                 </div>
 
                                 {/* Separate Highlighted Username & Password Credentials */}
-                                <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                                  <div className="bg-[#181d2a] border border-sky-500/30 rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs">
+                                <div className="flex flex-wrap items-center gap-2 pt-0.5 max-w-full">
+                                  <div className="bg-[#181d2a] border border-sky-500/30 rounded-lg px-2.5 py-1 flex flex-wrap items-center gap-1.5 text-xs max-w-full">
                                     <span className="text-slate-400">Username:</span>
-                                    <strong className="text-sky-300 font-mono">@{u.username}</strong>
+                                    <strong className="text-sky-300 font-mono break-all">@{u.username}</strong>
                                     <button
                                       type="button"
                                       onClick={() => {
                                         navigator.clipboard.writeText(u.username);
                                         showToast(`Copied username: ${u.username}`, 'success');
                                       }}
-                                      className="text-slate-400 hover:text-white ml-1"
+                                      className="text-slate-400 hover:text-white ml-1 shrink-0"
                                       title="Copy Username"
                                     >
                                       <Copy className="w-3 h-3" />
                                     </button>
                                   </div>
 
-                                  <div className="bg-[#181d2a] border border-pink-500/35 rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs">
-                                    <KeyRound className="w-3 h-3 text-pink-400" />
+                                  <div className="bg-[#181d2a] border border-pink-500/35 rounded-lg px-2.5 py-1 flex flex-wrap items-center gap-1.5 text-xs max-w-full">
+                                    <KeyRound className="w-3 h-3 text-pink-400 shrink-0" />
                                     <span className="text-slate-400">Password:</span>
-                                    <strong className="text-pink-300 font-mono select-all">{u.password || '(walang password)'}</strong>
+                                    <strong className="text-pink-300 font-mono select-all break-all">{u.password || '(walang password)'}</strong>
                                     {u.password && (
                                       <button
                                         type="button"
@@ -4994,7 +5068,7 @@ export default function App() {
                                           navigator.clipboard.writeText(u.password);
                                           showToast(`Copied password ni @${u.username}`, 'success');
                                         }}
-                                        className="text-slate-400 hover:text-white ml-1"
+                                        className="text-slate-400 hover:text-white ml-1 shrink-0"
                                         title="Copy Password"
                                       >
                                         <Copy className="w-3 h-3" />
@@ -5118,27 +5192,27 @@ export default function App() {
                           </div>
 
                           {/* Model Username & Password Credentials */}
-                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                            <div className="bg-[#181d2a] border border-emerald-500/30 rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5 max-w-full">
+                            <div className="bg-[#181d2a] border border-emerald-500/30 rounded-lg px-2.5 py-1 flex flex-wrap items-center gap-1.5 text-xs max-w-full">
                               <span className="text-slate-400">Username / Stage Name:</span>
-                              <strong className="text-emerald-300 font-mono">{m.stageName}</strong>
+                              <strong className="text-emerald-300 font-mono break-all">{m.stageName}</strong>
                               <button
                                 type="button"
                                 onClick={() => {
                                   navigator.clipboard.writeText(m.stageName);
                                   showToast(`Copied model username: ${m.stageName}`, 'success');
                                 }}
-                                className="text-slate-400 hover:text-white ml-1"
+                                className="text-slate-400 hover:text-white ml-1 shrink-0"
                                 title="Copy Model Username"
                               >
                                 <Copy className="w-3 h-3" />
                               </button>
                             </div>
 
-                            <div className="bg-[#181d2a] border border-pink-500/35 rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs">
-                              <KeyRound className="w-3 h-3 text-pink-400" />
+                            <div className="bg-[#181d2a] border border-pink-500/35 rounded-lg px-2.5 py-1 flex flex-wrap items-center gap-1.5 text-xs max-w-full">
+                              <KeyRound className="w-3 h-3 text-pink-400 shrink-0" />
                               <span className="text-slate-400">Password:</span>
-                              <strong className="text-pink-300 font-mono select-all">{m.password || '(walang password)'}</strong>
+                              <strong className="text-pink-300 font-mono select-all break-all">{m.password || '(walang password)'}</strong>
                               {m.password && (
                                 <button
                                   type="button"
@@ -5146,7 +5220,7 @@ export default function App() {
                                     navigator.clipboard.writeText(m.password);
                                     showToast(`Copied password ni Model ${m.stageName}`, 'success');
                                   }}
-                                  className="text-slate-400 hover:text-white ml-1"
+                                  className="text-slate-400 hover:text-white ml-1 shrink-0"
                                   title="Copy Model Password"
                                 >
                                   <Copy className="w-3 h-3" />
@@ -5279,7 +5353,7 @@ export default function App() {
                           <h4 className="font-bold text-white text-xs">{ad.title}</h4>
                           <span className="text-[10px] bg-pink-500/20 text-pink-400 px-2 py-0.5 rounded font-bold">Promoter: {ad.promoterName}</span>
                         </div>
-                        <p className="text-[11px] text-cyan-400 truncate max-w-md">{ad.adUrl}</p>
+                        <p className="text-[11px] text-cyan-400 break-all sm:truncate sm:max-w-md">{ad.adUrl}</p>
                         <span className="text-[10px] text-amber-400 font-bold">Endorsement Payout: ₱{ad.rewardAmount}.00</span>
                       </div>
 
@@ -5379,7 +5453,7 @@ export default function App() {
                               <h4 className="font-bold text-white text-xs">{sub.promoterName} ({sub.gcashNumber})</h4>
                               <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-bold">{sub.duration === '1m' ? '1 Minute (₱100)' : '30 Seconds (₱50)'}</span>
                             </div>
-                            <p className="text-[11px] text-cyan-400 truncate max-w-md">{sub.videoFileName || sub.videoUrl}</p>
+                            <p className="text-[11px] text-cyan-400 break-all sm:truncate sm:max-w-md">{sub.videoFileName || sub.videoUrl}</p>
                             <span className="text-[10px] text-slate-400">Date: {sub.date} | Status: <strong className={sub.status === 'Paid' ? 'text-emerald-400' : 'text-amber-400'}>{sub.status}</strong></span>
                           </div>
 
@@ -5566,6 +5640,7 @@ export default function App() {
                 <ArrowLeft className="w-4 h-4" /> <span>Balik sa Website</span>
               </button>
             </div>
+            </div>
           </div>
         </div>
         );
@@ -5573,19 +5648,20 @@ export default function App() {
 
       {/* 7. PROMOTER ENDORSEMENT & VIDEO UPLOAD PORTAL MODAL */}
       {isPromoterPortalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className="bg-[#121620] border-2 border-emerald-500/50 rounded-2xl w-full max-w-4xl p-4 sm:p-6 space-y-6 shadow-2xl relative my-4 sm:my-8 text-white max-h-[95vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-[#121620] border-2 border-emerald-500/50 rounded-2xl w-full max-w-4xl max-h-[94dvh] flex flex-col overflow-hidden shadow-2xl relative text-white">
             
             {/* Top Bar with Prominent Back Button */}
-            <div className="flex items-center justify-between border-b border-[#212635] pb-3">
+            <div className="flex items-center justify-between gap-2 border-b border-[#212635] px-4 sm:px-6 py-3.5 bg-[#121620] shrink-0">
               <button 
+                type="button"
                 onClick={() => {
                   setIsPromoterPortalOpen(false);
                   if (typeof window !== 'undefined' && window.location.search.includes('promoter')) {
                     window.history.replaceState({}, '', window.location.pathname);
                   }
                 }}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition-transform hover:scale-105"
+                className="flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition-transform hover:scale-105"
               >
                 <ArrowLeft className="w-4 h-4" /> <span>← Balik sa Website</span>
               </button>
@@ -5593,12 +5669,16 @@ export default function App() {
                 <span className="text-white">CHIKAS</span><span className="text-pink-400">.PH</span> <span className="text-emerald-400">PROMOTER UPLOAD</span>
               </span>
               <button 
+                type="button"
                 onClick={() => setIsPromoterPortalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
+                aria-label="Isara"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
 
             {/* Header / Clickable Upload Rate Buttons */}
             <div className="bg-gradient-to-r from-emerald-900/40 via-[#181d2a] to-cyan-900/40 p-5 rounded-2xl border border-emerald-500/30 space-y-4">
@@ -5644,21 +5724,23 @@ export default function App() {
             <div className="bg-[#181d2a] p-4 rounded-xl border border-[#262f44] space-y-4">
               <div className="space-y-2">
                 <h3 className="text-xs font-bold text-slate-300">Shareable Promoter Upload Link (Gumagana sa lahat ng browser):</h3>
-                <div className="flex items-center gap-2 bg-[#121622] p-2.5 rounded-xl border border-[#2d374f]">
-                  <Globe className="w-4 h-4 text-pink-400 shrink-0" />
-                  <input 
-                    type="text" 
-                    readOnly 
-                    value={promoterShareLink} 
-                    className="bg-transparent text-xs text-cyan-300 w-full outline-none"
-                  />
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-[#121622] p-2.5 rounded-xl border border-[#2d374f]">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <Globe className="w-4 h-4 text-pink-400 shrink-0" />
+                    <input 
+                      type="text" 
+                      readOnly 
+                      value={promoterShareLink} 
+                      className="bg-transparent text-xs text-cyan-300 w-full min-w-0 outline-none"
+                    />
+                  </div>
                   <button 
                     type="button"
                     onClick={() => {
-                      navigator.clipboard.writeText(promoterShareLink);
-                      alert('Promoter Upload Link copied to clipboard!');
+                      navigator.clipboard?.writeText(promoterShareLink);
+                      showToast('Promoter Upload Link copied to clipboard!', 'success');
                     }}
-                    className="bg-pink-600 hover:bg-pink-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold shrink-0"
+                    className="bg-pink-600 hover:bg-pink-500 text-white px-3 py-2 rounded-lg text-xs font-bold shrink-0"
                   >
                     Copy Link
                   </button>
@@ -5822,32 +5904,37 @@ export default function App() {
               </button>
             </div>
 
+            </div>
           </div>
         </div>
       )}
 
       {/* 8. USER & MODEL LOG IN MODAL */}
       {isLoginModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#121620] border border-emerald-500/40 rounded-2xl w-full max-w-md p-6 space-y-6 shadow-2xl relative my-8">
-            <div className="flex items-center justify-between border-b border-[#212635] pb-3">
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#121620] border border-emerald-500/40 rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
+            <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button 
+                type="button"
                 onClick={() => setIsLoginModalOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
                 <ArrowLeft className="w-4 h-4" /> Balik
               </button>
               <button 
+                type="button"
                 onClick={() => setIsLoginModalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
+                aria-label="Isara"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
             <div className="text-center space-y-2">
-              <div className="w-16 h-16 bg-gradient-to-tr from-emerald-500 to-cyan-500 rounded-full mx-auto flex items-center justify-center shadow-xl shadow-emerald-500/30">
-                <KeyRound className="w-8 h-8 text-white" />
+              <div className="w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-tr from-emerald-500 to-cyan-500 rounded-full mx-auto flex items-center justify-center shadow-xl shadow-emerald-500/30">
+                <KeyRound className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
               </div>
               <h2 className="text-xl font-black text-white">Log In sa Iyong Account</h2>
               <p className="text-xs text-slate-300">Piliin kung ikaw ay Male User o Female Model.</p>
@@ -5917,18 +6004,19 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => { setAuthError(''); setIsLoginModalOpen(false); setIsUserRegisterModalOpen(true); }}
-                  className="flex-1 py-2 rounded-lg bg-[#1b2230] hover:bg-[#252f44] text-cyan-400 text-xs font-bold"
+                  className="flex-1 py-2.5 rounded-lg bg-[#1b2230] hover:bg-[#252f44] text-cyan-400 text-xs font-bold"
                 >
                   Sign Up (User)
                 </button>
                 <button
                   type="button"
                   onClick={() => { setAuthError(''); setIsLoginModalOpen(false); setIsModelRegisterModalOpen(true); }}
-                  className="flex-1 py-2 rounded-lg bg-[#1b2230] hover:bg-[#252f44] text-pink-400 text-xs font-bold"
+                  className="flex-1 py-2.5 rounded-lg bg-[#1b2230] hover:bg-[#252f44] text-pink-400 text-xs font-bold"
                 >
                   Sign Up (Model)
                 </button>
               </div>
+            </div>
             </div>
           </div>
         </div>
@@ -5936,30 +6024,35 @@ export default function App() {
 
       {/* VIDEO PLAYER & DETAILS MODAL */}
       {activeVideo && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className="bg-[#121620] border border-[#273046] rounded-2xl w-full max-w-5xl max-h-[95vh] overflow-y-auto shadow-2xl flex flex-col">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-[#121620] border border-[#273046] rounded-2xl w-full max-w-5xl max-h-[94dvh] overflow-hidden shadow-2xl flex flex-col">
             
             {/* Modal Header */}
-            <div className="flex items-center justify-between p-4 border-b border-[#212635] bg-[#0f121a]">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2 px-3.5 sm:px-4 py-3 border-b border-[#212635] bg-[#0f121a] shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <button 
+                  type="button"
                   onClick={() => setActiveVideo(null)}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold mr-2"
+                  className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold shrink-0"
                 >
                   <ArrowLeft className="w-4 h-4" /> Balik
                 </button>
-                <span className="px-2.5 py-0.5 rounded text-[11px] font-bold bg-pink-500 text-white">
+                <span className="px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-bold bg-pink-500 text-white shrink-0">
                   {activeVideo.category}
                 </span>
-                <span className="text-xs text-slate-400 truncate max-w-xs sm:max-w-md">{activeVideo.title}</span>
+                <span className="text-xs text-slate-400 truncate min-w-0">{activeVideo.title}</span>
               </div>
               <button 
+                type="button"
                 onClick={() => setActiveVideo(null)}
-                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
+                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] shrink-0"
+                aria-label="Isara"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            <div className="flex-1 overflow-y-auto">
 
             {/* Video Player Area */}
             <div className="relative aspect-video bg-black flex items-center justify-center group">
@@ -5997,7 +6090,7 @@ export default function App() {
             </div>
 
             {/* Video Info & Actions */}
-            <div className="p-6 space-y-6">
+            <div className="p-4 sm:p-6 space-y-6">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#212635] pb-6">
                 <div>
                   <h1 className="text-lg lg:text-xl font-bold text-white mb-2">{activeVideo.title}</h1>
@@ -6009,7 +6102,7 @@ export default function App() {
                 </div>
 
                 {/* Like & Share Action Buttons */}
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                   <button 
                     onClick={handleLike}
                     className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs transition-all ${
@@ -6041,18 +6134,18 @@ export default function App() {
               </div>
 
               {/* Creator Card */}
-              <div className="flex items-center justify-between bg-[#181d2a] p-4 rounded-xl border border-[#262f44]">
-                <div className="flex items-center gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#181d2a] p-4 rounded-xl border border-[#262f44]">
+                <div className="flex items-center gap-3 min-w-0">
                   <img 
                     src={activeVideo.avatar} 
                     alt={activeVideo.creator} 
-                    className="w-12 h-12 rounded-full object-cover border-2 border-pink-500"
+                    className="w-12 h-12 rounded-full object-cover border-2 border-pink-500 shrink-0"
                     referrerPolicy="no-referrer"
                   />
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-bold text-white text-sm">{activeVideo.creator}</span>
-                      <CheckCircle className="w-4 h-4 text-cyan-400" />
+                      <span className="font-bold text-white text-sm truncate">{activeVideo.creator}</span>
+                      <CheckCircle className="w-4 h-4 text-cyan-400 shrink-0" />
                     </div>
                     <span className="text-xs text-slate-400">1.2M Subscribers • Verified Model</span>
                   </div>
@@ -6060,7 +6153,7 @@ export default function App() {
 
                 <button 
                   onClick={() => { setActiveVideo(null); handleAvailVideoCall(); }}
-                  className="bg-gradient-to-r from-pink-600 to-rose-600 hover:opacity-90 text-white px-5 py-2 rounded-xl font-bold text-xs shadow-md"
+                  className="w-full sm:w-auto bg-gradient-to-r from-pink-600 to-rose-600 hover:opacity-90 text-white px-5 py-2.5 rounded-xl font-bold text-xs shadow-md shrink-0"
                 >
                   Video Call Now
                 </button>
@@ -6085,11 +6178,11 @@ export default function App() {
                     value={newComment}
                     onChange={(e) => setNewComment(e.target.value)}
                     placeholder="Add a public comment..."
-                    className="flex-1 bg-[#192030] border border-[#2d374f] rounded-xl px-4 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-pink-500"
+                    className="flex-1 min-w-0 bg-[#192030] border border-[#2d374f] rounded-xl px-4 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-pink-500"
                   />
                   <button 
                     type="submit"
-                    className="bg-pink-600 hover:bg-pink-500 text-white px-5 py-2 rounded-xl font-bold text-xs shadow"
+                    className="bg-pink-600 hover:bg-pink-500 text-white px-4 sm:px-5 py-2 rounded-xl font-bold text-xs shadow shrink-0"
                   >
                     Post
                   </button>
@@ -6109,6 +6202,7 @@ export default function App() {
               </div>
 
             </div>
+            </div>
 
           </div>
         </div>
@@ -6116,23 +6210,27 @@ export default function App() {
 
       {/* MOBILE APP DOWNLOAD MODAL */}
       {isAppModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-[#121620] border border-[#273046] rounded-2xl w-full max-w-lg p-6 space-y-6 shadow-2xl relative">
-            <div className="flex items-center justify-between border-b border-[#212635] pb-3">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#121620] border border-[#273046] rounded-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
+            <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button 
+                type="button"
                 onClick={() => setIsAppModalOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
                 <ArrowLeft className="w-4 h-4" /> Balik
               </button>
               <button 
+                type="button"
                 onClick={() => setIsAppModalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
+                aria-label="Isara"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
             <div className="text-center space-y-2">
               <div className="w-16 h-16 bg-gradient-to-tr from-pink-500 to-cyan-400 rounded-2xl mx-auto flex items-center justify-center shadow-xl shadow-pink-500/30">
                 <Smartphone className="w-8 h-8 text-white" />
@@ -6145,36 +6243,37 @@ export default function App() {
               <a 
                 href="#"
                 onClick={(e) => { e.preventDefault(); alert('Downloading CHIKAS_PH_v2.6.apk (Secure Verified Build)...'); }}
-                className="flex items-center justify-between p-4 rounded-xl bg-[#192132] hover:bg-[#222c42] border border-[#2a3650] transition-all group"
+                className="flex items-center justify-between gap-3 p-4 rounded-xl bg-[#192132] hover:bg-[#222c42] border border-[#2a3650] transition-all group"
               >
-                <div className="flex items-center gap-3">
-                  <div className="p-3 bg-pink-500/20 rounded-lg text-pink-400 group-hover:scale-110 transition-transform">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="p-3 bg-pink-500/20 rounded-lg text-pink-400 group-hover:scale-110 transition-transform shrink-0">
                     <DownloadCloud className="w-6 h-6" />
                   </div>
-                  <div>
-                    <h4 className="font-bold text-white text-sm">Download Android APK</h4>
+                  <div className="min-w-0">
+                    <h4 className="font-bold text-white text-sm truncate">Download Android APK</h4>
                     <p className="text-xs text-slate-400">Version 2.6 • Fast Server #1</p>
                   </div>
                 </div>
-                <span className="text-xs bg-pink-600 text-white px-3 py-1.5 rounded-lg font-bold">Download</span>
+                <span className="text-xs bg-pink-600 text-white px-3 py-1.5 rounded-lg font-bold shrink-0">Download</span>
               </a>
 
               <a 
                 href="#"
                 onClick={(e) => { e.preventDefault(); alert('PWA Web App shortcut installed successfully!'); }}
-                className="flex items-center justify-between p-4 rounded-xl bg-[#192132] hover:bg-[#222c42] border border-[#2a3650] transition-all group"
+                className="flex items-center justify-between gap-3 p-4 rounded-xl bg-[#192132] hover:bg-[#222c42] border border-[#2a3650] transition-all group"
               >
-                <div className="flex items-center gap-3">
-                  <div className="p-3 bg-cyan-500/20 rounded-lg text-cyan-400 group-hover:scale-110 transition-transform">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="p-3 bg-cyan-500/20 rounded-lg text-cyan-400 group-hover:scale-110 transition-transform shrink-0">
                     <Globe className="w-6 h-6" />
                   </div>
-                  <div>
-                    <h4 className="font-bold text-white text-sm">Install PWA (iOS / PC / Mac)</h4>
+                  <div className="min-w-0">
+                    <h4 className="font-bold text-white text-sm truncate">Install PWA (iOS / PC / Mac)</h4>
                     <p className="text-xs text-slate-400">Add directly to home screen / desktop</p>
                   </div>
                 </div>
-                <span className="text-xs bg-cyan-600 text-white px-3 py-1.5 rounded-lg font-bold">Install</span>
+                <span className="text-xs bg-cyan-600 text-white px-3 py-1.5 rounded-lg font-bold shrink-0">Install</span>
               </a>
+            </div>
             </div>
           </div>
         </div>
@@ -6182,23 +6281,27 @@ export default function App() {
 
       {/* UPLOAD STUDIO MODAL (Strictly Models Only) */}
       {isUploadModalOpen && loggedInModelId && !maleUser.isRegistered && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-[#121620] border border-[#273046] rounded-2xl w-full max-w-lg p-6 space-y-6 shadow-2xl relative">
-            <div className="flex items-center justify-between border-b border-[#212635] pb-3">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#121620] border border-[#273046] rounded-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
+            <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button 
+                type="button"
                 onClick={() => setIsUploadModalOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
                 <ArrowLeft className="w-4 h-4" /> Balik
               </button>
               <button 
+                type="button"
                 onClick={() => setIsUploadModalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
+                aria-label="Isara"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
             <div className="space-y-2">
               <h2 className="text-xl font-black text-white flex items-center gap-2">
                 <Upload className="w-5 h-5 text-pink-500" />
@@ -6225,6 +6328,7 @@ export default function App() {
                 Publish Video Now
               </button>
             </form>
+            </div>
           </div>
         </div>
       )}

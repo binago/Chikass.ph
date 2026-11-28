@@ -13,7 +13,7 @@ const GCASH_QR_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-11-28-09963c17-
 const GCASH_ANDROID_PACKAGE = 'com.globe.gcash.android';
 const GCASH_PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.globe.gcash.android';
 const GCASH_APP_STORE_URL = 'https://apps.apple.com/ph/app/gcash/id520020791';
-const GCASH_ONELINK_URL = 'https://gcash.onelink.me/2789304041';
+const GCASH_WEB_URL = 'https://www.gcash.com/';
 
 const getDevicePlatform = (): 'android' | 'ios' | 'desktop' => {
   if (typeof navigator === 'undefined') return 'desktop';
@@ -21,6 +21,15 @@ const getDevicePlatform = (): 'android' | 'ios' | 'desktop' => {
   if (/android/i.test(ua)) return 'android';
   if (/iPad|iPhone|iPod/.test(ua)) return 'ios';
   return 'desktop';
+};
+
+const isInsideIframe = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
 };
 
 const getGcashDeeplinkUrl = (): string => {
@@ -31,7 +40,12 @@ const getGcashDeeplinkUrl = (): string => {
   if (platform === 'ios') {
     return 'gcash://';
   }
-  return GCASH_ONELINK_URL;
+  return GCASH_WEB_URL;
+};
+
+const getCashInStandaloneUrl = (amount: number): string => {
+  if (typeof window === 'undefined') return `?cashin=gcash&amount=${amount}`;
+  return `${window.location.origin}${window.location.pathname}?cashin=gcash&amount=${amount}`;
 };
 
 const MODEL_ONLINE_PROMO_PIC = 'https://cdn.phototourl.com/anon/2026-11-28-b14074ef-b1e3-4b19-b51c-93d4e6fd0700.jpg';
@@ -448,7 +462,6 @@ export default function App() {
   const [gcashTopUpAmount, setGcashTopUpAmount] = useState('150');
   const [gcashReferenceInput, setGcashReferenceInput] = useState('');
   const [gcashPayError, setGcashPayError] = useState('');
-  const [isPaymentListenerActive, setIsPaymentListenerActive] = useState(false);
   const [pendingGcashPayments, setPendingGcashPayments] = useState<PendingGcashPayment[]>(() => {
     try {
       const saved = localStorage.getItem('chikas_pending_gcash_payments');
@@ -1388,13 +1401,19 @@ export default function App() {
     } catch {}
   }, [promoterSubmissions]);
 
-  // Auto-open Promoter Video Upload Portal if opened via ?promoter=upload or ?ref=promoter or #promoter
+  // Auto-open Promoter Portal (?promoter=upload) or GCash Cash-In (?cashin=gcash)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (params.get('promoter') === 'upload' || params.get('ref') === 'promoter' || window.location.hash === '#promoter') {
         setIsAgeVerified(true);
         setIsPromoterPortalOpen(true);
+      }
+      if (params.get('cashin') === 'gcash') {
+        const amtParam = parseInt(params.get('amount') || '150', 10);
+        if (amtParam >= 50) setGcashTopUpAmount(String(amtParam));
+        setIsAgeVerified(true);
+        setIsGcashSyncModalOpen(true);
       }
     }
   }, []);
@@ -1674,18 +1693,8 @@ export default function App() {
       return next;
     });
 
-    setIsPaymentListenerActive(false);
     setIsGcashSyncModalOpen(false);
-
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-      try {
-        new Notification('CHIKAS.PH — Bayad na via GCash!', {
-          body: `Pumasok na ang ₱${amount}.00 sa Credit Balance ni @${targetUsername} para kay ${modelName}.`
-        });
-      } catch {}
-    }
-
-    showToast(`🔔 GCash Notification: Bayad na! Automatic pumasok ang ₱${amount}.00 sa iyong Credit Balance.`, 'success');
+    showToast(`✅ Bayad na via GCash! Pumasok na ang ₱${amount}.00 sa iyong Credit Balance.`, 'success');
   };
 
   useEffect(() => {
@@ -1694,65 +1703,7 @@ export default function App() {
     } catch {}
   }, [pendingGcashPayments]);
 
-  // Payment Notification Listener (BroadcastChannel + Storage Event + Tab Return)
-  useEffect(() => {
-    const handleNotifPayload = (payload: { notifId: string; username: string; amount: number; modelName: string; refNo?: string }) => {
-      if (!payload || !payload.notifId || !payload.username || !payload.amount) return;
-      if (maleUser.isRegistered && maleUser.username.trim().replace(/^@/, '').toLowerCase() === payload.username.trim().replace(/^@/, '').toLowerCase()) {
-        applyPaymentNotificationCredit(payload.username, payload.amount, payload.modelName, payload.notifId, payload.refNo);
-      }
-    };
-
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === 'chikas_gcash_payment_notif' && e.newValue) {
-        try {
-          handleNotifPayload(JSON.parse(e.newValue));
-        } catch {}
-      }
-    };
-
-    let channel: BroadcastChannel | null = null;
-    if (typeof BroadcastChannel !== 'undefined') {
-      channel = new BroadcastChannel('chikas_gcash_payment_channel');
-      channel.onmessage = (event) => {
-        if (event.data) handleNotifPayload(event.data);
-      };
-    }
-
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible' && isPaymentListenerActive) {
-        try {
-          const latest = localStorage.getItem('chikas_gcash_payment_notif');
-          if (latest) handleNotifPayload(JSON.parse(latest));
-        } catch {}
-      }
-    };
-
-    window.addEventListener('storage', onStorage);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.removeEventListener('storage', onStorage);
-      document.removeEventListener('visibilitychange', onVisibility);
-      channel?.close();
-    };
-  }, [maleUser.isRegistered, maleUser.username, isPaymentListenerActive]);
-
-  const broadcastGcashPaidNotification = (username: string, amount: number, modelName: string, notifId: string, refNo?: string) => {
-    const payload = { notifId, username, amount, modelName, refNo, paidAt: Date.now() };
-    try {
-      localStorage.setItem('chikas_gcash_payment_notif', JSON.stringify(payload));
-    } catch {}
-    if (typeof BroadcastChannel !== 'undefined') {
-      try {
-        const ch = new BroadcastChannel('chikas_gcash_payment_channel');
-        ch.postMessage(payload);
-        ch.close();
-      } catch {}
-    }
-    applyPaymentNotificationCredit(username, amount, modelName, notifId, refNo);
-  };
-
-  const handleActivateGcashListenerAndRecordPending = async (overrideAmount?: number) => {
+  const handleRecordPendingGcashDeeplink = (overrideAmount?: number) => {
     if (!maleUser.isRegistered) {
       setIsUserRegisterModalOpen(true);
       return;
@@ -1760,13 +1711,6 @@ export default function App() {
     const parsedOverride = typeof overrideAmount === 'number' && !Number.isNaN(overrideAmount) ? overrideAmount : undefined;
     const amount = parsedOverride || parseInt(gcashTopUpAmount, 10) || (callPackage === '1hour' ? 500 : 150);
     setGcashTopUpAmount(String(amount));
-    setIsPaymentListenerActive(true);
-
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-      try {
-        await Notification.requestPermission();
-      } catch {}
-    }
 
     const pendingItem: PendingGcashPayment = {
       id: 'pay_' + Date.now(),
@@ -1798,11 +1742,10 @@ export default function App() {
       setGcashTopUpAmount(String(presetAmount));
     }
     setGcashPayError('');
-    setIsPaymentListenerActive(true);
     setIsGcashSyncModalOpen(true);
   };
 
-  const handleGcashTopUpSubmit = async (e: React.FormEvent) => {
+  const handleGcashTopUpSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setGcashPayError('');
     const amount = parseInt(gcashTopUpAmount, 10);
@@ -1819,22 +1762,16 @@ export default function App() {
       return;
     }
 
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-      try {
-        await Notification.requestPermission();
-      } catch {}
-    }
-
     const normUser = maleUser.username.trim().replace(/^@/, '').toLowerCase();
     const existingPending = pendingGcashPayments.find(
       p => p.status === 'Waiting Payment' && p.username.trim().replace(/^@/, '').toLowerCase() === normUser
     );
-    const notifId = existingPending ? existingPending.id : 'pay_' + Date.now();
-    broadcastGcashPaidNotification(
+    const payId = existingPending ? existingPending.id : 'pay_' + Date.now();
+    applyPaymentNotificationCredit(
       maleUser.username,
       amount,
       selectedModel.stageName,
-      notifId,
+      payId,
       gcashReferenceInput.trim()
     );
     setGcashReferenceInput('');
@@ -3093,6 +3030,7 @@ export default function App() {
               {maleUser.balanceCredit < (callPackage === '1hour' ? 500 : 150) ? (() => {
                 const neededAmount = callPackage === '1hour' ? 500 : 150;
                 const devicePlatform = getDevicePlatform();
+                const inIframe = isInsideIframe();
                 const deeplinkHref = getGcashDeeplinkUrl();
                 const isExternalHttp = deeplinkHref.startsWith('http');
 
@@ -3124,10 +3062,10 @@ export default function App() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <a
-                      href={deeplinkHref}
-                      target={isExternalHttp ? '_blank' : '_top'}
+                      href={inIframe && devicePlatform !== 'desktop' ? getCashInStandaloneUrl(neededAmount) : deeplinkHref}
+                      target={inIframe || isExternalHttp ? '_blank' : undefined}
                       rel="noopener noreferrer"
-                      onClick={() => handleActivateGcashListenerAndRecordPending(neededAmount)}
+                      onClick={() => handleRecordPendingGcashDeeplink(neededAmount)}
                       className="w-full bg-gradient-to-r from-blue-600 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3 px-3 rounded-xl text-xs shadow-lg flex items-center justify-center gap-2"
                     >
                       <Wallet className="w-4 h-4" />
@@ -3139,21 +3077,14 @@ export default function App() {
                       onClick={() => handleOpenGcashTopUp(neededAmount)}
                       className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-3 px-3 rounded-xl text-xs shadow-lg flex items-center justify-center gap-2"
                     >
-                      <Bell className="w-4 h-4" />
+                      <CheckCircle className="w-4 h-4" />
                       <span>I-verify / Ilagay ang Ref No. (₱{neededAmount})</span>
                     </button>
                   </div>
 
                   {devicePlatform === 'desktop' && (
                     <p className="text-[10px] text-cyan-300">
-                      Naka-PC/Desktop ka: I-scan ang QR Code gamit ang GCash app sa cellphone mo, o buksan ang site sa mobile browser para gumana ang instant GCash App Deeplink.
-                    </p>
-                  )}
-
-                  {isPaymentListenerActive && (
-                    <p className="text-[11px] text-emerald-300 font-semibold flex items-center justify-center gap-1.5">
-                      <Bell className="w-3.5 h-3.5 animate-bounce" />
-                      <span>Naka-on ang Notification Listener — kapag bayad na, automatic papasok ang credit!</span>
+                      Naka-PC/Desktop ka: I-scan ang QR Code gamit ang GCash app sa cellphone mo, o buksan ang site sa mobile browser para dumiretso sa GCash App.
                     </p>
                   )}
                 </div>
@@ -3175,6 +3106,7 @@ export default function App() {
       {/* 2B. GCASH TOP-UP DEEPLINK & QR PAYMENT MODAL */}
       {isGcashSyncModalOpen && maleUser.isRegistered && (() => {
         const devicePlatform = getDevicePlatform();
+        const inIframe = isInsideIframe();
         const deeplinkHref = getGcashDeeplinkUrl();
         const isExternalHttp = deeplinkHref.startsWith('http');
         const activeTopUpAmount = parseInt(gcashTopUpAmount, 10) || 150;
@@ -3190,7 +3122,7 @@ export default function App() {
                 <ArrowLeft className="w-4 h-4" /> Balik
               </button>
               <span className="text-[11px] font-extrabold text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-2.5 py-1 rounded-lg">
-                GCash Deeplink Ready
+                GCash Deeplink Active
               </span>
               <button 
                 onClick={() => setIsGcashSyncModalOpen(false)}
@@ -3203,14 +3135,14 @@ export default function App() {
             <div className="text-center space-y-1.5">
               <h2 className="text-xl font-black text-white">GCash Direct Cash-In</h2>
               <p className="text-xs text-slate-300">
-                Piliin ang halaga, i-save/i-scan ang official QR Code, at pindutin ang <strong>GCash Deeplink</strong> para dumiretso sa totoong GCash app at magdagdag ng Credit.
+                Piliin ang halaga, i-save/i-scan ang official QR Code, at pindutin ang <strong>GCash Deeplink</strong> para dumiretso sa totoong GCash app at magbayad.
               </p>
               <div className="text-xs font-bold text-amber-400">
                 Current Credit: ₱{maleUser.balanceCredit}.00
               </div>
             </div>
 
-            {/* STEP 1: AMOUNT & MODEL SELECTION */}
+            {/* STEP 1: AMOUNT SELECTION */}
             <div className="bg-[#161c2a] border border-[#26314a] rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-cyan-300">1. Piliin ang Cash-In Amount (₱) *</label>
@@ -3267,18 +3199,35 @@ export default function App() {
                 </a>
               </div>
 
+              {inIframe && devicePlatform !== 'desktop' && (
+                <div className="bg-blue-500/15 border border-blue-400/40 rounded-xl p-2.5 text-center space-y-2">
+                  <p className="text-[11px] text-blue-200 font-semibold">
+                    Naka-preview frame ka — buksan sa full mobile browser para agad mag-launch ang GCash App:
+                  </p>
+                  <a
+                    href={getCashInStandaloneUrl(activeTopUpAmount)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-2.5 px-3 rounded-xl text-xs shadow flex items-center justify-center gap-1.5"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Buksan sa Full Browser + GCash Deeplink</span>
+                  </a>
+                </div>
+              )}
+
               {/* PRIMARY PLATFORM-AWARE GCASH DEEPLINK */}
               <a
                 href={deeplinkHref}
-                target={isExternalHttp ? '_blank' : '_top'}
-                rel="noopener noreferrer"
-                onClick={() => handleActivateGcashListenerAndRecordPending(activeTopUpAmount)}
+                target={isExternalHttp ? '_blank' : undefined}
+                rel={isExternalHttp ? 'noopener noreferrer' : undefined}
+                onClick={() => handleRecordPendingGcashDeeplink(activeTopUpAmount)}
                 className="w-full bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3.5 px-4 rounded-xl text-xs shadow-lg shadow-blue-500/30 flex items-center justify-center gap-2 transition-transform active:scale-[0.99]"
               >
                 <Wallet className="w-4 h-4" />
                 <span>
                   {devicePlatform === 'desktop'
-                    ? `💸 BUKSAN ANG GCASH LINK (₱${activeTopUpAmount}.00)`
+                    ? `💸 BUKSAN ANG GCASH WEBSITE (₱${activeTopUpAmount}.00)`
                     : `💸 CASH IN — Diretso sa GCash App (₱${activeTopUpAmount}.00)`}
                 </span>
               </a>
@@ -3287,8 +3236,7 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-1">
                 <a
                   href="gcash://"
-                  target="_top"
-                  onClick={() => handleActivateGcashListenerAndRecordPending(activeTopUpAmount)}
+                  onClick={() => handleRecordPendingGcashDeeplink(activeTopUpAmount)}
                   className="text-cyan-400 hover:underline font-semibold flex items-center gap-1"
                 >
                   <ExternalLink className="w-3 h-3" /> Direct gcash:// App Link
@@ -4821,15 +4769,15 @@ export default function App() {
               </div>
             )}
 
-            {/* BOX 4: USER GCASH CASH-IN & LISTENER */}
+            {/* BOX 4: USER GCASH DEEPLINK CASH-IN PAYMENTS */}
             {adminActiveTab === 'user_cashin' && (
               <div className="bg-[#181d2a] p-5 rounded-2xl border border-cyan-500/40 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252e44] pb-3">
                   <div className="flex items-center gap-2.5">
                     <QrCode className="w-5 h-5 text-cyan-400" />
                     <div>
-                      <h3 className="text-sm font-black text-white">User GCash QR Cash-In Payments & Notification Trigger Box</h3>
-                      <p className="text-xs text-slate-400">I-confirm ang natanggap na GCash payment notification para automatic pumasok ang credit sa user</p>
+                      <h3 className="text-sm font-black text-white">User GCash QR & Deeplink Cash-In Payments Box</h3>
+                      <p className="text-xs text-slate-400">I-confirm ang natanggap na GCash payment ng user para pumasok ang credit sa account nila</p>
                     </div>
                   </div>
                   <span className="text-xs font-bold text-cyan-400">{pendingGcashPayments.length} Records</span>
@@ -4849,15 +4797,15 @@ export default function App() {
                         </div>
                         {pay.status === 'Paid & Credited' ? (
                           <span className="text-xs font-bold text-emerald-400 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 shrink-0">
-                            ✅ Paid & Auto-Credited
+                            ✅ Paid & Credited
                           </span>
                         ) : (
                           <button
-                            onClick={() => broadcastGcashPaidNotification(pay.username, pay.amount, pay.modelName, pay.id, pay.refNo)}
+                            onClick={() => applyPaymentNotificationCredit(pay.username, pay.amount, pay.modelName, pay.id, pay.refNo)}
                             className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shrink-0"
                           >
-                            <Bell className="w-3.5 h-3.5" />
-                            <span>Confirm Paid & Notify User</span>
+                            <CheckCircle className="w-3.5 h-3.5" />
+                            <span>Confirm Paid & Credit User</span>
                           </button>
                         )}
                       </div>

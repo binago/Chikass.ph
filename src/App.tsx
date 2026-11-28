@@ -6,7 +6,7 @@ import {
   DownloadCloud, QrCode, Star, Upload, ThumbsDown, Bookmark, ExternalLink,
   Globe, PhoneCall, Lock, Unlock, CreditCard, UserPlus, ShieldAlert, Wallet,
   Settings, DollarSign, ArrowUpRight, Check, AlertCircle, KeyRound, Users,
-  Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy
+  Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home
 } from 'lucide-react';
 
 const GCASH_QR_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-11-28-09963c17-b835-465c-8d57-3ec6ebbb5a1c.jpg';
@@ -1732,6 +1732,33 @@ export default function App() {
     showToast(`🚀 Binubuksan ang GCash App! Magbayad ng ₱${amount}.00 gamit ang QR Code, tapos i-verify ang Ref No.`, 'success');
   };
 
+  const clearCashInQueryParam = () => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('cashin') || params.has('amount')) {
+      params.delete('cashin');
+      params.delete('amount');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  };
+
+  const handleCloseCashInModal = () => {
+    setIsGcashSyncModalOpen(false);
+    clearCashInQueryParam();
+  };
+
+  const handleBackToHomeFromCashIn = () => {
+    setIsGcashSyncModalOpen(false);
+    setIsVideoCallModalOpen(false);
+    setIsUserWithdrawModalOpen(false);
+    clearCashInQueryParam();
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const handleOpenGcashTopUp = (presetAmount?: number) => {
     if (!maleUser.isRegistered) {
       setIsUserRegisterModalOpen(true);
@@ -2943,22 +2970,38 @@ export default function App() {
 
       {/* 2. MODEL SELECTION & AVAIL MODAL (15M / ₱150 or Private Solo 1H / ₱500) */}
       {isVideoCallModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-[#121620] border border-pink-500/30 rounded-2xl w-full max-w-lg p-6 space-y-6 shadow-2xl relative">
-            <div className="flex items-center justify-between border-b border-[#212635] pb-3">
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#121620] border border-pink-500/30 rounded-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
+            <div className="flex items-center justify-between gap-2 border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
+              <div className="flex items-center gap-2">
+                <button 
+                  type="button"
+                  onClick={() => setIsVideoCallModalOpen(false)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-bold border border-[#2c3650]"
+                >
+                  <ArrowLeft className="w-4 h-4 text-cyan-400" />
+                  <span>Back</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBackToHomeFromCashIn}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-pink-600/20 text-pink-300 hover:bg-pink-600/30 text-xs font-bold border border-pink-500/30"
+                >
+                  <Home className="w-3.5 h-3.5" />
+                  <span>Home</span>
+                </button>
+              </div>
               <button 
-                onClick={() => setIsVideoCallModalOpen(false)}
-                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
-              >
-                <ArrowLeft className="w-4 h-4" /> Balik
-              </button>
-              <button 
+                type="button"
                 onClick={() => setIsVideoCallModalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
+                aria-label="Isara"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
 
             <div className="text-center space-y-2">
               <div className="w-16 h-16 bg-gradient-to-tr from-pink-600 to-cyan-500 rounded-full mx-auto flex items-center justify-center shadow-xl shadow-pink-500/30 animate-pulse">
@@ -3107,6 +3150,16 @@ export default function App() {
                   <span>Magbayad ng {callPackage === '1hour' ? '₱500 (1 Hour)' : '₱150 (15 Mins)'} mula sa Credit Balance 💳</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={handleBackToHomeFromCashIn}
+                className="w-full bg-[#1b2230] hover:bg-[#28324a] border border-[#2f3b57] text-slate-200 font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center gap-2"
+              >
+                <ArrowLeft className="w-4 h-4 text-cyan-400" />
+                <span>Back to Home</span>
+              </button>
+            </div>
             </div>
           </div>
         </div>
@@ -3121,25 +3174,41 @@ export default function App() {
         const isExternalHttp = directGcashHref.startsWith('http');
 
         return (
-        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#121620] border border-cyan-500/40 rounded-2xl w-full max-w-lg p-6 space-y-5 shadow-2xl relative my-8">
-            <div className="flex items-center justify-between border-b border-[#212635] pb-3">
-              <button 
-                onClick={() => setIsGcashSyncModalOpen(false)}
-                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
-              >
-                <ArrowLeft className="w-4 h-4" /> Balik
-              </button>
-              <span className="text-[11px] font-extrabold text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-2.5 py-1 rounded-lg">
+        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#121620] border border-cyan-500/40 rounded-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
+            <div className="flex items-center justify-between gap-2 border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
+              <div className="flex items-center gap-2">
+                <button 
+                  type="button"
+                  onClick={handleCloseCashInModal}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-bold border border-[#2c3650]"
+                >
+                  <ArrowLeft className="w-4 h-4 text-cyan-400" />
+                  <span>Back</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBackToHomeFromCashIn}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-pink-600/20 text-pink-300 hover:bg-pink-600/30 text-xs font-bold border border-pink-500/30"
+                >
+                  <Home className="w-3.5 h-3.5" />
+                  <span>Home</span>
+                </button>
+              </div>
+              <span className="hidden sm:inline text-[11px] font-extrabold text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-2.5 py-1 rounded-lg">
                 Direct GCash Cash-In
               </span>
               <button 
-                onClick={() => setIsGcashSyncModalOpen(false)}
+                type="button"
+                onClick={handleCloseCashInModal}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
+                aria-label="Isara"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
 
             <div className="text-center space-y-1.5">
               <h2 className="text-xl font-black text-white">GCash Direct Cash-In</h2>
@@ -3326,6 +3395,26 @@ export default function App() {
                 <span>Bayad Na! I-verify & Ipasok ang Credit (₱{gcashTopUpAmount || 0})</span>
               </button>
             </form>
+
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#212635]">
+              <button
+                type="button"
+                onClick={handleCloseCashInModal}
+                className="w-full bg-[#1b2230] hover:bg-[#28324a] border border-[#2f3b57] text-white font-bold py-3 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5"
+              >
+                <ArrowLeft className="w-4 h-4 text-cyan-400" />
+                <span>Back</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleBackToHomeFromCashIn}
+                className="w-full bg-pink-600/20 hover:bg-pink-600/30 border border-pink-500/35 text-pink-200 font-bold py-3 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5"
+              >
+                <Home className="w-4 h-4" />
+                <span>Back to Home</span>
+              </button>
+            </div>
+            </div>
           </div>
         </div>
         );

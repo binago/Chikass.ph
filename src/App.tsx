@@ -3,76 +3,13 @@ import {
   Play, Download, Heart, Share2, Search, Smartphone, Laptop, Tablet, 
   Flame, TrendingUp, User, Video, ShieldCheck, MessageSquare, 
   ThumbsUp, Eye, Menu, X, Filter, Tv, Music, Gamepad2, CheckCircle, 
-  DownloadCloud, QrCode, Star, Upload, ThumbsDown, Bookmark, ExternalLink,
+  DownloadCloud, QrCode, Star, Upload, ThumbsDown, Bookmark,
   Globe, PhoneCall, Lock, Unlock, CreditCard, UserPlus, ShieldAlert, Wallet,
   Settings, DollarSign, ArrowUpRight, Check, AlertCircle, KeyRound, Users,
   Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home
 } from 'lucide-react';
 
 const GCASH_QR_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-11-28-09963c17-b835-465c-8d57-3ec6ebbb5a1c.jpg';
-const GCASH_WEB_URL = 'https://www.gcash.com/';
-
-const getDevicePlatform = (): 'android' | 'ios' | 'desktop' => {
-  if (typeof navigator === 'undefined') return 'desktop';
-  const ua = navigator.userAgent || '';
-  if (/android/i.test(ua)) return 'android';
-  if (/iPad|iPhone|iPod/.test(ua)) return 'ios';
-  return 'desktop';
-};
-
-const isInsideIframe = (): boolean => {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.self !== window.top;
-  } catch {
-    return true;
-  }
-};
-
-const getCashInStandaloneUrl = (
-  amount: number,
-  user?: { username?: string; gcashNumber?: string; fullName?: string; isRegistered?: boolean },
-  extra?: Record<string, string>
-): string => {
-  const params = new URLSearchParams();
-  params.set('cashin', 'gcash');
-  params.set('amount', String(amount || 150));
-  if (user?.isRegistered) {
-    if (user.username) params.set('u', user.username);
-    if (user.gcashNumber) params.set('g', user.gcashNumber);
-    if (user.fullName) params.set('n', user.fullName);
-  }
-  if (extra) {
-    Object.entries(extra).forEach(([k, v]) => {
-      if (v) params.set(k, v);
-    });
-  }
-  if (typeof window === 'undefined') return `?${params.toString()}`;
-  return `${window.location.origin}${window.location.pathname}?${params.toString()}`;
-};
-
-const getGcashIntentUrl = (amount?: number, hostPath = 'com.mynt.gcash/', scheme = 'gcash'): string => {
-  const fallbackUrl = getCashInStandaloneUrl(amount || 150, undefined, { gcash_fallback: '1' });
-  return `intent://${hostPath}#Intent;scheme=${scheme};package=com.globe.gcash.android;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end;`;
-};
-
-const getGcashDirectUrl = (amount?: number): string => {
-  const platform = getDevicePlatform();
-  if (platform === 'android') {
-    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-    const isAndroidChromium =
-      /chrome|crios|edga|opr|samsungbrowser|brave/i.test(ua) &&
-      !/fbav|fban|messenger|instagram|tiktok|bytedance|firefox/i.test(ua);
-    if (isAndroidChromium) {
-      return getGcashIntentUrl(amount, 'com.mynt.gcash/', 'gcash');
-    }
-    return 'gcash://';
-  }
-  if (platform === 'ios') {
-    return 'gcash://';
-  }
-  return GCASH_WEB_URL;
-};
 
 
 const MODEL_ONLINE_PROMO_PIC = 'https://cdn.phototourl.com/anon/2026-11-28-b14074ef-b1e3-4b19-b51c-93d4e6fd0700.jpg';
@@ -89,6 +26,7 @@ interface PendingGcashPayment {
   modelName: string;
   gcashNumber: string;
   refNo: string;
+  receiptUrl?: string;
   status: 'Waiting Payment' | 'Paid & Credited';
   createdAt: string;
 }
@@ -191,6 +129,8 @@ interface ModelAccount {
   password: string;
   gcashNumber: string;
   age: number;
+  idNumber?: string;
+  country?: string;
   balance: number;
   isUpgraded: boolean;
   isOnline: boolean;
@@ -488,9 +428,8 @@ export default function App() {
   const [toastNotice, setToastNotice] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [gcashTopUpAmount, setGcashTopUpAmount] = useState('150');
   const [gcashReferenceInput, setGcashReferenceInput] = useState('');
+  const [gcashReceiptInput, setGcashReceiptInput] = useState('');
   const [gcashPayError, setGcashPayError] = useState('');
-  const [isGcashFallbackTriggered, setIsGcashFallbackTriggered] = useState(false);
-  const [isGcashStandaloneAutoLaunch, setIsGcashStandaloneAutoLaunch] = useState(false);
   const [pendingGcashPayments, setPendingGcashPayments] = useState<PendingGcashPayment[]>(() => {
     try {
       const saved = localStorage.getItem('chikas_pending_gcash_payments');
@@ -679,6 +618,8 @@ export default function App() {
     password: '',
     gcashNumber: '',
     age: '',
+    idNumber: '',
+    country: 'Philippines',
     email: ''
   });
 
@@ -1430,7 +1371,7 @@ export default function App() {
     } catch {}
   }, [promoterSubmissions]);
 
-  // Auto-open Promoter Portal (?promoter=upload) or GCash Cash-In (?cashin=gcash)
+  // Auto-open Promoter Portal (?promoter=upload), GCash Cash-In (?cashin=gcash), or Model Registration (?register=model)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -1441,30 +1382,12 @@ export default function App() {
       if (params.get('cashin') === 'gcash') {
         const amtParam = parseInt(params.get('amount') || '150', 10);
         if (amtParam >= 50) setGcashTopUpAmount(String(amtParam));
-        const uParam = params.get('u');
-        const gParam = params.get('g');
-        const nParam = params.get('n');
-        if (uParam || gParam) {
-          setMaleUser(prev =>
-            prev.isRegistered
-              ? prev
-              : {
-                  ...prev,
-                  username: uParam || prev.username || 'user',
-                  gcashNumber: gParam || prev.gcashNumber,
-                  fullName: nParam || prev.fullName || uParam || 'CHIKAS User',
-                  isRegistered: true
-                }
-          );
-        }
-        if (params.get('gcash_fallback') === '1') {
-          setIsGcashFallbackTriggered(true);
-        }
-        if (params.get('autolaunch') === '1') {
-          setIsGcashStandaloneAutoLaunch(true);
-        }
         setIsAgeVerified(true);
         setIsGcashSyncModalOpen(true);
+      }
+      if (params.get('register') === 'model') {
+        setIsAgeVerified(true);
+        setIsModelRegisterModalOpen(true);
       }
     }
   }, []);
@@ -1691,7 +1614,7 @@ export default function App() {
     }
   };
 
-  const applyPaymentNotificationCredit = (targetUsername: string, amount: number, modelName: string, notifId: string, refNo?: string) => {
+  const applyPaymentNotificationCredit = (targetUsername: string, amount: number, modelName: string, notifId: string, refNo?: string, receiptUrl?: string) => {
     if (processedNotifIdsRef.current.has(notifId)) return;
     processedNotifIdsRef.current.add(notifId);
 
@@ -1724,7 +1647,7 @@ export default function App() {
     setPendingGcashPayments(prev => {
       const exists = prev.some(p => p.id === notifId);
       const next = exists
-        ? prev.map(p => p.id === notifId ? { ...p, amount, refNo: refNo || p.refNo, status: 'Paid & Credited' as const } : p)
+        ? prev.map(p => p.id === notifId ? { ...p, amount, refNo: refNo || p.refNo, receiptUrl: receiptUrl || p.receiptUrl, status: 'Paid & Credited' as const } : p)
         : [
             {
               id: notifId,
@@ -1733,6 +1656,7 @@ export default function App() {
               modelName,
               gcashNumber: maleUser.gcashNumber || 'GCash',
               refNo: refNo || 'QR-AUTO',
+              receiptUrl: receiptUrl || '',
               status: 'Paid & Credited' as const,
               createdAt: new Date().toLocaleTimeString()
             },
@@ -1745,7 +1669,7 @@ export default function App() {
     });
 
     setIsGcashSyncModalOpen(false);
-    showToast(`✅ Bayad na via GCash! Pumasok na ang ₱${amount}.00 sa iyong Credit Balance.`, 'success');
+    showToast(`✅ GCash payment approved! ₱${amount}.00 credited to user balance successfully.`, 'success');
   };
 
   useEffect(() => {
@@ -1754,44 +1678,12 @@ export default function App() {
     } catch {}
   }, [pendingGcashPayments]);
 
-  const handleRecordPendingGcashCashIn = (overrideAmount?: number, e?: React.MouseEvent) => {
-    if (!maleUser.isRegistered && !isGcashSyncModalOpen) {
-      e?.preventDefault();
-      setIsUserRegisterModalOpen(true);
-      return;
-    }
-    const parsedOverride = typeof overrideAmount === 'number' && !Number.isNaN(overrideAmount) ? overrideAmount : undefined;
-    const amount = parsedOverride || parseInt(gcashTopUpAmount, 10) || (callPackage === '1hour' ? 500 : 150);
-    setGcashTopUpAmount(String(amount));
-    const payerUsername = maleUser.username || 'user';
-
-    const pendingItem: PendingGcashPayment = {
-      id: 'pay_' + Date.now(),
-      username: payerUsername,
-      amount,
-      modelName: selectedModel.stageName,
-      gcashNumber: maleUser.gcashNumber || 'GCash App',
-      refNo: gcashReferenceInput.trim() || 'Waiting GCash Payment',
-      status: 'Waiting Payment',
-      createdAt: new Date().toLocaleTimeString()
-    };
-
-    setPendingGcashPayments(prev => [pendingItem, ...prev]);
-    pushAdminNotification(
-      'user_cashin',
-      'User GCash Cash-In Initiated',
-      `Si @${payerUsername} ay nagbukas ng GCash App (₱${amount}.00) para mag-add ng credit.`,
-      amount
-    );
-    showToast(`🚀 Binubuksan ang GCash App! Magbayad ng ₱${amount}.00 gamit ang QR Code, tapos i-verify ang Ref No.`, 'success');
-  };
-
   const clearCashInQueryParam = () => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    const cashInKeys = ['cashin', 'amount', 'u', 'g', 'n', 'gcash_fallback', 'autolaunch'];
-    if (cashInKeys.some(k => params.has(k))) {
-      cashInKeys.forEach(k => params.delete(k));
+    if (params.has('cashin') || params.has('amount')) {
+      params.delete('cashin');
+      params.delete('amount');
       const nextSearch = params.toString();
       const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
       window.history.replaceState({}, '', nextUrl);
@@ -1800,8 +1692,6 @@ export default function App() {
 
   const handleCloseCashInModal = () => {
     setIsGcashSyncModalOpen(false);
-    setIsGcashFallbackTriggered(false);
-    setIsGcashStandaloneAutoLaunch(false);
     clearCashInQueryParam();
   };
 
@@ -1809,8 +1699,6 @@ export default function App() {
     setIsGcashSyncModalOpen(false);
     setIsVideoCallModalOpen(false);
     setIsUserWithdrawModalOpen(false);
-    setIsGcashFallbackTriggered(false);
-    setIsGcashStandaloneAutoLaunch(false);
     clearCashInQueryParam();
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1834,15 +1722,19 @@ export default function App() {
     setGcashPayError('');
     const amount = parseInt(gcashTopUpAmount, 10);
     if (!amount || amount < 50) {
-      setGcashPayError('Minimum GCash Cash-In ay ₱50.');
+      setGcashPayError('Minimum GCash Cash-In is ₱50.');
       return;
     }
     if (!maleUser.gcashNumber.trim()) {
-      setGcashPayError('Ilagay ang iyong GCash number.');
+      setGcashPayError('Please enter your GCash number.');
       return;
     }
     if (!gcashReferenceInput.trim()) {
-      setGcashPayError('Ilagay ang GCash Reference Number ng iyong bayad para ma-verify.');
+      setGcashPayError('Please enter your GCash Reference Number.');
+      return;
+    }
+    if (!gcashReceiptInput.trim()) {
+      setGcashPayError('Please upload or provide your payment receipt image/screenshot URL.');
       return;
     }
 
@@ -1851,14 +1743,40 @@ export default function App() {
       p => p.status === 'Waiting Payment' && p.username.trim().replace(/^@/, '').toLowerCase() === normUser
     );
     const payId = existingPending ? existingPending.id : 'pay_' + Date.now();
-    applyPaymentNotificationCredit(
-      maleUser.username,
-      amount,
-      selectedModel.stageName,
-      payId,
-      gcashReferenceInput.trim()
+    const receiptUrlFinal = gcashReceiptInput.trim();
+
+    pushAdminNotification(
+      'user_cashin',
+      `GCash Cash-In: ₱${amount} by @${maleUser.username}`,
+      `User @${maleUser.username} sent GCash Ref: ${gcashReferenceInput.trim()} for model ${selectedModel.stageName}. Receipt uploaded.`,
+      amount
     );
+
+    const newPayment: PendingGcashPayment = {
+      id: payId,
+      username: maleUser.username,
+      amount,
+      modelName: selectedModel.stageName,
+      gcashNumber: maleUser.gcashNumber,
+      refNo: gcashReferenceInput.trim(),
+      receiptUrl: receiptUrlFinal,
+      status: 'Waiting Payment',
+      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
+
+    setPendingGcashPayments(prev => {
+      const filtered = prev.filter(p => p.id !== payId);
+      const next = [newPayment, ...filtered];
+      try {
+        localStorage.setItem('chikas_pending_gcash_payments', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
     setGcashReferenceInput('');
+    setGcashReceiptInput('');
+    setIsGcashSyncModalOpen(false);
+    showToast('GCash Cash-In payment and receipt submitted to Admin successfully!', 'success');
   };
 
   const stopModelLiveStream = () => {
@@ -2049,15 +1967,15 @@ export default function App() {
   const handleModelRegisterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
-    if (!modelForm.stageName.trim() || !modelForm.realName.trim() || !modelForm.password || !modelForm.gcashNumber.trim()) {
-      setAuthError('Paki-fill ang Model Name/Username, Tunay na Pangalan, Password, at GCash number.');
+    if (!modelForm.stageName.trim() || !modelForm.realName.trim() || !modelForm.password || !modelForm.gcashNumber.trim() || !modelForm.age || !modelForm.idNumber?.trim() || !modelForm.country?.trim()) {
+      setAuthError('Please fill in all required model registration fields (Username, Full Name, GCash Number, Age, ID Number, Country, and Password).');
       return;
     }
     const existingModel = modelsList.find(
       m => m.stageName.toLowerCase() === modelForm.stageName.trim().toLowerCase()
     );
     if (existingModel) {
-      setAuthError('Ang Model Name / Username na ito ay may tunay na may-ari na! Pumili ng ibang pangalan o mag-Log In kung ikaw ang may-ari.');
+      setAuthError('This Model Name / Username is already registered! Please choose another name or Log In if you own this account.');
       return;
     }
     const newModel: ModelAccount = {
@@ -2067,6 +1985,8 @@ export default function App() {
       password: modelForm.password,
       gcashNumber: modelForm.gcashNumber.trim(),
       age: parseInt(modelForm.age) || 21,
+      idNumber: modelForm.idNumber.trim(),
+      country: modelForm.country.trim(),
       balance: 0,
       isUpgraded: false,
       isOnline: true,
@@ -2094,9 +2014,9 @@ export default function App() {
     setHasAvailVideoCall(false);
     setLoggedInModelId(newModel.id);
     setIsModelRegisterModalOpen(false);
-    showToast(`Model Registered successfully! Ikaw lang bilang may-ari ang may access sa account na ito.`, 'success');
+    showToast(`Model Registration successful! Welcome @${newModel.stageName}.`, 'success');
     setIsModelDashboardOpen(true);
-    setModelForm({ stageName: '', realName: '', password: '', gcashNumber: '', age: '', email: '' });
+    setModelForm({ stageName: '', realName: '', password: '', gcashNumber: '', age: '', idNumber: '', country: 'Philippines', email: '' });
   };
 
   const handleLogoutAccount = () => {
@@ -3137,18 +3057,11 @@ export default function App() {
 
               {maleUser.balanceCredit < (callPackage === '1hour' ? 500 : 150) ? (() => {
                 const neededAmount = callPackage === '1hour' ? 500 : 150;
-                const devicePlatform = getDevicePlatform();
-                const inIframe = isInsideIframe();
-                const directGcashHref = getGcashDirectUrl(neededAmount);
-                const androidIntentDefaultHref = getGcashIntentUrl(neededAmount, '', 'gcash');
-                const androidIntentQrHref = getGcashIntentUrl(neededAmount, 'qr', 'gcash');
-                const androidIntentWebHref = getGcashIntentUrl(neededAmount, 'm.gcash.com/', 'https');
-                const isExternalHttp = directGcashHref.startsWith('http');
 
                 return (
                 <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-4 space-y-3 text-center">
                   <p className="text-xs text-amber-300 font-semibold">
-                    Ang Credit Balance mo ay <strong className="text-white">₱{maleUser.balanceCredit}.00</strong>. I-save ang GCash QR Code sa ibaba o pindutin ang <strong>CASH IN</strong> para dumiretso sa mismong GCash app at makabayad para kay <strong className="text-pink-400">{selectedModel.stageName}</strong>.
+                    Ang Credit Balance mo ay <strong className="text-white">₱{maleUser.balanceCredit}.00</strong>. I-save ang GCash QR Code sa ibaba, magbayad gamit ang GCash app sa cellphone mo, at ilagay ang Reference Number para makabayad kay <strong className="text-pink-400">{selectedModel.stageName}</strong>.
                   </p>
 
                   {/* LARGE QR CODE IMAGE FOR USER PAYMENT */}
@@ -3171,91 +3084,14 @@ export default function App() {
                     </a>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <a
-                      href={directGcashHref}
-                      target={inIframe || isExternalHttp ? '_blank' : undefined}
-                      rel={inIframe || isExternalHttp ? 'noopener noreferrer' : undefined}
-                      onClick={(e) => handleRecordPendingGcashCashIn(neededAmount, e)}
-                      className="w-full bg-gradient-to-r from-blue-600 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3 px-3 rounded-xl text-xs shadow-lg flex items-center justify-center gap-2"
-                    >
-                      <Wallet className="w-4 h-4 shrink-0" />
-                      <span>CASH IN (Diretso sa GCash ₱{neededAmount})</span>
-                    </a>
-
-                    <button
-                      type="button"
-                      onClick={() => handleOpenGcashTopUp(neededAmount)}
-                      className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-3 px-3 rounded-xl text-xs shadow-lg flex items-center justify-center gap-2"
-                    >
-                      <CheckCircle className="w-4 h-4 shrink-0" />
-                      <span>I-verify / Ilagay ang Ref No. (₱{neededAmount})</span>
-                    </button>
-                  </div>
-
-                  {devicePlatform !== 'desktop' && (
-                    <div className="space-y-2 pt-0.5">
-                      <div className="flex flex-wrap items-center justify-center gap-2">
-                        {devicePlatform === 'android' && (
-                          <>
-                            <a
-                              href={androidIntentDefaultHref}
-                              target={inIframe ? '_blank' : undefined}
-                              rel={inIframe ? 'noopener noreferrer' : undefined}
-                              onClick={(e) => handleRecordPendingGcashCashIn(neededAmount, e)}
-                              className="px-3 py-1.5 rounded-lg bg-[#162033] hover:bg-[#1f2e47] border border-cyan-500/40 text-[11px] font-bold text-cyan-300"
-                            >
-                              Buksan GCash App
-                            </a>
-                            <a
-                              href={androidIntentQrHref}
-                              target={inIframe ? '_blank' : undefined}
-                              rel={inIframe ? 'noopener noreferrer' : undefined}
-                              onClick={(e) => handleRecordPendingGcashCashIn(neededAmount, e)}
-                              className="px-3 py-1.5 rounded-lg bg-[#162033] hover:bg-[#1f2e47] border border-blue-500/40 text-[11px] font-bold text-blue-300"
-                            >
-                              Buksan GCash QR
-                            </a>
-                            <a
-                              href={androidIntentWebHref}
-                              target={inIframe ? '_blank' : undefined}
-                              rel={inIframe ? 'noopener noreferrer' : undefined}
-                              onClick={(e) => handleRecordPendingGcashCashIn(neededAmount, e)}
-                              className="px-3 py-1.5 rounded-lg bg-[#162033] hover:bg-[#1f2e47] border border-pink-500/40 text-[11px] font-bold text-pink-300"
-                            >
-                              Alternatibong Launch
-                            </a>
-                            <a
-                              href="gcash://"
-                              target={inIframe ? '_blank' : undefined}
-                              rel={inIframe ? 'noopener noreferrer' : undefined}
-                              onClick={(e) => handleRecordPendingGcashCashIn(neededAmount, e)}
-                              className="px-3 py-1.5 rounded-lg bg-[#162033] hover:bg-[#1f2e47] border border-slate-500/40 text-[11px] font-bold text-slate-300"
-                            >
-                              Direct App Link
-                            </a>
-                          </>
-                        )}
-                        {inIframe && (
-                          <a
-                            href={getCashInStandaloneUrl(neededAmount, maleUser, { autolaunch: '1' })}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/50 text-[11px] font-bold text-emerald-300 inline-flex items-center gap-1"
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                            <span>Buksan sa Full Browser</span>
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {devicePlatform === 'desktop' && (
-                    <p className="text-[10px] text-cyan-300">
-                      Naka-PC/Desktop ka: I-scan ang QR Code gamit ang GCash app sa cellphone mo, o buksan ang site sa mobile browser para dumiretso sa GCash App.
-                    </p>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleOpenGcashTopUp(neededAmount)}
+                    className="w-full bg-gradient-to-r from-blue-600 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3 px-4 rounded-xl text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2"
+                  >
+                    <Wallet className="w-4 h-4 shrink-0" />
+                    <span>CASH IN / I-verify ang Ref No. (₱{neededAmount})</span>
+                  </button>
                 </div>
                 );
               })() : (
@@ -3282,16 +3118,9 @@ export default function App() {
         </div>
       )}
 
-      {/* 2B. GCASH DIRECT CASH-IN & QR PAYMENT MODAL */}
+      {/* 2B. GCASH CASH-IN & QR PAYMENT MODAL */}
       {isGcashSyncModalOpen && (() => {
-        const devicePlatform = getDevicePlatform();
-        const inIframe = isInsideIframe();
         const activeTopUpAmount = parseInt(gcashTopUpAmount, 10) || 150;
-        const directGcashHref = getGcashDirectUrl(activeTopUpAmount);
-        const androidIntentDefaultHref = getGcashIntentUrl(activeTopUpAmount, '', 'gcash');
-        const androidIntentQrHref = getGcashIntentUrl(activeTopUpAmount, 'qr', 'gcash');
-        const androidIntentWebHref = getGcashIntentUrl(activeTopUpAmount, 'm.gcash.com/', 'https');
-        const isExternalHttp = directGcashHref.startsWith('http');
 
         return (
         <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
@@ -3316,7 +3145,7 @@ export default function App() {
                 </button>
               </div>
               <span className="hidden sm:inline text-[11px] font-extrabold text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-2.5 py-1 rounded-lg">
-                Direct GCash Cash-In
+                GCash Cash-In
               </span>
               <button 
                 type="button"
@@ -3331,19 +3160,19 @@ export default function App() {
             <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
 
             <div className="text-center space-y-1.5">
-              <h2 className="text-xl font-black text-white">GCash Direct Cash-In</h2>
+              <h2 className="text-xl font-black text-white">GCash Cash-In & Receipt Upload</h2>
               <p className="text-xs text-slate-300">
-                Piliin ang halaga, i-save o i-scan ang official QR Code, at pindutin ang <strong>CASH IN</strong> button para dumiretso sa totoong GCash app.
+                Select amount, save or scan the official GCash QR Code, make your payment, upload your payment receipt, and enter your GCash Reference Number.
               </p>
               <div className="text-xs font-bold text-amber-400">
-                Current Credit: ₱{maleUser.balanceCredit}.00
+                Current Credit Balance: ₱{maleUser.balanceCredit}.00
               </div>
             </div>
 
             {/* STEP 1: AMOUNT SELECTION */}
             <div className="bg-[#161c2a] border border-[#26314a] rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-cyan-300">1. Piliin ang Cash-In Amount (₱) *</label>
+                <label className="text-xs font-bold text-cyan-300">1. Select Cash-In Amount (₱) *</label>
                 <span className="text-[11px] font-black text-white">₱{activeTopUpAmount}.00</span>
               </div>
               <div className="grid grid-cols-3 gap-2">
@@ -3367,15 +3196,15 @@ export default function App() {
                 min="50"
                 value={gcashTopUpAmount}
                 onChange={(e) => setGcashTopUpAmount(e.target.value)}
-                placeholder="Ibang halaga (min ₱50)"
+                placeholder="Custom amount (min ₱50)"
                 className="w-full bg-[#121620] border border-[#2d374f] rounded-xl p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
               />
             </div>
 
-            {/* STEP 2: LARGE GCASH QR CODE + DIRECT GCASH LAUNCH */}
+            {/* STEP 2: LARGE GCASH QR CODE */}
             <div className="bg-[#161c2a] border border-cyan-500/35 rounded-2xl p-4 space-y-3.5">
               <span className="text-xs font-bold text-cyan-300 block text-center">
-                2. I-save / I-scan ang QR Code at Buksan ang GCash App
+                2. Save or Scan Official GCash QR Code
               </span>
 
               <div className="bg-white rounded-2xl p-3.5 sm:p-4 w-full max-w-[280px] sm:max-w-[320px] mx-auto shadow-2xl border-2 border-cyan-400 text-center space-y-2.5">
@@ -3393,118 +3222,15 @@ export default function App() {
                   className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold py-2.5 px-3 rounded-xl inline-flex items-center justify-center gap-1.5 shadow"
                 >
                   <Download className="w-4 h-4" />
-                  <span>I-SAVE ANG QR CODE (PARA SA UPLOAD QR)</span>
+                  <span>SAVE QR CODE (FOR UPLOAD QR)</span>
                 </a>
               </div>
 
-              {(isGcashStandaloneAutoLaunch || isGcashFallbackTriggered) && !inIframe && devicePlatform !== 'desktop' && (
-                <div className="bg-emerald-500/15 border-2 border-emerald-400/60 rounded-xl p-3 text-center space-y-2.5">
-                  <p className="text-xs font-extrabold text-emerald-300">
-                    {isGcashFallbackTriggered
-                      ? '👇 Subukan ang direktang GCash Intent buttons sa ibaba para lumabas ang GCash App:'
-                      : '✅ Handa na sa Full Browser! Pindutin ang button sa ibaba para lumabas ang GCash App:'}
-                  </p>
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <a
-                      href={devicePlatform === 'android' ? directGcashHref : 'gcash://'}
-                      onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
-                      className="flex-1 min-w-[140px] bg-gradient-to-r from-blue-600 to-cyan-500 hover:opacity-95 text-white font-extrabold py-2.5 px-3 rounded-xl text-xs shadow-lg text-center"
-                    >
-                      📱 Buksan GCash App
-                    </a>
-                    {devicePlatform === 'android' && (
-                      <a
-                        href={androidIntentDefaultHref}
-                        onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
-                        className="flex-1 min-w-[130px] bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-2.5 px-3 rounded-xl text-xs shadow-lg text-center"
-                      >
-                        🚀 GCash Intent #2
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* DIRECT GCASH APP BUTTON (NO PLAY STORE) */}
-              <a
-                href={directGcashHref}
-                target={inIframe || isExternalHttp ? '_blank' : undefined}
-                rel={inIframe || isExternalHttp ? 'noopener noreferrer' : undefined}
-                onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
-                className="w-full bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3.5 px-4 rounded-xl text-xs sm:text-sm shadow-lg shadow-blue-500/30 flex items-center justify-center gap-2 transition-transform active:scale-[0.99]"
-              >
-                <Wallet className="w-4 h-4 shrink-0" />
-                <span>
-                  {devicePlatform === 'desktop'
-                    ? `💸 BUKSAN ANG GCASH WEBSITE (₱${activeTopUpAmount}.00)`
-                    : `💸 CASH IN — Diretso sa GCash App (₱${activeTopUpAmount}.00)`}
-                </span>
-              </a>
-
-              {devicePlatform !== 'desktop' && (
-                <div className="space-y-2 text-center">
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    {devicePlatform === 'android' && (
-                      <>
-                        <a
-                          href={androidIntentDefaultHref}
-                          target={inIframe ? '_blank' : undefined}
-                          rel={inIframe ? 'noopener noreferrer' : undefined}
-                          onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
-                          className="px-3 py-1.5 rounded-lg bg-[#101521] hover:bg-[#1b2438] border border-cyan-500/40 text-[11px] font-bold text-cyan-300"
-                        >
-                          Buksan GCash App
-                        </a>
-                        <a
-                          href={androidIntentQrHref}
-                          target={inIframe ? '_blank' : undefined}
-                          rel={inIframe ? 'noopener noreferrer' : undefined}
-                          onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
-                          className="px-3 py-1.5 rounded-lg bg-[#101521] hover:bg-[#1b2438] border border-blue-500/40 text-[11px] font-bold text-blue-300"
-                        >
-                          Buksan GCash QR
-                        </a>
-                        <a
-                          href={androidIntentWebHref}
-                          target={inIframe ? '_blank' : undefined}
-                          rel={inIframe ? 'noopener noreferrer' : undefined}
-                          onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
-                          className="px-3 py-1.5 rounded-lg bg-[#101521] hover:bg-[#1b2438] border border-pink-500/40 text-[11px] font-bold text-pink-300"
-                        >
-                          Alternatibong Launch
-                        </a>
-                        <a
-                          href="gcash://"
-                          target={inIframe ? '_blank' : undefined}
-                          rel={inIframe ? 'noopener noreferrer' : undefined}
-                          onClick={(e) => handleRecordPendingGcashCashIn(activeTopUpAmount, e)}
-                          className="px-3 py-1.5 rounded-lg bg-[#101521] hover:bg-[#1b2438] border border-slate-500/40 text-[11px] font-bold text-slate-300"
-                        >
-                          Direct App Link
-                        </a>
-                      </>
-                    )}
-                    {inIframe && (
-                      <a
-                        href={getCashInStandaloneUrl(activeTopUpAmount, maleUser, { autolaunch: '1' })}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/50 text-[11px] font-bold text-emerald-300 inline-flex items-center gap-1"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        <span>Buksan sa Full Browser</span>
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-
               <div className="bg-[#101521] border border-[#242e47] rounded-xl p-2.5 text-[11px] text-slate-300 space-y-1">
-                <p className="font-bold text-white">Paano mag-Cash In gamit ang Totoong GCash:</p>
-                <p>1. Pindutin ang <strong>I-SAVE ANG QR CODE</strong> sa itaas (o i-scan mula sa ibang cellphone).</p>
-                <p>2. Pindutin ang <strong>CASH IN — Diretso sa GCash App</strong>.</p>
-                <p>3. Sa GCash App, pindutin ang <strong>QR → Upload QR</strong>, ilagay ang <strong>₱{activeTopUpAmount}.00</strong>, at magbayad.</p>
-                <p>4. Ilagay ang <strong>GCash Reference Number</strong> sa ibaba para pumasok ang Credit.</p>
+                <p className="font-bold text-white">How to Cash In via GCash:</p>
+                <p>1. Click <strong>SAVE QR CODE</strong> above (or scan from another device).</p>
+                <p>2. Open your <strong>GCash App</strong>, tap <strong>QR → Upload QR</strong>, enter <strong>₱{activeTopUpAmount}.00</strong>, and pay.</p>
+                <p>3. Upload your payment receipt screenshot and enter your <strong>GCash Reference Number</strong> below.</p>
               </div>
             </div>
 
@@ -3514,14 +3240,14 @@ export default function App() {
               </div>
             )}
 
-            {/* STEP 3: VERIFY REFERENCE NUMBER */}
+            {/* STEP 3: SUBMIT RECEIPT & REFERENCE NUMBER */}
             <form onSubmit={handleGcashTopUpSubmit} className="space-y-3 border-t border-[#212635] pt-4">
               <span className="text-xs font-bold text-emerald-400 block">
-                3. I-verify ang GCash Payment (Pagkatapos Magbayad)
+                3. Submit Payment Receipt & Reference Number (After Paying)
               </span>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">Model na Babayaran / Pipiliin *</label>
+                <label className="text-xs font-bold text-slate-300">Model to Support / Pay *</label>
                 <select
                   value={selectedModel.stageName}
                   onChange={(e) => {
@@ -3541,7 +3267,7 @@ export default function App() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">Iyong GCash Number *</label>
+                <label className="text-xs font-bold text-slate-300">Your GCash Number *</label>
                 <input
                   type="text"
                   required
@@ -3553,15 +3279,46 @@ export default function App() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">GCash Reference Number (Pagkatapos Magbayad) *</label>
+                <label className="text-xs font-bold text-slate-300">GCash Reference Number *</label>
                 <input
                   type="text"
                   required
                   value={gcashReferenceInput}
                   onChange={(e) => setGcashReferenceInput(e.target.value)}
-                  placeholder="Ilagay ang GCash Ref No. (e.g. 9012345678901)"
+                  placeholder="Enter GCash Ref No. (e.g. 9012345678901)"
                   className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
                 />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-300">Upload Payment Receipt Screenshot *</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={gcashReceiptInput}
+                    onChange={(e) => setGcashReceiptInput(e.target.value)}
+                    placeholder="Paste receipt image URL or upload file..."
+                    className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                  />
+                  <label className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const url = URL.createObjectURL(file);
+                          setGcashReceiptInput(url);
+                          showToast('Receipt image uploaded successfully!', 'success');
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
 
               <button
@@ -3569,7 +3326,7 @@ export default function App() {
                 className="w-full bg-gradient-to-r from-emerald-600 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3.5 rounded-xl text-xs shadow-lg shadow-emerald-500/30 flex items-center justify-center gap-2"
               >
                 <Bell className="w-4 h-4" />
-                <span>Bayad Na! I-verify & Ipasok ang Credit (₱{gcashTopUpAmount || 0})</span>
+                <span>Submit Payment & Receipt for Admin Verification (₱{activeTopUpAmount || 0})</span>
               </button>
             </form>
 
@@ -4160,7 +3917,7 @@ export default function App() {
               </div>
               <h2 className="text-xl font-black text-white">Model Registration</h2>
               <p className="text-xs text-slate-300">
-                Kailangan mong mag-online at mag-live sa iyong dashboard para matanggap ang mga tawag ng mga lalaking user (₱150 / 15M or ₱500 / 1 Hour Private Solo).
+                Register as a verified model to go live and receive video calls from male users (₱150 / 15M or ₱500 / 1 Hour Private Solo).
               </p>
             </div>
 
@@ -4172,7 +3929,7 @@ export default function App() {
 
             <form onSubmit={handleModelRegisterSubmit} className="space-y-4">
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">Model Name / Username (Stage Name) *</label>
+                <label className="text-xs font-bold text-slate-300">Model Username / Stage Name *</label>
                 <input 
                   type="text" 
                   required
@@ -4184,7 +3941,7 @@ export default function App() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">Tunay na Pangalan sa GCash *</label>
+                <label className="text-xs font-bold text-slate-300">Full Name (GCash Registered) *</label>
                 <input 
                   type="text" 
                   required
@@ -4202,13 +3959,13 @@ export default function App() {
                   required
                   value={modelForm.password}
                   onChange={(e) => setModelForm({...modelForm, password: e.target.value})}
-                  placeholder="Ilagay ang iyong Model password"
+                  placeholder="Enter your Model password"
                   className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-pink-500"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">GCash Number (Para sa Payout) *</label>
+                <label className="text-xs font-bold text-slate-300">GCash Number (For Payouts) *</label>
                 <input 
                   type="text" 
                   required
@@ -4221,7 +3978,7 @@ export default function App() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-300">Edad (18+ Only) *</label>
+                  <label className="text-xs font-bold text-slate-300">Age (18+ Only) *</label>
                   <input 
                     type="number" 
                     required
@@ -4229,6 +3986,32 @@ export default function App() {
                     value={modelForm.age}
                     onChange={(e) => setModelForm({...modelForm, age: e.target.value})}
                     placeholder="21"
+                    className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-pink-500"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-300">Valid ID Number / Type *</label>
+                  <input 
+                    type="text" 
+                    required
+                    value={modelForm.idNumber}
+                    onChange={(e) => setModelForm({...modelForm, idNumber: e.target.value})}
+                    placeholder="ID No. or Passport / Driver's License"
+                    className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-pink-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-300">Country *</label>
+                  <input 
+                    type="text" 
+                    required
+                    value={modelForm.country}
+                    onChange={(e) => setModelForm({...modelForm, country: e.target.value})}
+                    placeholder="Philippines"
                     className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-pink-500"
                   />
                 </div>
@@ -4249,7 +4032,7 @@ export default function App() {
                 type="submit"
                 className="w-full bg-gradient-to-r from-pink-600 to-rose-600 hover:opacity-90 text-white font-extrabold py-3.5 rounded-xl text-xs shadow-lg shadow-pink-600/30 transition-all"
               >
-                Mag-register bilang Model 🚀
+                Register as Model 🚀
               </button>
             </form>
             <div className="text-center pt-1">
@@ -4258,7 +4041,7 @@ export default function App() {
                 onClick={() => { setIsModelRegisterModalOpen(false); setLoginRole('model'); setIsLoginModalOpen(true); }}
                 className="text-xs text-emerald-400 hover:underline font-semibold"
               >
-                May Model account na? Mag-Log In dito
+                Already have a Model account? Log In here
               </button>
             </div>
             </div>
@@ -5053,7 +4836,7 @@ export default function App() {
                     <QrCode className="w-5 h-5 text-cyan-400" />
                     <div>
                       <h3 className="text-sm font-black text-white">User GCash QR Cash-In Payments Box</h3>
-                      <p className="text-xs text-slate-400">I-confirm ang natanggap na GCash payment ng user para pumasok ang credit sa account nila</p>
+                      <p className="text-xs text-slate-400">Review uploaded payment receipts and approve cash-in requests to credit user balances</p>
                     </div>
                   </div>
                   <span className="text-xs font-bold text-cyan-400">{pendingGcashPayments.length} Records</span>
@@ -5061,27 +4844,42 @@ export default function App() {
 
                 {pendingGcashPayments.length === 0 ? (
                   <div className="bg-[#121620] p-8 rounded-xl border border-[#252e44] text-center text-xs text-slate-400">
-                    Wala pang pending GCash Cash-In mula sa mga user.
+                    No pending GCash cash-in requests from users.
                   </div>
                 ) : (
                   <div className="space-y-3">
                     {pendingGcashPayments.map(pay => (
-                      <div key={pay.id} className="bg-[#121620] p-4 rounded-xl border border-[#252e44] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="text-xs space-y-1">
-                          <p className="font-bold text-white">@{pay.username} — <span className="text-cyan-400">₱{pay.amount}.00</span> (Model: {pay.modelName})</p>
-                          <p className="text-[11px] text-slate-400">GCash: {pay.gcashNumber} | Ref: {pay.refNo} | {pay.createdAt}</p>
+                      <div key={pay.id} className="bg-[#121620] p-4 rounded-xl border border-[#252e44] flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div className="flex items-start gap-3 min-w-0">
+                          {pay.receiptUrl ? (
+                            <a href={pay.receiptUrl} target="_blank" rel="noopener noreferrer" className="w-16 h-16 rounded-lg border border-cyan-500/50 overflow-hidden shrink-0 block bg-black">
+                              <img src={pay.receiptUrl} alt="Receipt" className="w-full h-full object-cover hover:scale-105 transition-transform" referrerPolicy="no-referrer" />
+                            </a>
+                          ) : (
+                            <div className="w-16 h-16 rounded-lg border border-slate-700 bg-[#192030] flex items-center justify-center text-[10px] text-slate-400 shrink-0">
+                              No Receipt
+                            </div>
+                          )}
+                          <div className="text-xs space-y-1 min-w-0">
+                            <p className="font-bold text-white">@{pay.username} — <span className="text-cyan-400">₱{pay.amount}.00</span> (Model: {pay.modelName})</p>
+                            <p className="text-[11px] text-slate-400 truncate">GCash: {pay.gcashNumber} | Ref: {pay.refNo} | {pay.createdAt}</p>
+                            <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded ${pay.status === 'Paid & Credited' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-cyan-500/20 text-cyan-300'}`}>
+                              {pay.status === 'Paid & Credited' ? '✅ Paid & Credited' : '⏳ Waiting Admin Confirmation'}
+                            </span>
+                          </div>
                         </div>
+
                         {pay.status === 'Paid & Credited' ? (
-                          <span className="text-xs font-bold text-emerald-400 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 shrink-0">
+                          <span className="text-xs font-bold text-emerald-400 px-3.5 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 shrink-0">
                             ✅ Paid & Credited
                           </span>
                         ) : (
                           <button
-                            onClick={() => applyPaymentNotificationCredit(pay.username, pay.amount, pay.modelName, pay.id, pay.refNo)}
-                            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shrink-0"
+                            onClick={() => applyPaymentNotificationCredit(pay.username, pay.amount, pay.modelName, pay.id, pay.refNo, pay.receiptUrl)}
+                            className="px-4 py-2.5 rounded-lg bg-gradient-to-r from-emerald-600 to-cyan-500 hover:opacity-95 text-white text-xs font-bold flex items-center gap-2 shadow shrink-0"
                           >
-                            <CheckCircle className="w-3.5 h-3.5" />
-                            <span>Confirm Paid & Credit User</span>
+                            <CheckCircle className="w-4 h-4" />
+                            <span>Approve & Credit Balance (₱{pay.amount})</span>
                           </button>
                         )}
                       </div>
@@ -5250,7 +5048,7 @@ export default function App() {
               );
             })()}
 
-            {/* BOX 5: REGISTERED MODELS MANAGEMENT (HIWALAY NA BOX PARA SA MGA MODEL) */}
+            {/* BOX 5: REGISTERED MODELS MANAGEMENT */}
             {adminActiveTab === 'models' && (() => {
               const modelQuery = adminModelSearch.trim().toLowerCase();
               const filteredModels = modelsList.filter(m =>
@@ -5266,11 +5064,39 @@ export default function App() {
                   <div className="flex items-center gap-2.5">
                     <Users className="w-5 h-5 text-emerald-400" />
                     <div>
-                      <h3 className="text-sm font-black text-white">Registered Models Accounts Box (Hiwalay sa Users)</h3>
-                      <p className="text-xs text-slate-400">Kita dito ang bawat Model account, Username/Stage Name, Password, Online/Offline status, at balance</p>
+                      <h3 className="text-sm font-black text-white">Registered Models Accounts Box (Separate from Users)</h3>
+                      <p className="text-xs text-slate-400">View each Model account, username, password, ID number, country, online status, and balance</p>
                     </div>
                   </div>
                   <span className="text-xs font-bold text-emerald-400">{modelsList.length} Models</span>
+                </div>
+
+                {/* MODEL REGISTRATION URL LINK CARD */}
+                <div className="bg-[#121620] border border-pink-500/40 rounded-xl p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Globe className="w-4 h-4 text-pink-400" />
+                      <span className="text-xs font-bold text-white">Model Registration URL Link (Admin Generated)</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const regLink = `${window.location.origin}${window.location.pathname}?register=model`;
+                        navigator.clipboard.writeText(regLink);
+                        showToast('Model Registration URL link copied to clipboard!', 'success');
+                      }}
+                      className="px-3.5 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold flex items-center gap-1.5 shadow"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy Model Registration Link</span>
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-300 font-mono break-all bg-[#181d2a] p-2.5 rounded-lg border border-[#262f44]">
+                    {typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}?register=model` : '?register=model'}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Share this link with prospective models so they can register their account (Username, Full Name, GCash Number, Age, ID Number, Country, Password).
+                  </p>
                 </div>
 
                 {/* Quick Search Bar for Models */}
@@ -5353,7 +5179,10 @@ export default function App() {
                           </div>
 
                           <p className="text-xs text-slate-400">
-                            GCash: <strong className="text-cyan-400">{m.gcashNumber}</strong> | Balance: <strong className="text-amber-400">₱{m.balance}</strong> | Album: {m.album.length} | Pending Withdrawals: {m.withdrawalRequests.filter(w => w.status === 'Pending').length}
+                            GCash: <strong className="text-cyan-400">{m.gcashNumber}</strong> | ID No: <strong className="text-pink-400">{m.idNumber || 'N/A'}</strong> | Country: <strong className="text-purple-400">{m.country || 'Philippines'}</strong>
+                          </p>
+                          <p className="text-xs text-slate-400">
+                            Balance: <strong className="text-amber-400">₱{m.balance}</strong> | Album: {m.album.length} | Pending Withdrawals: {m.withdrawalRequests.filter(w => w.status === 'Pending').length}
                           </p>
                         </div>
                       </div>

@@ -9,6 +9,7 @@ import {
   Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home, Camera, RefreshCw
 } from 'lucide-react';
 import { PromoterPortalWorkspace } from './components/PromoterPortalWorkspace';
+import { LiveStreamChat } from './components/LiveStreamChat';
 
 const GCASH_QR_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-11-28-09963c17-b835-465c-8d57-3ec6ebbb5a1c.jpg';
 
@@ -2024,6 +2025,11 @@ export default function App() {
       return m;
     }));
 
+    const matchedLiveVideo = INITIAL_VIDEOS.find(v => v.creator === selectedModel.stageName);
+    if (matchedLiveVideo) {
+      setActiveVideo(matchedLiveVideo);
+    }
+
     showToast(`Paid ₱${cost} (${durationText}) for ${selectedModel.stageName}! Remaining Credit: ₱${updatedBalance}.00.`, 'success');
   };
 
@@ -2930,16 +2936,29 @@ export default function App() {
                         <span>{video.timeAgo}</span>
                       </div>
 
-                      <button 
-                        onClick={(e) => { 
-                          e.stopPropagation(); 
-                          if (matchingModel) setSelectedModel(matchingModel);
-                          handleAvailVideoCall(); 
-                        }}
-                        className="text-[11px] font-bold px-2.5 py-1 rounded bg-gradient-to-r from-pink-600 to-rose-600 text-white hover:opacity-95 shadow"
-                      >
-                        Call
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveVideo(video);
+                          }}
+                          className="text-[11px] font-bold px-2.5 py-1 rounded bg-[#1e2638] hover:bg-[#28334b] border border-cyan-500/40 text-cyan-300 flex items-center gap-1 cursor-pointer"
+                        >
+                          <MessageSquare className="w-3 h-3" />
+                          <span>Chat</span>
+                        </button>
+                        <button 
+                          onClick={(e) => { 
+                            e.stopPropagation(); 
+                            if (matchingModel) setSelectedModel(matchingModel);
+                            handleAvailVideoCall(); 
+                          }}
+                          className="text-[11px] font-bold px-2.5 py-1 rounded bg-gradient-to-r from-pink-600 to-rose-600 text-white hover:opacity-95 shadow cursor-pointer"
+                        >
+                          Call
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -4261,7 +4280,7 @@ export default function App() {
         if (!currentModel) return null;
         return (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-[#121620] border border-amber-500/40 rounded-2xl w-full max-w-3xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
+          <div className="bg-[#121620] border border-amber-500/40 rounded-2xl w-full max-w-5xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
             <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button 
                 type="button"
@@ -4431,6 +4450,17 @@ export default function App() {
                       </button>
                     </div>
                   </div>
+
+                  {/* LIVE CHAT WITH STREAM VIEWERS (Real-time WebSocket) */}
+                  <LiveStreamChat
+                    roomName={currentModel.stageName}
+                    currentUserName={currentModel.stageName}
+                    currentUserRole="model"
+                    isAuthenticated={true}
+                    title={`Live Stream Chat — ${currentModel.stageName}`}
+                    subtitle="Chat live with users watching your stream or booking your 1-on-1 video call"
+                    compact
+                  />
 
                   {/* UNLIMITED PHOTO ALBUM UPLOAD MANAGER */}
                   <div className="bg-[#181d2a] p-4 sm:p-5 rounded-2xl border border-[#262f44] space-y-4">
@@ -5959,10 +5989,10 @@ export default function App() {
         </div>
       )}
 
-      {/* VIDEO PLAYER & DETAILS MODAL */}
+      {/* VIDEO PLAYER, LIVE CHAT & DETAILS MODAL */}
       {activeVideo && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
-          <div className="bg-[#121620] border border-[#273046] rounded-2xl w-full max-w-5xl max-h-[94dvh] overflow-hidden shadow-2xl flex flex-col">
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-[#121620] border border-[#273046] rounded-2xl w-full max-w-6xl max-h-[94dvh] overflow-hidden shadow-2xl flex flex-col">
             
             {/* Modal Header */}
             <div className="flex items-center justify-between gap-2 px-3.5 sm:px-4 py-3 border-b border-[#212635] bg-[#0f121a] shrink-0">
@@ -5970,7 +6000,7 @@ export default function App() {
                 <button 
                   type="button"
                   onClick={() => setActiveVideo(null)}
-                  className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold shrink-0"
+                  className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold shrink-0 cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" /> Back
                 </button>
@@ -5982,7 +6012,7 @@ export default function App() {
               <button 
                 type="button"
                 onClick={() => setActiveVideo(null)}
-                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] shrink-0"
+                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] shrink-0 cursor-pointer"
                 aria-label="Close"
               >
                 <X className="w-5 h-5" />
@@ -5991,38 +6021,72 @@ export default function App() {
 
             <div className="flex-1 overflow-y-auto">
 
-            {/* Video Player Area */}
-            <div className="relative aspect-video bg-black flex items-center justify-center group">
-              <img 
-                src={activeVideo.thumbnail} 
-                alt={activeVideo.title} 
-                className={`w-full h-full object-cover ${!hasAvailVideoCall && activeVideo.isLiveModel ? 'filter blur-[15px]' : ''}`}
-                referrerPolicy="no-referrer"
-              />
+            {/* Theater Stage + Real-Time Live Chat Split */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 bg-black border-b border-[#212635]">
+              {/* Left: Video Player Area */}
+              <div className="lg:col-span-7 relative aspect-video bg-black flex items-center justify-center group">
+                <img 
+                  src={activeVideo.thumbnail} 
+                  alt={activeVideo.title} 
+                  className={`w-full h-full object-cover ${!hasAvailVideoCall && activeVideo.isLiveModel ? 'filter blur-[15px]' : ''}`}
+                  referrerPolicy="no-referrer"
+                />
 
-              {!hasAvailVideoCall && activeVideo.isLiveModel ? (
-                <div className="absolute inset-0 bg-black/70 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center gap-3 z-20">
-                  <Lock className="w-12 h-12 text-pink-500 animate-bounce" />
-                  <h3 className="text-lg font-black text-white">VIP Pass Required</h3>
-                  <p className="text-xs text-slate-300 max-w-md">This live stream is locked and blurred. Avail 15 Minutes (₱150) or Private Solo 1 Hour (₱500) to unlock and watch.</p>
-                  <button 
-                    onClick={() => { setActiveVideo(null); handleAvailVideoCall(); }}
-                    className="px-6 py-3 bg-gradient-to-r from-pink-600 to-cyan-500 text-white font-bold text-xs rounded-xl shadow-lg hover:scale-105 transition-transform"
-                  >
-                    Avail Video Call 💳
-                  </button>
-                </div>
-              ) : (
-                <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
-                  <div className="w-20 h-20 rounded-full bg-[#ff007f] text-white flex items-center justify-center shadow-2xl shadow-pink-500/50 cursor-pointer hover:scale-110 transition-transform">
-                    <Play className="w-10 h-10 fill-white ml-1" />
+                {!hasAvailVideoCall && activeVideo.isLiveModel ? (
+                  <div className="absolute inset-0 bg-black/70 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center gap-3 z-20">
+                    <Lock className="w-12 h-12 text-pink-500 animate-bounce" />
+                    <h3 className="text-lg font-black text-white">VIP Pass Required</h3>
+                    <p className="text-xs text-slate-300 max-w-md">This live stream is locked and blurred. Avail 15 Minutes (₱150) or Private Solo 1 Hour (₱500) to unlock and watch. You can still message {activeVideo.creator} in the live chat!</p>
+                    <button 
+                      onClick={() => { setActiveVideo(null); handleAvailVideoCall(); }}
+                      className="px-6 py-3 bg-gradient-to-r from-pink-600 to-cyan-500 text-white font-bold text-xs rounded-xl shadow-lg hover:scale-105 transition-transform cursor-pointer"
+                    >
+                      Avail Video Call 💳
+                    </button>
                   </div>
-                </div>
-              )}
+                ) : (
+                  <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                    <div className="w-20 h-20 rounded-full bg-[#ff007f] text-white flex items-center justify-center shadow-2xl shadow-pink-500/50 cursor-pointer hover:scale-110 transition-transform">
+                      <Play className="w-10 h-10 fill-white ml-1" />
+                    </div>
+                  </div>
+                )}
 
-              <div className="absolute bottom-4 left-4 right-4 bg-black/60 backdrop-blur-md p-3 rounded-xl flex items-center justify-between text-white text-xs z-10">
-                <span>Playing in HD • CHIKAS.PH Player v2</span>
-                <span className="text-pink-400 font-bold">{activeVideo.duration}</span>
+                <div className="absolute bottom-3 left-3 right-3 bg-black/65 backdrop-blur-md px-3 py-2 rounded-xl flex items-center justify-between text-white text-xs z-10">
+                  <span>Playing in HD • Live Room: {activeVideo.creator}</span>
+                  <span className="text-pink-400 font-bold">{activeVideo.duration}</span>
+                </div>
+              </div>
+
+              {/* Right: Real-Time WebSocket Live Chat with Model */}
+              <div className="lg:col-span-5 p-3 bg-[#0f131c] border-t lg:border-t-0 lg:border-l border-[#212635]">
+                {(() => {
+                  const activeModelAccount = loggedInModelId
+                    ? modelsList.find(m => m.id === loggedInModelId)
+                    : null;
+                  const chatRole: 'user' | 'model' = activeModelAccount ? 'model' : 'user';
+                  const chatName = activeModelAccount
+                    ? activeModelAccount.stageName
+                    : maleUser.isRegistered && maleUser.username
+                      ? `@${maleUser.username}`
+                      : '';
+                  const isAuthed = Boolean(activeModelAccount || (maleUser.isRegistered && maleUser.username));
+
+                  return (
+                    <LiveStreamChat
+                      roomName={activeVideo.creator}
+                      currentUserName={chatName}
+                      currentUserRole={chatRole}
+                      isAuthenticated={isAuthed}
+                      onRequestAuth={() => {
+                        setActiveVideo(null);
+                        setIsLoginModalOpen(true);
+                      }}
+                      title={`Live Chat with ${activeVideo.creator}`}
+                      subtitle="Real-time chat between viewers & live model"
+                    />
+                  );
+                })()}
               </div>
             </div>
 

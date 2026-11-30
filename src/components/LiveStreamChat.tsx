@@ -1,0 +1,361 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { MessageSquare, Send, ShieldCheck, User, Users } from 'lucide-react';
+
+export interface LiveChatMessage {
+  id: string;
+  roomId: string;
+  senderName: string;
+  senderRole: 'user' | 'model';
+  text: string;
+  timestamp: string;
+}
+
+interface LiveStreamChatProps {
+  roomName: string;
+  currentUserName: string;
+  currentUserRole: 'user' | 'model';
+  isAuthenticated: boolean;
+  onRequestAuth?: () => void;
+  title?: string;
+  subtitle?: string;
+  compact?: boolean;
+}
+
+function normalizeRoomId(raw: string): string {
+  const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return cleaned || 'general';
+}
+
+export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
+  roomName,
+  currentUserName,
+  currentUserRole,
+  isAuthenticated,
+  onRequestAuth,
+  title,
+  subtitle,
+  compact = false,
+}) => {
+  const roomId = normalizeRoomId(roomName);
+  const [messages, setMessages] = useState<LiveChatMessage[]>([]);
+  const [draft, setDraft] = useState('');
+  const [guestName, setGuestName] = useState(() => {
+    try {
+      return localStorage.getItem('chikas_guest_chat_name') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [activeCount, setActiveCount] = useState(0);
+  const [connectionState, setConnectionState] = useState<'connecting' | 'connected' | 'reconnecting'>('connecting');
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const pendingQueueRef = useRef<LiveChatMessage[]>([]);
+  const listEndRef = useRef<HTMLDivElement | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const unmountedRef = useRef(false);
+
+  const effectiveName = isAuthenticated
+    ? currentUserName
+    : guestName.trim() || 'Guest Viewer';
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    setMessages([]);
+    setConnectionState('connecting');
+
+    let retryAttempt = 0;
+
+    const connect = () => {
+      if (unmountedRef.current) return;
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${proto}//${window.location.host}/ws/live-chat`;
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (unmountedRef.current) {
+          ws.close();
+          return;
+        }
+        retryAttempt = 0;
+        setConnectionState('connected');
+        ws.send(
+          JSON.stringify({
+            type: 'join',
+            roomId,
+            senderName: effectiveName,
+            senderRole: currentUserRole,
+          })
+        );
+
+        // Flush any buffered messages created while reconnecting
+        if (pendingQueueRef.current.length > 0) {
+          const queued = [...pendingQueueRef.current];
+          pendingQueueRef.current = [];
+          queued.forEach((msg) => {
+            ws.send(
+              JSON.stringify({
+                type: 'chat:send',
+                ...msg,
+              })
+            );
+          });
+        }
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data.roomId && data.roomId !== roomId) return;
+
+          if (data.type === 'room:history' && Array.isArray(data.messages)) {
+            setMessages((prev) => {
+              const seen = new Set(prev.map((m) => m.id));
+              const merged = [...data.messages];
+              for (const localMsg of prev) {
+                if (!seen.has(localMsg.id) && !merged.some((m) => m.id === localMsg.id)) {
+                  merged.push(localMsg);
+                }
+              }
+              return merged;
+            });
+          } else if (data.type === 'chat:message' && data.message) {
+            const incoming = data.message as LiveChatMessage;
+            setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+          } else if (data.type === 'room:presence') {
+            setActiveCount(typeof data.activeCount === 'number' ? data.activeCount : 0);
+          }
+        } catch {}
+      };
+
+      ws.onclose = () => {
+        if (unmountedRef.current) return;
+        setConnectionState('reconnecting');
+        const delay = Math.min(4000, 800 * Math.pow(1.5, retryAttempt));
+        retryAttempt += 1;
+        reconnectTimerRef.current = window.setTimeout(connect, delay);
+      };
+
+      ws.onerror = () => {
+        // onclose handles reconnection
+      };
+    };
+
+    connect();
+
+    return () => {
+      unmountedRef.current = true;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+      }
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [roomId, currentUserRole]);
+
+  // Update presence identity on server if effectiveName changes while connected
+  useEffect(() => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: 'join',
+          roomId,
+          senderName: effectiveName,
+          senderRole: currentUserRole,
+        })
+      );
+    }
+  }, [effectiveName, currentUserRole, roomId]);
+
+  useEffect(() => {
+    listEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [messages.length]);
+
+  const handleSend = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+
+    if (!isAuthenticated && guestName.trim()) {
+      try {
+        localStorage.setItem('chikas_guest_chat_name', guestName.trim());
+      } catch {}
+    }
+
+    const msg: LiveChatMessage = {
+      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      roomId,
+      senderName: effectiveName,
+      senderRole: currentUserRole,
+      text: text.slice(0, 500),
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+
+    // Optimistic append (idempotent)
+    setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+    setDraft('');
+
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: 'chat:send',
+          ...msg,
+        })
+      );
+    } else {
+      pendingQueueRef.current.push(msg);
+    }
+  };
+
+  return (
+    <div className="flex flex-col bg-[#141822] border border-[#283148] rounded-2xl overflow-hidden shadow-xl h-full">
+      {/* Chat Header */}
+      <div className="flex items-center justify-between gap-2 px-4 py-3 bg-[#181e2c] border-b border-[#263047] shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="p-1.5 rounded-lg bg-pink-500/20 text-pink-400 shrink-0">
+            <MessageSquare className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <h4 className="text-xs sm:text-sm font-extrabold text-white truncate">
+              {title || `Live Chat — ${roomName}`}
+            </h4>
+            <p className="text-[11px] text-slate-400 truncate">
+              {subtitle ||
+                (currentUserRole === 'model'
+                  ? 'Chat live with viewers watching your stream'
+                  : `Send live messages to ${roomName}`)}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 text-[11px] shrink-0">
+          <span className="flex items-center gap-1 text-cyan-300 font-bold tabular-nums">
+            <Users className="w-3.5 h-3.5" />
+            <span>{activeCount}</span>
+          </span>
+          <span
+            className={`font-semibold ${
+              connectionState === 'connected' ? 'text-emerald-400' : 'text-amber-400'
+            }`}
+          >
+            {connectionState === 'connected' ? 'Live' : 'Syncing...'}
+          </span>
+        </div>
+      </div>
+
+      {/* Messages Feed */}
+      <div
+        className={`flex-1 overflow-y-auto p-3.5 space-y-2.5 bg-[#10141d] ${
+          compact ? 'min-h-[210px] max-h-[260px]' : 'min-h-[260px] max-h-[380px]'
+        }`}
+      >
+        {messages.length === 0 ? (
+          <div className="h-full min-h-[170px] flex flex-col items-center justify-center text-center px-4 text-xs text-slate-400 space-y-1.5">
+            <MessageSquare className="w-6 h-6 text-slate-500" />
+            <p className="font-semibold text-slate-300">No live messages yet</p>
+            <p className="text-[11px] text-slate-500">
+              {currentUserRole === 'model'
+                ? 'Messages from users watching your live stream will appear here in real time.'
+                : `Say hello to ${roomName} in the live chat below.`}
+            </p>
+          </div>
+        ) : (
+          messages.map((m) => {
+            const isModel = m.senderRole === 'model';
+            const isSelf = m.senderName === effectiveName && m.senderRole === currentUserRole;
+            return (
+              <div
+                key={m.id}
+                className={`rounded-xl px-3 py-2 text-xs border transition-colors ${
+                  isModel
+                    ? 'bg-pink-950/35 border-pink-500/40'
+                    : isSelf
+                    ? 'bg-cyan-950/35 border-cyan-500/40'
+                    : 'bg-[#171c29] border-[#242c40]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-0.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {isModel ? (
+                      <ShieldCheck className="w-3.5 h-3.5 text-pink-400 shrink-0" />
+                    ) : (
+                      <User className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    )}
+                    <span
+                      className={`font-bold truncate ${
+                        isModel ? 'text-pink-300' : 'text-cyan-300'
+                      }`}
+                    >
+                      {isModel ? `${m.senderName} (Model)` : m.senderName}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-slate-500 shrink-0 tabular-nums">
+                    {m.timestamp}
+                  </span>
+                </div>
+                <p className="text-slate-100 leading-snug break-words">{m.text}</p>
+              </div>
+            );
+          })
+        )}
+        <div ref={listEndRef} />
+      </div>
+
+      {/* Chat Composer */}
+      <div className="p-3 bg-[#161b26] border-t border-[#263047] space-y-2 shrink-0">
+        {!isAuthenticated && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-center gap-1.5 flex-1 min-w-[160px]">
+              <span className="text-slate-400 shrink-0">Chat Name:</span>
+              <input
+                type="text"
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                placeholder="Enter your name"
+                maxLength={32}
+                className="flex-1 min-w-0 bg-[#10141d] border border-[#2d374f] rounded-lg px-2.5 py-1 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+              />
+            </div>
+            {onRequestAuth && (
+              <button
+                type="button"
+                onClick={onRequestAuth}
+                className="text-cyan-400 hover:text-cyan-300 font-bold underline cursor-pointer shrink-0"
+              >
+                Log In / Register
+              </button>
+            )}
+          </div>
+        )}
+
+        <form onSubmit={handleSend} className="flex items-center gap-2">
+          <input
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={
+              currentUserRole === 'model'
+                ? 'Reply live to viewers...'
+                : `Chat live with ${roomName}...`
+            }
+            maxLength={500}
+            className="flex-1 min-w-0 bg-[#10141d] border border-[#2d374f] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-pink-500"
+          />
+          <button
+            type="submit"
+            disabled={!draft.trim()}
+            className="flex items-center gap-1.5 bg-gradient-to-r from-pink-600 to-rose-600 hover:opacity-95 disabled:opacity-45 text-white px-4 py-2.5 rounded-xl font-bold text-xs shadow shrink-0 cursor-pointer transition-opacity"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Send</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};

@@ -6,7 +6,7 @@ import {
   DownloadCloud, QrCode, Star, Upload, ThumbsDown, Bookmark,
   Globe, PhoneCall, Lock, Unlock, CreditCard, UserPlus, ShieldAlert, Wallet,
   Settings, DollarSign, ArrowUpRight, Check, AlertCircle, KeyRound, Users,
-  Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home
+  Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home, Camera, RefreshCw
 } from 'lucide-react';
 
 const GCASH_QR_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-11-28-09963c17-b835-465c-8d57-3ec6ebbb5a1c.jpg';
@@ -31,22 +31,14 @@ interface PendingGcashPayment {
   createdAt: string;
 }
 
-interface UserWithdrawalRequest {
-  id: string;
-  username: string;
-  fullName: string;
-  gcashNumber: string;
-  amount: number;
-  status: 'Pending' | 'Paid';
-  createdAt: string;
-}
-
 interface AdminNotificationItem {
   id: string;
-  category: 'user_withdrawal' | 'model_withdrawal' | 'user_cashin' | 'promoter';
+  category: 'model_withdrawal' | 'model_register' | 'user_cashin' | 'promoter';
   title: string;
   message: string;
   amount?: number;
+  imageUrl?: string;
+  profilePicUrl?: string;
   createdAt: string;
   isRead: boolean;
 }
@@ -55,7 +47,6 @@ type AdminTab =
   | 'notifications'
   | 'users'
   | 'models'
-  | 'user_withdrawals'
   | 'model_withdrawals'
   | 'user_cashin'
   | 'video_ads'
@@ -136,6 +127,7 @@ interface ModelAccount {
   isOnline: boolean;
   status: 'Active' | 'Pending Upgrade';
   profilePic: string;
+  liveScanPic?: string;
   album: string[];
   withdrawalRequests: { id: string; amount: number; status: 'Pending' | 'Paid'; date: string }[];
 }
@@ -451,20 +443,9 @@ export default function App() {
   const [adminActiveTab, setAdminActiveTab] = useState<AdminTab>('notifications');
   const [adminUserSearch, setAdminUserSearch] = useState('');
   const [adminModelSearch, setAdminModelSearch] = useState('');
+  const [adminPreviewImage, setAdminPreviewImage] = useState<{ src: string; title: string } | null>(null);
 
-  // User Withdrawal Request State & Modal
-  const [isUserWithdrawModalOpen, setIsUserWithdrawModalOpen] = useState(false);
-  const [userWithdrawAmount, setUserWithdrawAmount] = useState('150');
-  const [userWithdrawError, setUserWithdrawError] = useState('');
-  const [userWithdrawalRequests, setUserWithdrawalRequests] = useState<UserWithdrawalRequest[]>(() => {
-    try {
-      const saved = localStorage.getItem('chikas_user_withdrawals');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [];
-  });
-
-  // Admin Notifications Feed (User Withdrawals, Model Withdrawals, Cash-In, Promoters)
+  // Admin Notifications Feed (Model Registration Live Scan, Model Withdrawals, Cash-In, Promoters)
   const [adminNotifications, setAdminNotifications] = useState<AdminNotificationItem[]>(() => {
     try {
       const saved = localStorage.getItem('chikas_admin_notifications');
@@ -620,10 +601,16 @@ export default function App() {
     age: '',
     idNumber: '',
     country: 'Philippines',
+    profilePic: '',
+    liveScanPic: '',
     email: ''
   });
 
   const [newAlbumPhotoUrl, setNewAlbumPhotoUrl] = useState('');
+  const [isLiveScanCameraActive, setIsLiveScanCameraActive] = useState(false);
+  const [liveScanCameraError, setLiveScanCameraError] = useState('');
+  const liveScanVideoRef = useRef<HTMLVideoElement | null>(null);
+  const liveScanStreamRef = useRef<MediaStream | null>(null);
   const [isModelLiveBroadcast, setIsModelLiveBroadcast] = useState(false);
   const [modelCameraFacing, setModelCameraFacing] = useState<'user' | 'environment'>('user');
   const [liveCameraError, setLiveCameraError] = useState('');
@@ -1179,7 +1166,7 @@ export default function App() {
       setRandomMatch(picked);
       setIsRandomExtended15Min(false);
       setRandomElapsedSeconds(0);
-      // Kapag kapwa Lalaki ay Free Unlimited; kapag Babae ay 15 seconds lang
+      // Male-to-male calls are free and unlimited; female matches have a 15-second free preview
       if (activeGender === 'male' && picked.gender === 'male') {
         setRandomSecondsLeft(null);
       } else {
@@ -1212,13 +1199,13 @@ export default function App() {
   const handleExtendRandomFemaleCall = () => {
     if (!randomMatch || randomMatch.gender !== 'female') return;
     if (loggedInModelId) {
-      showToast('Mga User na lalaki lang ang pwedeng mag-avail ng ₱150 / 15-min call extension.', 'error');
+      showToast('Only registered male users can avail the ₱150 / 15-minute call extension.', 'error');
       return;
     }
     if (!maleUser.isRegistered) {
       handleCloseRandomCall();
       setIsUserRegisterModalOpen(true);
-      showToast('Mag-Sign Up o Log In muna bilang User para maka-avail ng ₱150 (15 mins).', 'error');
+      showToast('Please Sign Up or Log In as a User first to avail ₱150 (15 mins).', 'error');
       return;
     }
     if (maleUser.balanceCredit < 150) {
@@ -1226,7 +1213,7 @@ export default function App() {
         setSelectedModel(randomMatch.modelRef);
       }
       handleCloseRandomCall();
-      showToast(`Kulang ang Credit Balance (₱${maleUser.balanceCredit}.00). Mag-laman ng ₱150 via GCash para tumagal ng 15 mins kay ${randomMatch.name}!`, 'error');
+      showToast(`Insufficient Credit Balance (₱${maleUser.balanceCredit}.00). Top up ₱150 via GCash to extend for 15 mins with ${randomMatch.name}!`, 'error');
       handleOpenGcashTopUp(150);
       return;
     }
@@ -1254,10 +1241,16 @@ export default function App() {
     setRandomSecondsLeft(900); // 15 minutes = 900 seconds
     setRandomCallPhase('connected');
     startRandomCallStream();
-    showToast(`Bayad na ang ₱150! Sulit na 15 Minutes VIP Video Call kay ${randomMatch.name}. Natirang Credit: ₱${updatedBalance}.00`, 'success');
+    showToast(`Paid ₱150! Enjoy your 15-minute VIP Video Call with ${randomMatch.name}. Remaining Credit: ₱${updatedBalance}.00`, 'success');
   };
 
-  // Dynamic Shareable Promoter Upload Link pointing to this live app
+  // Isolated standalone promoter route check (?promoter=upload / ?ref=promoter / #promoter)
+  const isPromoterStandalone = typeof window !== 'undefined' && (() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('promoter') === 'upload' || params.get('ref') === 'promoter' || window.location.hash === '#promoter';
+  })();
+
+  // Dynamic Shareable Promoter Upload Link pointing to isolated promoter landing page
   const promoterShareLink = typeof window !== 'undefined'
     ? `${window.location.origin}${window.location.pathname}?promoter=upload`
     : '?promoter=upload';
@@ -1326,7 +1319,7 @@ export default function App() {
   const handleAddVideoAd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newAdTitle || !newAdUrl) {
-      alert('Please fill in Ad Title and Video Ad URL / Link.');
+      showToast('Please fill in Ad Title and Video Ad URL / Link.', 'error');
       return;
     }
     const newAd = {
@@ -1342,7 +1335,7 @@ export default function App() {
     setNewAdUrl('');
     setNewAdPromoter('');
     setNewAdReward('');
-    alert('Video Ad Link successfully uploaded/submitted for site endorsement!');
+    showToast('Video Ad Link successfully uploaded/submitted for site endorsement!', 'success');
   };
 
   // Promoter Endorsement Portal State
@@ -1371,14 +1364,10 @@ export default function App() {
     } catch {}
   }, [promoterSubmissions]);
 
-  // Auto-open Promoter Portal (?promoter=upload), GCash Cash-In (?cashin=gcash), or Model Registration (?register=model)
+  // Auto-open GCash Cash-In (?cashin=gcash) or Model Registration (?register=model)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('promoter') === 'upload' || params.get('ref') === 'promoter' || window.location.hash === '#promoter') {
-        setIsAgeVerified(true);
-        setIsPromoterPortalOpen(true);
-      }
       if (params.get('cashin') === 'gcash') {
         const amtParam = parseInt(params.get('amount') || '150', 10);
         if (amtParam >= 50) setGcashTopUpAmount(String(amtParam));
@@ -1404,7 +1393,8 @@ export default function App() {
     category: AdminNotificationItem['category'],
     title: string,
     message: string,
-    amount?: number
+    amount?: number,
+    extra?: { imageUrl?: string; profilePicUrl?: string }
   ) => {
     const newNotif: AdminNotificationItem = {
       id: 'adm_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
@@ -1412,6 +1402,8 @@ export default function App() {
       title,
       message,
       amount,
+      imageUrl: extra?.imageUrl,
+      profilePicUrl: extra?.profilePicUrl,
       createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isRead: false
     };
@@ -1438,12 +1430,6 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('chikas_user_withdrawals', JSON.stringify(userWithdrawalRequests));
-    } catch {}
-  }, [userWithdrawalRequests]);
-
-  useEffect(() => {
-    try {
       localStorage.setItem('chikas_admin_notifications', JSON.stringify(adminNotifications));
     } catch {}
   }, [adminNotifications]);
@@ -1454,12 +1440,6 @@ export default function App() {
         try {
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed)) setAdminNotifications(parsed);
-        } catch {}
-      }
-      if (e.key === 'chikas_user_withdrawals' && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed)) setUserWithdrawalRequests(parsed);
         } catch {}
       }
     };
@@ -1479,69 +1459,10 @@ export default function App() {
     };
   }, []);
 
-  const handleUserWithdrawSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setUserWithdrawError('');
-    if (!maleUser.isRegistered) {
-      setIsUserWithdrawModalOpen(false);
-      setIsUserRegisterModalOpen(true);
-      return;
-    }
-    const amt = parseInt(userWithdrawAmount, 10);
-    if (!amt || amt < 100) {
-      setUserWithdrawError('Minimum user withdrawal ay ₱100.');
-      return;
-    }
-    if (amt > maleUser.balanceCredit) {
-      setUserWithdrawError(`Hindi sapat ang Credit Balance mo (₱${maleUser.balanceCredit}.00).`);
-      return;
-    }
-    if (!maleUser.gcashNumber.trim()) {
-      setUserWithdrawError('Ilagay ang iyong GCash number para matanggap ang payout.');
-      return;
-    }
-
-    const updatedUser: MaleUser = {
-      ...maleUser,
-      balanceCredit: maleUser.balanceCredit - amt
-    };
-    const norm = updatedUser.username.trim().replace(/^@/, '').toLowerCase();
-    const nextUsers = registeredUsers.map(u =>
-      u.username.trim().replace(/^@/, '').toLowerCase() === norm ? updatedUser : u
-    );
-    setMaleUser(updatedUser);
-    setRegisteredUsers(nextUsers);
-    try {
-      localStorage.setItem('chikas_active_male_user', JSON.stringify(updatedUser));
-      localStorage.setItem('chikas_registered_users', JSON.stringify(nextUsers));
-    } catch {}
-
-    const reqItem: UserWithdrawalRequest = {
-      id: 'uw_' + Date.now(),
-      username: updatedUser.username,
-      fullName: updatedUser.fullName,
-      gcashNumber: updatedUser.gcashNumber,
-      amount: amt,
-      status: 'Pending',
-      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-    setUserWithdrawalRequests(prev => [reqItem, ...prev]);
-
-    pushAdminNotification(
-      'user_withdrawal',
-      'Bagong User Withdrawal Request',
-      `Si @${updatedUser.username} (${updatedUser.fullName}) ay nag-request ng ₱${amt}.00 withdrawal papunta sa GCash ${updatedUser.gcashNumber}.`,
-      amt
-    );
-
-    setIsUserWithdrawModalOpen(false);
-    showToast(`Naipadala na ang withdrawal request mo na ₱${amt}.00 sa Admin! Maghintay ng GCash payout.`, 'success');
-  };
-
   const handleSelectAdminTab = (tab: AdminTab) => {
     setAdminActiveTab(tab);
     const categoryMap: Partial<Record<AdminTab, AdminNotificationItem['category']>> = {
-      user_withdrawals: 'user_withdrawal',
+      models: 'model_register',
       model_withdrawals: 'model_withdrawal',
       user_cashin: 'user_cashin',
       promoters: 'promoter'
@@ -1554,18 +1475,18 @@ export default function App() {
 
   const handlePromoterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!promoterForm.promoterName || !promoterForm.gcashNumber || !promoterForm.videoUrl) {
-      showToast('Paki-fill ang pangalan, GCash number, at mag-upload ng video file o maglagay ng video link.', 'error');
+    if (!promoterForm.promoterName.trim() || !promoterForm.gcashNumber.trim() || !promoterForm.videoUrl.trim()) {
+      showToast('Please enter your GCash Name, GCash Mobile Number, and upload your promotional video.', 'error');
       return;
     }
     const reward = promoterForm.duration === '1m' ? 100 : 50;
     const newSub = {
       id: 'sub_' + Date.now(),
-      promoterName: promoterForm.promoterName,
-      gcashNumber: promoterForm.gcashNumber,
+      promoterName: promoterForm.promoterName.trim(),
+      gcashNumber: promoterForm.gcashNumber.trim(),
       duration: promoterForm.duration,
       reward: reward,
-      videoUrl: promoterForm.videoUrl,
+      videoUrl: promoterForm.videoUrl.trim(),
       videoFileName: promoterForm.videoFileName,
       status: 'Pending GCash Payout' as const,
       date: new Date().toISOString().split('T')[0]
@@ -1573,19 +1494,19 @@ export default function App() {
     setPromoterSubmissions([newSub, ...promoterSubmissions]);
     pushAdminNotification(
       'promoter',
-      'Bagong Promoter Video Upload',
-      `Nag-upload si ${promoterForm.promoterName} (${promoterForm.gcashNumber}) para sa ₱${reward}.00 reward.`,
+      'New Promoter Video Upload',
+      `${newSub.promoterName} (GCash: ${newSub.gcashNumber}) submitted a promotional video for ₱${reward}.00 payout.`,
       reward
     );
     setPromoterForm({ promoterName: '', gcashNumber: '', duration: '30s', videoUrl: '', videoFileName: '' });
-    showToast(`Success! Na-upload na ang video promo. Makakatanggap ka ng ₱${reward} GCash payout kapag na-verify ng Admin.`, 'success');
+    showToast(`Video submitted successfully! Pending GCash payout of ₱${reward}.00 after Admin review.`, 'success');
   };
 
   const [likesCount, setLikesCount] = useState(45200);
   const [hasLiked, setHasLiked] = useState(false);
   const [comments, setComments] = useState([
-    { id: 1, user: 'JohnDoe_PH', text: 'Ang ganda ng layout! Lahat ng naka-live na model ay kita agad sa screen.', time: '1 hour ago' },
-    { id: '2', user: 'Mark_Gamer', text: 'Solid ang CHIKAS.PH!', time: '3 hours ago' },
+    { id: 1, user: 'JohnDoe_PH', text: 'Great layout! All live models are visible right away on screen.', time: '1 hour ago' },
+    { id: 2, user: 'Mark_Gamer', text: 'CHIKAS.PH is awesome!', time: '3 hours ago' },
   ]);
   const [newComment, setNewComment] = useState('');
 
@@ -1698,7 +1619,6 @@ export default function App() {
   const handleBackToHomeFromCashIn = () => {
     setIsGcashSyncModalOpen(false);
     setIsVideoCallModalOpen(false);
-    setIsUserWithdrawModalOpen(false);
     clearCashInQueryParam();
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1715,6 +1635,174 @@ export default function App() {
     }
     setGcashPayError('');
     setIsGcashSyncModalOpen(true);
+  };
+
+  // Compress uploaded image or video frame to persistent compact JPEG Data URL for localStorage
+  const compressImageToDataUrl = (fileOrSource: File | HTMLVideoElement, maxSize = 640): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      if (fileOrSource instanceof HTMLVideoElement) {
+        const vw = fileOrSource.videoWidth || 640;
+        const vh = fileOrSource.videoHeight || 480;
+        const scale = Math.min(1, maxSize / Math.max(vw, vh));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(vw * scale);
+        canvas.height = Math.round(vh * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable'));
+          return;
+        }
+        ctx.drawImage(fileOrSource, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(String(reader.result || ''));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        };
+        img.onerror = () => resolve(String(reader.result || ''));
+        img.src = String(reader.result || '');
+      };
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.readAsDataURL(fileOrSource);
+    });
+  };
+
+  const stopLiveScanCamera = () => {
+    if (liveScanStreamRef.current) {
+      liveScanStreamRef.current.getTracks().forEach(t => t.stop());
+      liveScanStreamRef.current = null;
+    }
+    if (liveScanVideoRef.current) {
+      liveScanVideoRef.current.srcObject = null;
+    }
+    setIsLiveScanCameraActive(false);
+  };
+
+  useEffect(() => {
+    if (isModelRegisterModalOpen && isLiveScanCameraActive && liveScanVideoRef.current && liveScanStreamRef.current) {
+      liveScanVideoRef.current.srcObject = liveScanStreamRef.current;
+    }
+  }, [isModelRegisterModalOpen, isLiveScanCameraActive]);
+
+  useEffect(() => {
+    if (!isModelRegisterModalOpen) {
+      stopLiveScanCamera();
+      setLiveScanCameraError('');
+    }
+  }, [isModelRegisterModalOpen]);
+
+  const handleStartLiveScanCamera = async () => {
+    setLiveScanCameraError('');
+    stopLiveScanCamera();
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setLiveScanCameraError('Camera API is not available in this browser. Please upload a live selfie photo instead.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'user' } },
+        audio: false
+      });
+      liveScanStreamRef.current = stream;
+      setIsLiveScanCameraActive(true);
+      setTimeout(() => {
+        if (liveScanVideoRef.current) {
+          liveScanVideoRef.current.srcObject = stream;
+        }
+      }, 50);
+    } catch {
+      setLiveScanCameraError('Camera access was denied or unavailable. Please allow camera access or upload a live selfie photo below.');
+    }
+  };
+
+  const handleCaptureLiveScan = async () => {
+    if (!liveScanVideoRef.current) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(liveScanVideoRef.current, 600);
+      setModelForm(prev => ({ ...prev, liveScanPic: dataUrl }));
+      stopLiveScanCamera();
+      showToast('Live Scan Verification Picture captured!', 'success');
+    } catch {
+      setLiveScanCameraError('Could not capture live scan image. Please try again or upload a photo.');
+    }
+  };
+
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const blobUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+  };
+
+  const handleDownloadQrCode = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    try {
+      const response = await fetch(GCASH_QR_IMAGE_URL, { mode: 'cors' });
+      if (!response.ok) throw new Error('Fetch failed');
+      const blob = await response.blob();
+      triggerBlobDownload(blob, 'CHIKAS_GCASH_QR.jpg');
+      showToast('GCash QR Code saved to your device!', 'success');
+      return;
+    } catch {
+      // Fallback: draw via CORS-enabled Image to canvas to force file download
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || 600;
+            canvas.height = img.naturalHeight || 600;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('No canvas context'));
+              return;
+            }
+            ctx.drawImage(img, 0, 0);
+            canvas.toBlob((blob) => {
+              if (!blob) {
+                reject(new Error('Blob failed'));
+                return;
+              }
+              triggerBlobDownload(blob, 'CHIKAS_GCASH_QR.jpg');
+              resolve();
+            }, 'image/jpeg', 0.95);
+          };
+          img.onerror = () => reject(new Error('Image load failed'));
+          img.src = GCASH_QR_IMAGE_URL;
+        });
+        showToast('GCash QR Code saved to your device!', 'success');
+        return;
+      } catch {
+        const link = document.createElement('a');
+        link.href = GCASH_QR_IMAGE_URL;
+        link.download = 'CHIKAS_GCASH_QR.jpg';
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        showToast('Opened GCash QR Code — long-press or Save Image to save to your gallery.', 'success');
+      }
+    }
   };
 
   const handleGcashTopUpSubmit = (e: React.FormEvent) => {
@@ -1734,7 +1822,7 @@ export default function App() {
       return;
     }
     if (!gcashReceiptInput.trim()) {
-      setGcashPayError('Please upload or provide your payment receipt image/screenshot URL.');
+      setGcashPayError('Please upload or provide your payment receipt image/screenshot.');
       return;
     }
 
@@ -1749,7 +1837,8 @@ export default function App() {
       'user_cashin',
       `GCash Cash-In: ₱${amount} by @${maleUser.username}`,
       `User @${maleUser.username} sent GCash Ref: ${gcashReferenceInput.trim()} for model ${selectedModel.stageName}. Receipt uploaded.`,
-      amount
+      amount,
+      { imageUrl: receiptUrlFinal }
     );
 
     const newPayment: PendingGcashPayment = {
@@ -1828,7 +1917,7 @@ export default function App() {
           modelLiveVideoRef.current.srcObject = stream;
         }
       } catch {
-        setLiveCameraError('Naka-LIVE ang iyong Model status. (Payagan ang Camera permission kung gusto ng live video preview.)');
+        setLiveCameraError('Your Model status is LIVE. (Allow Camera permission if you want live video preview.)');
       }
     }
   };
@@ -1844,7 +1933,7 @@ export default function App() {
 
   const handleToggleModelLiveBroadcast = async () => {
     if (maleUser.isRegistered || !loggedInModelId) {
-      alert('Access Denied: Ang user ay hindi pwede mag-live! Tanging mga rehistradong Model lang ang pwedeng mag-live.');
+      showToast('Access Denied: Male users cannot go live. Only registered Models can go live.', 'error');
       return;
     }
 
@@ -1861,13 +1950,13 @@ export default function App() {
 
   const handleOpenModelDashboard = () => {
     if (maleUser.isRegistered) {
-      alert('Access Denied: Ang user ay hindi pwede mag-live o magbukas ng Model Account. Tanging mga Model lang ang pwedeng mag-live.');
+      showToast('Access Denied: Male users cannot go live or open a Model Account. Only registered Models can access this.', 'error');
       return;
     }
     if (!loggedInModelId) {
       setLoginRole('model');
       setIsLoginModalOpen(true);
-      alert('Ang mga Model lang ang pwedeng mag-live. Mag-Log In muna gamit ang iyong Model Name/Username at Password.');
+      showToast('Only registered Models can go live. Please Log In with your Model Name/Username and Password.', 'error');
       return;
     }
     setIsModelDashboardOpen(true);
@@ -1875,7 +1964,7 @@ export default function App() {
 
   const handleAvailVideoCall = () => {
     if (loggedInModelId) {
-      alert('Naka-Log In ka bilang Model. Hindi pwedeng pakialaman o i-avail ang account ng kapwa mo Model.');
+      showToast('You are currently logged in as a Model and cannot book another Model account.', 'error');
       return;
     }
     if (!maleUser.isRegistered || !maleUser.username) {
@@ -1890,7 +1979,7 @@ export default function App() {
     const durationText = callPackage === '1hour' ? 'Private Solo 1 Hour' : '15 Minutes';
 
     if (maleUser.balanceCredit < cost) {
-      showToast(`Kulang ang Credit Balance (₱${maleUser.balanceCredit}.00). Mag-laman muna ng ₱${cost} via GCash!`, 'error');
+      showToast(`Insufficient Credit Balance (₱${maleUser.balanceCredit}.00). Top up ₱${cost} via GCash first!`, 'error');
       handleOpenGcashTopUp(cost);
       return;
     }
@@ -1918,7 +2007,7 @@ export default function App() {
       return m;
     }));
 
-    showToast(`Bayad na ang ₱${cost} (${durationText}) para kay ${selectedModel.stageName}! Natirang Credit: ₱${updatedBalance}.00.`, 'success');
+    showToast(`Paid ₱${cost} (${durationText}) for ${selectedModel.stageName}! Remaining Credit: ₱${updatedBalance}.00.`, 'success');
   };
 
   const handleUserRegisterSubmit = (e: React.FormEvent) => {
@@ -1928,14 +2017,14 @@ export default function App() {
     const cleanFullName = maleUser.fullName.trim();
     const cleanGcash = maleUser.gcashNumber.trim();
     if (!cleanUsername || !cleanFullName || !maleUser.password || !cleanGcash) {
-      setAuthError('Paki-fill ang Username, Pangalan, Password, at GCash number.');
+      setAuthError('Please fill in Username, Full Name, Password, and GCash number.');
       return;
     }
     const duplicateUser = registeredUsers.find(
       u => u.username.trim().replace(/^@/, '').toLowerCase() === cleanUsername.toLowerCase()
     );
     if (duplicateUser) {
-      setAuthError(`Ang Username na @${cleanUsername} ay nakarehistro na! Pindutin ang "May account na? Mag-Log In dito" sa ibaba.`);
+      setAuthError(`Username @${cleanUsername} is already registered! Click "Already have an account? Log In here" below.`);
       return;
     }
     const registeredUser: MaleUser = {
@@ -1960,15 +2049,15 @@ export default function App() {
     setLoggedInModelId(null);
     setIsModelDashboardOpen(false);
     setIsUserRegisterModalOpen(false);
-    showToast(`Registration successful! Welcome @${cleanUsername}. Credit Balance: ₱0.00 (Mag-laman via GCash para maka-avail).`, 'success');
+    showToast(`Registration successful! Welcome @${cleanUsername}. Credit Balance: ₱0.00 (Top up via GCash to avail calls).`, 'success');
     setIsVideoCallModalOpen(true);
   };
 
   const handleModelRegisterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
-    if (!modelForm.stageName.trim() || !modelForm.realName.trim() || !modelForm.password || !modelForm.gcashNumber.trim() || !modelForm.age || !modelForm.idNumber?.trim() || !modelForm.country?.trim()) {
-      setAuthError('Please fill in all required model registration fields (Username, Full Name, GCash Number, Age, ID Number, Country, and Password).');
+    if (!modelForm.stageName.trim() || !modelForm.realName.trim() || !modelForm.password || !modelForm.gcashNumber.trim() || !modelForm.age || !modelForm.idNumber?.trim() || !modelForm.country?.trim() || !modelForm.profilePic?.trim() || !modelForm.liveScanPic?.trim()) {
+      setAuthError('Please fill in all required model registration fields, including Profile Picture and Live Scan Verification Picture.');
       return;
     }
     const existingModel = modelsList.find(
@@ -1987,14 +2076,24 @@ export default function App() {
       age: parseInt(modelForm.age) || 21,
       idNumber: modelForm.idNumber.trim(),
       country: modelForm.country.trim(),
+      profilePic: modelForm.profilePic.trim(),
+      liveScanPic: modelForm.liveScanPic.trim(),
       balance: 0,
       isUpgraded: false,
       isOnline: true,
       status: 'Pending Upgrade',
-      profilePic: '',
       album: [],
       withdrawalRequests: []
     };
+
+    pushAdminNotification(
+      'model_register',
+      `New Model Registration & Live Scan: @${newModel.stageName}`,
+      `Model @${newModel.stageName} (${newModel.realName}) from ${newModel.country} registered (₱150/15m • ₱500/1h) with Live Scan verification picture saved to Admin.`,
+      0,
+      { imageUrl: newModel.liveScanPic, profilePicUrl: newModel.profilePic }
+    );
+
     const nextModels = [newModel, ...modelsList];
     setModelsList(nextModels);
     try {
@@ -2002,6 +2101,7 @@ export default function App() {
       localStorage.setItem('chikas_logged_in_model_id', newModel.id);
       localStorage.removeItem('chikas_active_male_user');
     } catch {}
+    stopLiveScanCamera();
     setMaleUser({
       username: '',
       fullName: '',
@@ -2016,7 +2116,7 @@ export default function App() {
     setIsModelRegisterModalOpen(false);
     showToast(`Model Registration successful! Welcome @${newModel.stageName}.`, 'success');
     setIsModelDashboardOpen(true);
-    setModelForm({ stageName: '', realName: '', password: '', gcashNumber: '', age: '', idNumber: '', country: 'Philippines', email: '' });
+    setModelForm({ stageName: '', realName: '', password: '', gcashNumber: '', age: '', idNumber: '', country: 'Philippines', profilePic: '', liveScanPic: '', email: '' });
   };
 
   const handleLogoutAccount = () => {
@@ -2045,7 +2145,7 @@ export default function App() {
     setLoggedInModelId(null);
     setIsModelDashboardOpen(false);
     setIsProfileMenuOpen(false);
-    showToast('Logged out successfully! Pwede ka nang mag-Sign Up o mag-Log In ulit.', 'success');
+    showToast('Logged out successfully! You can sign up or log in again anytime.', 'success');
   };
 
   const handleLoginSubmit = (e: React.FormEvent) => {
@@ -2054,7 +2154,7 @@ export default function App() {
     const rawQuery = loginIdentifier.trim();
     const cleanQuery = rawQuery.replace(/^@/, '').toLowerCase();
     if (!cleanQuery || !loginPassword) {
-      setAuthError('Paki-enter ang iyong Username/Name at Password.');
+      setAuthError('Please enter your Username/Name and Password.');
       return;
     }
 
@@ -2094,13 +2194,13 @@ export default function App() {
         setLoginIdentifier('');
         setLoginPassword('');
         setAuthError('');
-        showToast(`Welcome back, @${foundUser.username}! Matagumpay kang naka-Log In.`, 'success');
+        showToast(`Welcome back, @${foundUser.username}! Logged in successfully.`, 'success');
       } else {
         const usernameExists = allUsers.some(matchesIdentifier);
         if (usernameExists) {
-          setAuthError('Mali ang Password para sa account na ito! I-check ang iyong password.');
+          setAuthError('Incorrect password for this account! Please check your password.');
         } else {
-          setAuthError('Hindi pa nakarehistro ang Username na ito. Mag-Sign Up (User) muna o i-check ang spelling.');
+          setAuthError('This username is not registered yet. Please Sign Up (User) first or check the spelling.');
         }
       }
     } else {
@@ -2127,7 +2227,7 @@ export default function App() {
         setIsModelDashboardOpen(true);
         showToast(`Welcome back, ${foundModel.stageName}!`, 'success');
       } else {
-        setAuthError('Mali ang Model Name/Username o Password!');
+        setAuthError('Incorrect Model Name/Username or Password!');
       }
     }
   };
@@ -2160,6 +2260,151 @@ export default function App() {
     setComments([{ id: Date.now(), user: maleUser.username ? `@${maleUser.username}` : 'CHIKAS Member', text: newComment, time: 'Just now' }, ...comments]);
     setNewComment('');
   };
+
+  if (isPromoterStandalone) {
+    return (
+      <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#0b0d12] text-[#f1f5f9] flex flex-col items-center justify-center p-4 sm:p-6 font-sans selection:bg-emerald-500 selection:text-white">
+        {toastNotice && (
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-md">
+            <div className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl shadow-2xl border text-xs font-bold ${
+              toastNotice.type === 'success'
+                ? 'bg-emerald-950/95 border-emerald-500 text-emerald-200'
+                : 'bg-red-950/95 border-red-500 text-red-200'
+            }`}>
+              <span>{toastNotice.text}</span>
+              <button onClick={() => setToastNotice(null)} className="p-1 hover:opacity-80 shrink-0">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="w-full max-w-xl bg-[#121620] border-2 border-emerald-500/45 rounded-2xl shadow-2xl overflow-hidden">
+          <div className="bg-gradient-to-r from-emerald-900/50 via-[#161c2b] to-cyan-900/40 border-b border-[#21283b] px-5 py-5 text-center space-y-2">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-bold uppercase tracking-wider">
+              <Video className="w-3.5 h-3.5" />
+              <span>Promoter Video Upload Portal</span>
+            </div>
+            <h1 className="text-xl sm:text-2xl font-black text-white">Upload Promotional Video</h1>
+            <p className="text-xs text-slate-300">
+              Upload your promo video and enter your GCash payout details below.
+            </p>
+          </div>
+
+          <div className="p-5 sm:p-6 space-y-5">
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setPromoterForm(prev => ({ ...prev, duration: '30s' }))}
+                className={`p-3.5 rounded-xl border-2 text-center transition-all ${
+                  promoterForm.duration === '30s'
+                    ? 'bg-emerald-600/25 border-emerald-400 shadow-lg'
+                    : 'bg-[#181d2a] border-[#263047] hover:border-emerald-400/60'
+                }`}
+              >
+                <span className="text-[11px] text-slate-300 block uppercase font-bold">30 Seconds Video</span>
+                <span className="text-xl font-black text-emerald-400">₱50.00 GCash</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPromoterForm(prev => ({ ...prev, duration: '1m' }))}
+                className={`p-3.5 rounded-xl border-2 text-center transition-all ${
+                  promoterForm.duration === '1m'
+                    ? 'bg-cyan-600/25 border-cyan-400 shadow-lg'
+                    : 'bg-[#181d2a] border-[#263047] hover:border-cyan-400/60'
+                }`}
+              >
+                <span className="text-[11px] text-slate-300 block uppercase font-bold">1 Minute Video</span>
+                <span className="text-xl font-black text-cyan-400">₱100.00 GCash</span>
+              </button>
+            </div>
+
+            <form onSubmit={handlePromoterSubmit} className="space-y-4">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-300">GCash Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={promoterForm.promoterName}
+                  onChange={(e) => setPromoterForm(prev => ({ ...prev, promoterName: e.target.value }))}
+                  placeholder="Enter your registered GCash name"
+                  className="w-full bg-[#181d2a] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-300">GCash Mobile Number *</label>
+                <input
+                  type="text"
+                  required
+                  value={promoterForm.gcashNumber}
+                  onChange={(e) => setPromoterForm(prev => ({ ...prev, gcashNumber: e.target.value }))}
+                  placeholder="0917XXXXXXX"
+                  className="w-full bg-[#181d2a] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-emerald-300 block">Upload Promotional Video *</label>
+                <label className="w-full flex flex-col items-center justify-center gap-2 bg-emerald-600/15 hover:bg-emerald-600/25 border-2 border-dashed border-emerald-400 rounded-xl p-5 text-xs text-emerald-300 cursor-pointer font-bold transition-all">
+                  <Upload className="w-6 h-6 text-emerald-400" />
+                  <span className="text-center">
+                    {promoterForm.videoFileName
+                      ? `Selected Video: ${promoterForm.videoFileName}`
+                      : 'Tap to Upload Video (.mp4 / .mov)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="video/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        const localUrl = URL.createObjectURL(file);
+                        setPromoterForm(prev => ({ ...prev, videoUrl: localUrl, videoFileName: file.name }));
+                      }
+                    }}
+                  />
+                </label>
+
+                {promoterForm.videoUrl && promoterForm.videoFileName && (
+                  <div className="bg-black rounded-xl overflow-hidden border border-emerald-500/40 p-2 space-y-1">
+                    <span className="text-[10px] text-emerald-400 font-bold block px-1">Video Preview ({promoterForm.videoFileName})</span>
+                    <video src={promoterForm.videoUrl} controls className="w-full max-h-56 rounded-lg bg-black" />
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:opacity-95 text-white font-extrabold py-3.5 rounded-xl text-sm shadow-xl shadow-emerald-600/30 transition-all"
+              >
+                Submit Promotional Video ({promoterForm.duration === '1m' ? '₱100' : '₱50'} GCash)
+              </button>
+            </form>
+
+            {promoterSubmissions.length > 0 && (
+              <div className="bg-[#181d2a] p-4 rounded-xl border border-[#262f44] space-y-2">
+                <h4 className="text-xs font-bold text-slate-300">Submitted Videos:</h4>
+                <div className="space-y-2 max-h-40 overflow-y-auto">
+                  {promoterSubmissions.map(sub => (
+                    <div key={sub.id} className="bg-[#121620] p-3 rounded-lg border border-[#242c40] flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-bold text-white truncate">{sub.promoterName} ({sub.gcashNumber})</p>
+                        <span className="text-[10px] text-emerald-400 truncate block">{sub.videoFileName || sub.videoUrl}</span>
+                      </div>
+                      <span className="text-[10px] px-2 py-1 rounded bg-amber-500/20 text-amber-300 font-bold shrink-0">{sub.status}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#0b0d12] text-[#f1f5f9] flex flex-col font-sans selection:bg-[#ff007f] selection:text-white">
@@ -2205,7 +2450,7 @@ export default function App() {
               </button>
 
               <button 
-                onClick={() => alert('You must be 18+ to access CHIKAS.PH.')}
+                onClick={() => showToast('You must be 18+ to access CHIKAS.PH.', 'error')}
                 className="w-full bg-[#1b2230] hover:bg-[#252f44] text-slate-400 font-bold py-3 rounded-xl text-xs transition-colors"
               >
                 Exit Website
@@ -2256,7 +2501,7 @@ export default function App() {
           {maleUser.isRegistered && (
             <button
               onClick={() => handleOpenGcashTopUp(150)}
-              title="Pindutin para mag-laman ng Credit via GCash"
+              title="Tap to Cash In Credit Balance via GCash"
               className="flex items-center gap-1 sm:gap-1.5 bg-[#181d2a] hover:bg-[#222a3d] border border-amber-500/40 px-2 sm:px-3 py-1.5 min-h-[38px] sm:min-h-[40px] rounded-xl text-[11px] sm:text-xs font-bold text-amber-400 transition-colors whitespace-nowrap shrink-0 tabular-nums"
             >
               <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -2354,7 +2599,7 @@ export default function App() {
                           {isAnyLoggedIn ? (
                             <span 
                               onClick={() => {
-                                const newPic = prompt('I-enter ang Image URL para sa iyong Profile Picture:', activeProfilePic);
+                                const newPic = prompt('Enter Image URL for your Profile Picture:', activeProfilePic);
                                 if (newPic !== null) {
                                   if (maleUser.isRegistered) {
                                     const updatedUser = { ...maleUser, profilePic: newPic };
@@ -2378,7 +2623,7 @@ export default function App() {
                               {activeProfilePic ? 'Change Profile Pic' : '+ Upload Profile Pic'}
                             </span>
                           ) : (
-                            <span className="text-[10px] text-slate-400 block">Mag-Sign Up o Log In</span>
+                            <span className="text-[10px] text-slate-400 block">Sign Up or Log In</span>
                           )}
                         </div>
                       </div>
@@ -2444,8 +2689,8 @@ export default function App() {
                                 </div>
                                 <span className="text-[10px] text-slate-400 block">
                                   {maleUser.balanceCredit === 0
-                                    ? 'Wala pang balance (0). Mag-laman via GCash para sa pipiliing model.'
-                                    : 'Viewer / Caller Only (Hindi pwedeng mag-Live)'}
+                                    ? 'Credit balance is ₱0. Top up via GCash to call any model.'
+                                    : 'Viewer / Caller Account (Credit balance for video calls)'}
                                 </span>
                                 <button
                                   onClick={() => {
@@ -2455,19 +2700,7 @@ export default function App() {
                                   className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:opacity-95 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 shadow"
                                 >
                                   <Wallet className="w-3.5 h-3.5" />
-                                  <span>Mag-Laman via GCash (Top Up)</span>
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setIsProfileMenuOpen(false);
-                                    setUserWithdrawError('');
-                                    setUserWithdrawAmount(String(Math.min(Math.max(100, maleUser.balanceCredit), maleUser.balanceCredit || 150)));
-                                    setIsUserWithdrawModalOpen(true);
-                                  }}
-                                  className="w-full py-2 px-3 rounded-xl bg-[#1a2234] hover:bg-[#232d45] border border-amber-500/40 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1.5"
-                                >
-                                  <ArrowUpRight className="w-3.5 h-3.5" />
-                                  <span>Request Withdrawal (GCash)</span>
+                                  <span>Cash In via GCash (Top Up)</span>
                                 </button>
                               </div>
                             )}
@@ -2581,7 +2814,7 @@ export default function App() {
                     if (isOwnModelAccount) {
                       handleOpenModelDashboard();
                     } else {
-                      showToast('Hindi mo pwedeng pindutin o pakialaman ang account ng kapwa mo Model.', 'error');
+                      showToast("You cannot access another Model's account.", 'error');
                     }
                     return;
                   }
@@ -2652,10 +2885,10 @@ export default function App() {
               <span className="truncate sm:whitespace-normal">PRIVATE SOLO 1 HOUR (₱500) OR 15 MINUTES (₱150)</span>
             </div>
             <h2 className="text-xl sm:text-2xl lg:text-4xl font-black text-white leading-tight [text-wrap:balance]">
-              Pumili ng Online & Live Model para sa <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#ff007f] to-[#00a2ff]">Private Video Call</span>!
+              Choose an Online & Live Model for a <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#ff007f] to-[#00a2ff]">Private Video Call</span>!
             </h2>
             <p className="text-xs lg:text-sm text-slate-300 max-w-xl mx-auto md:mx-0">
-              {hasAvailVideoCall ? '✅ VIP Pass Active! Ang mga live models ay unblurred na.' : '🔒 Piliin ang iyong modelong naka-Online at mag-avail ng 15 mins (₱150) o Private Solo 1 Hour (₱500).'}
+              {hasAvailVideoCall ? '✅ VIP Pass Active! All live models are now unlocked.' : '🔒 Select any online model and avail 15 mins (₱150) or Private Solo 1 Hour (₱500).'}
             </p>
           </div>
 
@@ -2665,7 +2898,7 @@ export default function App() {
               className="w-full md:w-auto flex items-center justify-center gap-2.5 sm:gap-3 bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-95 text-white px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-extrabold text-xs sm:text-sm lg:text-base shadow-xl shadow-pink-600/40 transform hover:scale-105 transition-all"
             >
               <Video className="w-5 h-5 fill-white animate-bounce shrink-0" />
-              <span>{hasAvailVideoCall ? 'Simulan ang Video Call Now 🎥' : 'AVAIL PRIVATE VIDEO CALL'}</span>
+              <span>{hasAvailVideoCall ? 'Start Video Call Now 🎥' : 'AVAIL PRIVATE VIDEO CALL'}</span>
             </button>
             <span className="text-[10px] text-slate-400 tabular-nums">Credit Balance: ₱{maleUser.balanceCredit}.00</span>
           </div>
@@ -2731,7 +2964,7 @@ export default function App() {
                         <div className="w-12 h-12 rounded-full bg-pink-600/90 text-white flex items-center justify-center shadow-lg animate-pulse">
                           <Lock className="w-6 h-6" />
                         </div>
-                        <span className="text-xs font-extrabold text-white">Naka-Blur (VIP Only)</span>
+                        <span className="text-xs font-extrabold text-white">Blurred (VIP Only)</span>
                         <button 
                           onClick={(e) => { 
                             e.stopPropagation(); 
@@ -2855,13 +3088,13 @@ export default function App() {
                 onClick={() => setIsUserRegisterModalOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
-                <ArrowLeft className="w-4 h-4" /> Balik
+                <ArrowLeft className="w-4 h-4" /> Back
               </button>
               <button 
                 type="button"
                 onClick={() => setIsUserRegisterModalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
-                aria-label="Isara"
+                aria-label="Close"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2874,7 +3107,7 @@ export default function App() {
               </div>
               <h2 className="text-xl font-black text-white">User Registration</h2>
               <p className="text-xs text-slate-300">
-                Viewer / Caller Account lamang ito — <strong>hindi pwedeng mag-Live ang user</strong> (mga Model lang ang pwedeng mag-Live). Mag-register para maka-avail ng video call.
+                Viewer / Caller Account only — <strong>users cannot broadcast live</strong> (only verified Models can go live). Register to avail video calls.
               </p>
             </div>
 
@@ -2898,7 +3131,7 @@ export default function App() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">Pangalan (Name) *</label>
+                <label className="text-xs font-bold text-slate-300">Full Name *</label>
                 <input 
                   type="text" 
                   required
@@ -2916,7 +3149,7 @@ export default function App() {
                   required
                   value={maleUser.password}
                   onChange={(e) => setMaleUser({...maleUser, password: e.target.value})}
-                  placeholder="Ilagay ang iyong password"
+                  placeholder="Enter your password"
                   className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
                 />
               </div>
@@ -2937,7 +3170,7 @@ export default function App() {
                 type="submit"
                 className="w-full bg-gradient-to-r from-cyan-500 to-blue-600 hover:opacity-90 text-white font-extrabold py-3.5 rounded-xl text-xs shadow-lg shadow-cyan-500/30 transition-all"
               >
-                Mag-register at Magpatuloy 🚀
+                Register & Continue 🚀
               </button>
             </form>
             <div className="text-center pt-1">
@@ -2946,7 +3179,7 @@ export default function App() {
                 onClick={() => { setAuthError(''); setIsUserRegisterModalOpen(false); setLoginRole('user'); setIsLoginModalOpen(true); }}
                 className="text-xs text-emerald-400 hover:underline font-semibold"
               >
-                May account na? Mag-Log In dito
+                Already have an account? Log In here
               </button>
             </div>
             </div>
@@ -2981,7 +3214,7 @@ export default function App() {
                 type="button"
                 onClick={() => setIsVideoCallModalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
-                aria-label="Isara"
+                aria-label="Close"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2993,18 +3226,18 @@ export default function App() {
               <div className="w-16 h-16 bg-gradient-to-tr from-pink-600 to-cyan-500 rounded-full mx-auto flex items-center justify-center shadow-xl shadow-pink-500/30 animate-pulse">
                 <Video className="w-8 h-8 text-white" />
               </div>
-              <h2 className="text-xl font-black text-white">Pumili ng Kahit Sinong Model & Call Package</h2>
+              <h2 className="text-xl font-black text-white">Select Model & Call Package</h2>
               <p className="text-xs text-slate-300">
                 @<span className="text-cyan-400 font-bold">{maleUser.username || 'user'}</span> | Credit Balance: <strong className="text-amber-400">₱{maleUser.balanceCredit}.00</strong>
               </p>
               <span className="text-[11px] text-emerald-300 block">
-                Kahit sinong model pwede mong i-avail basta may sapat kang Credit Balance.
+                You can avail any model as long as you have sufficient Credit Balance.
               </span>
             </div>
 
             <div className="space-y-4">
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">Pumili ng Model (All Models Available)</label>
+                <label className="text-xs font-bold text-slate-300">Choose Model (All Models Available)</label>
                 <select 
                   value={selectedModel.stageName}
                   onChange={(e) => {
@@ -3025,7 +3258,7 @@ export default function App() {
 
               {/* Package Selector: 15 Mins (₱150) vs Private Solo 1 Hour (₱500) */}
               <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-300">Piliin ang Video Call Duration</label>
+                <label className="text-xs font-bold text-slate-300">Select Video Call Duration</label>
                 <div className="grid grid-cols-2 gap-3">
                   <div 
                     onClick={() => setCallPackage('15min')}
@@ -3061,7 +3294,7 @@ export default function App() {
                 return (
                 <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-4 space-y-3 text-center">
                   <p className="text-xs text-amber-300 font-semibold">
-                    Ang Credit Balance mo ay <strong className="text-white">₱{maleUser.balanceCredit}.00</strong>. I-save ang GCash QR Code sa ibaba, magbayad gamit ang GCash app sa cellphone mo, at ilagay ang Reference Number para makabayad kay <strong className="text-pink-400">{selectedModel.stageName}</strong>.
+                    Your Credit Balance is <strong className="text-white">₱{maleUser.balanceCredit}.00</strong>. Tap or download the GCash QR Code below, pay via your GCash app, and upload your receipt to avail <strong className="text-pink-400">{selectedModel.stageName}</strong>.
                   </p>
 
                   {/* LARGE QR CODE IMAGE FOR USER PAYMENT */}
@@ -3069,19 +3302,19 @@ export default function App() {
                     <img
                       src={GCASH_QR_IMAGE_URL}
                       alt="GCash Payment QR Code"
-                      className="w-full h-auto rounded-xl object-contain"
+                      onClick={handleDownloadQrCode}
+                      title="Click to download GCash QR Code"
+                      className="w-full h-auto rounded-xl object-contain cursor-pointer hover:opacity-95 transition-opacity"
                       referrerPolicy="no-referrer"
                     />
-                    <a
-                      href={GCASH_QR_IMAGE_URL}
-                      download="CHIKAS_GCASH_QR.jpg"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-2 w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow"
+                    <button
+                      type="button"
+                      onClick={handleDownloadQrCode}
+                      className="mt-2 w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>I-SAVE ANG QR CODE</span>
-                    </a>
+                      <span>DOWNLOAD GCASH QR CODE</span>
+                    </button>
                   </div>
 
                   <button
@@ -3090,7 +3323,7 @@ export default function App() {
                     className="w-full bg-gradient-to-r from-blue-600 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3 px-4 rounded-xl text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2"
                   >
                     <Wallet className="w-4 h-4 shrink-0" />
-                    <span>CASH IN / I-verify ang Ref No. (₱{neededAmount})</span>
+                    <span>CASH IN / Upload Receipt (₱{neededAmount})</span>
                   </button>
                 </div>
                 );
@@ -3100,7 +3333,7 @@ export default function App() {
                   className="w-full bg-gradient-to-r from-pink-600 via-rose-600 to-[#00a2ff] hover:opacity-95 text-white font-extrabold py-3.5 rounded-xl text-sm shadow-lg shadow-pink-600/30 transition-all flex items-center justify-center gap-2"
                 >
                   <CreditCard className="w-4 h-4" />
-                  <span>Magbayad ng {callPackage === '1hour' ? '₱500 (1 Hour)' : '₱150 (15 Mins)'} mula sa Credit Balance 💳</span>
+                  <span>Pay {callPackage === '1hour' ? '₱500 (1 Hour)' : '₱150 (15 Mins)'} from Credit Balance 💳</span>
                 </button>
               )}
 
@@ -3151,7 +3384,7 @@ export default function App() {
                 type="button"
                 onClick={handleCloseCashInModal}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
-                aria-label="Isara"
+                aria-label="Close"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3162,7 +3395,7 @@ export default function App() {
             <div className="text-center space-y-1.5">
               <h2 className="text-xl font-black text-white">GCash Cash-In & Receipt Upload</h2>
               <p className="text-xs text-slate-300">
-                Select amount, save or scan the official GCash QR Code, make your payment, upload your payment receipt, and enter your GCash Reference Number.
+                Select amount, tap or download the official GCash QR Code, make your payment, upload your payment receipt, and enter your GCash Reference Number.
               </p>
               <div className="text-xs font-bold text-amber-400">
                 Current Credit Balance: ₱{maleUser.balanceCredit}.00
@@ -3204,31 +3437,31 @@ export default function App() {
             {/* STEP 2: LARGE GCASH QR CODE */}
             <div className="bg-[#161c2a] border border-cyan-500/35 rounded-2xl p-4 space-y-3.5">
               <span className="text-xs font-bold text-cyan-300 block text-center">
-                2. Save or Scan Official GCash QR Code
+                2. Download or Scan Official GCash QR Code
               </span>
 
               <div className="bg-white rounded-2xl p-3.5 sm:p-4 w-full max-w-[280px] sm:max-w-[320px] mx-auto shadow-2xl border-2 border-cyan-400 text-center space-y-2.5">
                 <img
                   src={GCASH_QR_IMAGE_URL}
                   alt="Official CHIKAS.PH GCash QR Code"
-                  className="w-full h-auto rounded-xl object-contain"
+                  onClick={handleDownloadQrCode}
+                  title="Tap QR Code to Download"
+                  className="w-full h-auto rounded-xl object-contain cursor-pointer hover:opacity-95 transition-opacity"
                   referrerPolicy="no-referrer"
                 />
-                <a
-                  href={GCASH_QR_IMAGE_URL}
-                  download="CHIKAS_GCASH_QR.jpg"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold py-2.5 px-3 rounded-xl inline-flex items-center justify-center gap-1.5 shadow"
+                <button
+                  type="button"
+                  onClick={handleDownloadQrCode}
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold py-2.5 px-3 rounded-xl inline-flex items-center justify-center gap-1.5 shadow cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  <span>SAVE QR CODE (FOR UPLOAD QR)</span>
-                </a>
+                  <span>DOWNLOAD GCASH QR CODE</span>
+                </button>
               </div>
 
               <div className="bg-[#101521] border border-[#242e47] rounded-xl p-2.5 text-[11px] text-slate-300 space-y-1">
                 <p className="font-bold text-white">How to Cash In via GCash:</p>
-                <p>1. Click <strong>SAVE QR CODE</strong> above (or scan from another device).</p>
+                <p>1. Tap the QR image or click <strong>DOWNLOAD GCASH QR CODE</strong> above to save it to your gallery.</p>
                 <p>2. Open your <strong>GCash App</strong>, tap <strong>QR → Upload QR</strong>, enter <strong>₱{activeTopUpAmount}.00</strong>, and pay.</p>
                 <p>3. Upload your payment receipt screenshot and enter your <strong>GCash Reference Number</strong> below.</p>
               </div>
@@ -3308,17 +3541,27 @@ export default function App() {
                       type="file"
                       accept="image/*"
                       className="hidden"
-                      onChange={(e) => {
+                      onChange={async (e) => {
                         const file = e.target.files?.[0];
                         if (file) {
-                          const url = URL.createObjectURL(file);
-                          setGcashReceiptInput(url);
-                          showToast('Receipt image uploaded successfully!', 'success');
+                          try {
+                            const dataUrl = await compressImageToDataUrl(file, 800);
+                            setGcashReceiptInput(dataUrl);
+                            showToast('Receipt image uploaded successfully!', 'success');
+                          } catch {
+                            showToast('Failed to read receipt image. Please try another image.', 'error');
+                          }
                         }
                       }}
                     />
                   </label>
                 </div>
+                {gcashReceiptInput && (
+                  <div className="mt-2 bg-[#121620] border border-cyan-500/30 rounded-xl p-2 flex items-center gap-2">
+                    <img src={gcashReceiptInput} alt="Receipt preview" className="w-12 h-12 rounded-lg object-cover border border-cyan-500/40 shrink-0" />
+                    <span className="text-[11px] text-emerald-300 font-semibold">Receipt ready to submit to Admin.</span>
+                  </div>
+                )}
               </div>
 
               <button
@@ -3354,103 +3597,6 @@ export default function App() {
         );
       })()}
 
-      {/* 2C. USER REQUEST WITHDRAWAL MODAL (Notifies Admin Dashboard) */}
-      {isUserWithdrawModalOpen && maleUser.isRegistered && (
-        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-[#121620] border border-amber-500/50 rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
-            <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsUserWithdrawModalOpen(false)}
-                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
-              >
-                <ArrowLeft className="w-4 h-4" /> Back
-              </button>
-              <h3 className="text-sm font-black text-amber-400 truncate">User Withdrawal Request</h3>
-              <button
-                type="button"
-                onClick={() => setIsUserWithdrawModalOpen(false)}
-                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
-                aria-label="Isara"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
-            <div className="bg-[#181d2a] border border-amber-500/30 rounded-xl p-4 flex items-center justify-between gap-2">
-              <div>
-                <span className="text-[11px] text-slate-400 block">Available Credit Balance</span>
-                <span className="text-2xl font-black text-amber-400 tabular-nums">₱{maleUser.balanceCredit}.00</span>
-              </div>
-              <div className="text-right min-w-0">
-                <span className="text-[11px] text-slate-400 block">Account</span>
-                <span className="text-xs font-bold text-white truncate block">@{maleUser.username}</span>
-              </div>
-            </div>
-
-            {userWithdrawError && (
-              <div className="bg-red-500/15 border border-red-500/40 text-red-300 text-xs font-semibold px-3 py-2.5 rounded-xl">
-                {userWithdrawError}
-              </div>
-            )}
-
-            <form onSubmit={handleUserWithdrawSubmit} className="space-y-3">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">Withdrawal Amount (Min ₱100) *</label>
-                <input
-                  type="number"
-                  min="100"
-                  required
-                  value={userWithdrawAmount}
-                  onChange={(e) => setUserWithdrawAmount(e.target.value)}
-                  className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">GCash Number *</label>
-                <input
-                  type="text"
-                  required
-                  value={maleUser.gcashNumber}
-                  onChange={(e) => setMaleUser(prev => ({ ...prev, gcashNumber: e.target.value }))}
-                  placeholder="09123456789"
-                  className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full bg-gradient-to-r from-amber-500 to-orange-600 hover:opacity-95 text-white font-extrabold py-3 rounded-xl text-xs shadow-lg flex items-center justify-center gap-2"
-              >
-                <ArrowUpRight className="w-4 h-4" />
-                <span>I-submit ang Withdrawal Request sa Admin</span>
-              </button>
-            </form>
-
-            {userWithdrawalRequests.some(r => r.username.toLowerCase() === maleUser.username.toLowerCase()) && (
-              <div className="border-t border-[#212635] pt-3 space-y-2">
-                <span className="text-[11px] font-bold text-slate-400 block">Mga Nauna Mong Withdrawal Request:</span>
-                <div className="space-y-1.5 max-h-32 overflow-y-auto">
-                  {userWithdrawalRequests
-                    .filter(r => r.username.toLowerCase() === maleUser.username.toLowerCase())
-                    .map(req => (
-                      <div key={req.id} className="bg-[#181d2a] px-3 py-2 rounded-lg flex items-center justify-between gap-2 text-xs">
-                        <span className="text-white font-semibold truncate">₱{req.amount}.00 ({req.gcashNumber})</span>
-                        <span className={`font-bold shrink-0 ${req.status === 'Paid' ? 'text-emerald-400' : 'text-amber-400'}`}>
-                          {req.status === 'Paid' ? '✅ Paid' : '⏳ Pending'}
-                        </span>
-                      </div>
-                    ))}
-                </div>
-              </div>
-            )}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* 2D. RANDOM VIDEO CALL MODAL */}
       {isRandomCallOpen && (
         <div className="fixed inset-0 z-50 w-full h-[100dvh] bg-[#07090e] flex flex-col overflow-hidden text-white select-none">
@@ -3461,10 +3607,10 @@ export default function App() {
               <button
                 onClick={handleCloseRandomCall}
                 className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl bg-[#141b2b] hover:bg-[#1f2940] border border-[#273550] text-slate-200 text-xs font-bold transition-all shrink-0"
-                title="Bumalik sa portal"
+                title="Back to portal"
               >
                 <ArrowLeft className="w-4 h-4 text-cyan-400" />
-                <span className="hidden sm:inline">Balik</span>
+                <span className="hidden sm:inline">Back</span>
               </button>
               <div className="hidden xs:flex w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-500 via-blue-600 to-pink-500 items-center justify-center shadow-md shadow-cyan-500/20 shrink-0">
                 <Shuffle className="w-4 h-4 text-white" />
@@ -3485,7 +3631,7 @@ export default function App() {
             {/* Center: Country Selector */}
             <div className="flex items-center gap-1 sm:gap-1.5 bg-[#121724] border border-[#26334d] hover:border-cyan-500/60 transition-all rounded-xl px-2 sm:px-3 py-1.5 shadow-sm min-w-0">
               <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-400 shrink-0" />
-              <span className="hidden lg:inline text-xs font-semibold text-slate-300">Bansa:</span>
+              <span className="hidden lg:inline text-xs font-semibold text-slate-300">Country:</span>
               <select
                 value={randomSelectedCountry}
                 onChange={(e) => {
@@ -3495,7 +3641,7 @@ export default function App() {
                     startRandomMatchSearch(undefined, nextC);
                   }
                 }}
-                aria-label="Piliin ang Bansa"
+                aria-label="Select Country"
                 className="bg-transparent text-white text-[11px] sm:text-sm font-bold outline-none cursor-pointer max-w-[105px] sm:max-w-[200px] truncate"
               >
                 {RANDOM_CALL_COUNTRIES.map(c => (
@@ -3528,7 +3674,7 @@ export default function App() {
               <button
                 onClick={handleCloseRandomCall}
                 className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl bg-red-600/20 hover:bg-red-600/30 border border-red-500/40 text-red-300 hover:text-white font-bold text-xs sm:text-sm transition-all shrink-0"
-                title="Tigil / Exit"
+                title="Stop / Exit"
               >
                 <LogOut className="w-4 h-4" />
                 <span className="hidden sm:inline">STOP</span>
@@ -3545,13 +3691,13 @@ export default function App() {
                 </div>
 
                 <div className="space-y-1">
-                  <h4 className="text-base font-black text-white">Handa ka na bang makipag-Random Video Call?</h4>
+                  <h4 className="text-base font-black text-white">Ready to start a Random Video Call?</h4>
                   <p className="text-xs text-slate-400">
                     {loggedInModelId
-                      ? 'Naka-Log In ka bilang Model (Babae).'
+                      ? 'Logged in as Model (Female).'
                       : maleUser.isRegistered
-                      ? `Naka-Log In ka bilang @${maleUser.username} (Lalaki).`
-                      : 'Piliin kung ikaw ay Lalaki o Babae bago mag-spin ng random match:'}
+                      ? `Logged in as @${maleUser.username} (Male User).`
+                      : 'Select whether you are Male or Female before matching:'}
                   </p>
                 </div>
 
@@ -3560,7 +3706,7 @@ export default function App() {
                   <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#20273a] pb-2">
                     <label className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
                       <Globe className="w-4 h-4 text-cyan-400 shrink-0" />
-                      <span>Piliin ang Gusto Mong Bansa na Ka-Random:</span>
+                      <span>Choose Preferred Match Country:</span>
                     </label>
                     <span className="text-xs font-extrabold text-cyan-300">
                       {RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.flag} {RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.name}
@@ -3581,7 +3727,7 @@ export default function App() {
                         }`}
                       >
                         <span className="text-base shrink-0">{c.flag}</span>
-                        <span className="truncate">{c.code === 'ALL' ? 'Kahit Saan' : c.name}</span>
+                        <span className="truncate">{c.code === 'ALL' ? 'Anywhere' : c.name}</span>
                       </button>
                     ))}
                   </div>
@@ -3595,7 +3741,7 @@ export default function App() {
                     >
                       {RANDOM_CALL_COUNTRIES.map(c => (
                         <option key={c.code} value={c.code} className="bg-[#181d2a] text-white">
-                          {c.flag} {c.name} {c.code === 'ALL' ? '(Worldwide - Kahit Saang Bansa)' : `(${c.code})`}
+                          {c.flag} {c.name} {c.code === 'ALL' ? '(Worldwide - Any Country)' : `(${c.code})`}
                         </option>
                       ))}
                     </select>
@@ -3613,7 +3759,7 @@ export default function App() {
                           : 'bg-[#121620] border-[#2d374f] text-slate-400'
                       }`}
                     >
-                      👨 Lalaki (User)
+                      👨 Male (User)
                     </button>
                     <button
                       type="button"
@@ -3624,7 +3770,7 @@ export default function App() {
                           : 'bg-[#121620] border-[#2d374f] text-slate-400'
                       }`}
                     >
-                      👩 Babae
+                      👩 Female
                     </button>
                   </div>
                 )}
@@ -3645,14 +3791,14 @@ export default function App() {
                 <div className="w-16 h-16 rounded-full border-4 border-cyan-400 border-t-transparent animate-spin mx-auto"></div>
                 <div className="space-y-1">
                   <h4 className="text-base font-black text-white flex flex-wrap items-center justify-center gap-2">
-                    <span>Naghahanap ng Random Match</span>
+                    <span>Searching for Random Match</span>
                     <span>{RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.flag}</span>
                     <span className="text-cyan-300">{RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.name}...</span>
                   </h4>
                   <p className="text-xs text-slate-400">
                     {randomSelectedCountry === 'ALL'
-                      ? 'Pinagpapares ka sa mga aktibong Babae o Lalaki mula sa kahit saang bansa sa buong mundo.'
-                      : `Pinagpapares ka sa mga aktibong Babae o Lalaki mula sa ${RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.name}.`}
+                      ? 'Matching you with active users from any country worldwide.'
+                      : `Matching you with active users from ${RANDOM_CALL_COUNTRIES.find(c => c.code === randomSelectedCountry)?.name}.`}
                   </p>
                 </div>
 
@@ -3667,7 +3813,7 @@ export default function App() {
                       className="text-xs text-cyan-400 hover:underline inline-flex items-center gap-1 font-semibold"
                     >
                       <Globe className="w-3.5 h-3.5" />
-                      <span>Gusto mo kahit saang bansa? Mag-Worldwide Match 🌍</span>
+                      <span>Want to match anywhere? Switch to Worldwide Match 🌍</span>
                     </button>
                   </div>
                 )}
@@ -3738,7 +3884,7 @@ export default function App() {
                       className={`w-full h-full object-cover ${randomCameraFacing === 'user' ? 'scale-x-[-1]' : ''}`}
                     />
                     <span className="absolute top-2 left-2 bg-cyan-600 text-white text-[10px] font-black px-2 py-0.5 rounded">
-                      📹 IKAW ({randomCameraFacing === 'user' ? 'Front Cam' : 'Back Cam'})
+                      📹 YOU ({randomCameraFacing === 'user' ? 'Front Cam' : 'Back Cam'})
                     </span>
                     <button
                       type="button"
@@ -3806,7 +3952,7 @@ export default function App() {
                         className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-amber-500 hover:opacity-95 text-white text-xs font-extrabold shadow-lg flex items-center gap-1.5"
                       >
                         <Video className="w-4 h-4" />
-                        <span>Tumagal pa: Avail ₱150 (15 Minutes)</span>
+                        <span>Extend Call: Avail ₱150 (15 Minutes)</span>
                       </button>
                     )}
                   </div>
@@ -3832,15 +3978,15 @@ export default function App() {
                   <h4 className="text-lg font-black text-white flex items-center justify-center gap-2 flex-wrap">
                     <span>
                       {isRandomExtended15Min
-                        ? `Tapos na ang 15-Minute VIP Video Call kay ${randomMatch.name}`
-                        : `Nawala ang video call kay ${randomMatch.name}`}
+                        ? `15-Minute VIP Video Call Ended with ${randomMatch.name}`
+                        : `Video Call Ended with ${randomMatch.name}`}
                     </span>
                     <span>{randomMatch.countryFlag}</span>
                   </h4>
                   <p className="text-xs text-slate-300 max-w-md mx-auto">
                     {isRandomExtended15Min
-                      ? 'Salamat sa pag-avail! Pwede kang mag-avail ulit ng 15 minutes (₱150) o maghanap ng bagong random match sa kahit saang bansa.'
-                      : `Gusto mo bang tumagal ang video call ninyo ni ${randomMatch.name} (${randomMatch.countryName})? Mag-avail lang ng ₱150 para sa sulit na 15 Minutes video call!`}
+                      ? 'Thank you for availing! You can avail another 15 minutes (₱150) or search for a new random match worldwide.'
+                      : `Want to continue your video call with ${randomMatch.name} (${randomMatch.countryName})? Avail ₱150 for a full 15-Minute video call!`}
                   </p>
                 </div>
 
@@ -3851,7 +3997,7 @@ export default function App() {
                       className="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:opacity-95 text-white text-xs font-extrabold shadow-lg flex items-center justify-center gap-2"
                     >
                       <Video className="w-4 h-4" />
-                      <span>Avail ₱150 — 15 Minutes kay {randomMatch.name}</span>
+                      <span>Avail ₱150 — 15 Minutes with {randomMatch.name}</span>
                     </button>
                   )}
 
@@ -3876,7 +4022,7 @@ export default function App() {
                     >
                       {RANDOM_CALL_COUNTRIES.map(c => (
                         <option key={c.code} value={c.code} className="bg-[#181d2a] text-white">
-                          Palitan: {c.flag} {c.name}
+                          Switch: {c.flag} {c.name}
                         </option>
                       ))}
                     </select>
@@ -3895,16 +4041,16 @@ export default function App() {
             <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button 
                 type="button"
-                onClick={() => setIsModelRegisterModalOpen(false)}
+                onClick={() => { stopLiveScanCamera(); setIsModelRegisterModalOpen(false); }}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
-                <ArrowLeft className="w-4 h-4" /> Balik
+                <ArrowLeft className="w-4 h-4" /> Back
               </button>
               <button 
                 type="button"
-                onClick={() => setIsModelRegisterModalOpen(false)}
+                onClick={() => { stopLiveScanCamera(); setIsModelRegisterModalOpen(false); }}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
-                aria-label="Isara"
+                aria-label="Close"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3917,8 +4063,13 @@ export default function App() {
               </div>
               <h2 className="text-xl font-black text-white">Model Registration</h2>
               <p className="text-xs text-slate-300">
-                Register as a verified model to go live and receive video calls from male users (₱150 / 15M or ₱500 / 1 Hour Private Solo).
+                Register as a verified model to go live and receive paid private video calls from male users.
               </p>
+              <div className="bg-gradient-to-r from-pink-600/20 via-rose-600/20 to-cyan-600/20 border border-pink-500/40 rounded-xl px-4 py-2.5 inline-flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 text-xs font-extrabold">
+                <span className="text-pink-300">💎 Video Call Rate: ₱150 = 15 Minutes</span>
+                <span className="hidden sm:inline text-slate-500">•</span>
+                <span className="text-cyan-300">₱500 = 1 Hour Private Solo</span>
+              </div>
             </div>
 
             {authError && isModelRegisterModalOpen && (
@@ -4003,6 +4154,153 @@ export default function App() {
                 </div>
               </div>
 
+              {/* PROFILE PICTURE UPLOAD + OPTIONAL URL */}
+              <div className="bg-[#161c2b] border border-pink-500/30 rounded-xl p-3.5 space-y-2.5">
+                <label className="text-xs font-bold text-pink-300 block">Profile Picture (Required) *</label>
+                <div className="flex items-center gap-3">
+                  <div className="w-16 h-16 rounded-full border-2 border-pink-500 overflow-hidden bg-[#121620] flex items-center justify-center shrink-0">
+                    {modelForm.profilePic ? (
+                      <img src={modelForm.profilePic} alt="Model Profile" className="w-full h-full object-cover" />
+                    ) : (
+                      <User className="w-7 h-7 text-slate-500" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <label className="w-full px-3 py-2 bg-pink-600 hover:bg-pink-500 text-white rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{modelForm.profilePic ? 'Change Profile Picture' : 'Upload Profile Picture'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            try {
+                              const dataUrl = await compressImageToDataUrl(file, 500);
+                              setModelForm(prev => ({ ...prev, profilePic: dataUrl }));
+                              showToast('Profile picture uploaded!', 'success');
+                            } catch {
+                              showToast('Could not load image file.', 'error');
+                            }
+                          }
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={modelForm.profilePic}
+                      onChange={(e) => setModelForm({...modelForm, profilePic: e.target.value})}
+                      placeholder="Or paste Profile Picture URL (https://...)"
+                      className="w-full bg-[#121620] border border-[#2d374f] rounded-lg px-2.5 py-1.5 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-pink-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* LIVE SCAN VERIFICATION PICTURE (CAMERA + FALLBACK SELFIE UPLOAD) */}
+              <div className="bg-[#161c2b] border border-cyan-500/35 rounded-xl p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-cyan-300">Live Scan Verification Picture (Required) *</label>
+                  {modelForm.liveScanPic && (
+                    <span className="text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded">
+                      ✓ Verified Scan Ready
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Your Live Scan photo is sent directly to the Admin dashboard and saved with your profile for verification.
+                </p>
+
+                {isLiveScanCameraActive && (
+                  <div className="relative aspect-video bg-black rounded-xl overflow-hidden border border-cyan-400">
+                    <video
+                      ref={liveScanVideoRef}
+                      autoPlay
+                      muted
+                      playsInline
+                      className="w-full h-full object-cover scale-x-[-1]"
+                    />
+                    <div className="absolute inset-x-0 bottom-2 flex items-center justify-center gap-2 px-3">
+                      <button
+                        type="button"
+                        onClick={handleCaptureLiveScan}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-lg flex items-center gap-1.5"
+                      >
+                        <Camera className="w-4 h-4" />
+                        <span>Capture Live Scan</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={stopLiveScanCamera}
+                        className="px-3 py-2 rounded-xl bg-black/75 hover:bg-black text-slate-200 text-xs font-bold border border-slate-600"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!isLiveScanCameraActive && modelForm.liveScanPic && (
+                  <div className="flex items-center gap-3 bg-[#121620] p-2.5 rounded-xl border border-emerald-500/40">
+                    <img src={modelForm.liveScanPic} alt="Live Scan Preview" className="w-20 h-20 rounded-xl object-cover border border-emerald-400 shrink-0" />
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <span className="text-xs font-bold text-emerald-300 block">Live Scan Picture Captured</span>
+                      <button
+                        type="button"
+                        onClick={handleStartLiveScanCamera}
+                        className="px-3 py-1.5 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        <span>Retake Scan</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {liveScanCameraError && (
+                  <div className="bg-amber-500/15 border border-amber-500/40 text-amber-200 text-[11px] font-semibold px-3 py-2 rounded-xl">
+                    {liveScanCameraError}
+                  </div>
+                )}
+
+                {!isLiveScanCameraActive && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleStartLiveScanCamera}
+                      className="px-3 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>Open Camera & Scan Live</span>
+                    </button>
+
+                    <label className="px-3 py-2.5 rounded-xl bg-[#192030] hover:bg-[#222b40] border border-cyan-500/40 text-cyan-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                      <Upload className="w-4 h-4" />
+                      <span>Upload Live Selfie Photo</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="user"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            try {
+                              const dataUrl = await compressImageToDataUrl(file, 600);
+                              setModelForm(prev => ({ ...prev, liveScanPic: dataUrl }));
+                              showToast('Live Scan Verification Picture uploaded!', 'success');
+                            } catch {
+                              showToast('Could not read selfie image.', 'error');
+                            }
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-300">Country *</label>
@@ -4038,7 +4336,7 @@ export default function App() {
             <div className="text-center pt-1">
               <button
                 type="button"
-                onClick={() => { setIsModelRegisterModalOpen(false); setLoginRole('model'); setIsLoginModalOpen(true); }}
+                onClick={() => { stopLiveScanCamera(); setIsModelRegisterModalOpen(false); setLoginRole('model'); setIsLoginModalOpen(true); }}
                 className="text-xs text-emerald-400 hover:underline font-semibold"
               >
                 Already have a Model account? Log In here
@@ -4062,7 +4360,7 @@ export default function App() {
                 onClick={() => setIsModelDashboardOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
-                <ArrowLeft className="w-4 h-4" /> Balik
+                <ArrowLeft className="w-4 h-4" /> Back
               </button>
               
               {/* MODEL LOG OUT BUTTON */}
@@ -4082,7 +4380,7 @@ export default function App() {
               </div>
               <div className="min-w-0">
                 <h2 className="text-lg sm:text-xl font-black text-white">Model Live Status & Credit Dashboard</h2>
-                <p className="text-xs text-slate-400">Owner Verified: <strong className="text-pink-400">{currentModel.stageName}</strong> — Ikaw lang bilang may-ari ang may access sa account na ito.</p>
+                <p className="text-xs text-slate-400">Owner Verified: <strong className="text-pink-400">{currentModel.stageName}</strong> — Only you as the account owner have access to this dashboard.</p>
               </div>
             </div>
 
@@ -4106,7 +4404,7 @@ export default function App() {
                         )}
                         <button 
                           onClick={() => {
-                            const newPic = prompt('I-enter ang Image URL para sa Profile Picture:', currentModel.profilePic);
+                            const newPic = prompt('Enter Image URL for Profile Picture:', currentModel.profilePic);
                             if (newPic !== null) {
                               setModelsList(prev => prev.map(m => m.id === currentModel.id ? { ...m, profilePic: newPic } : m));
                             }
@@ -4134,7 +4432,7 @@ export default function App() {
                             className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${currentModel.isOnline ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30' : 'bg-slate-700 text-slate-300'}`}
                           >
                             <span className={`w-2 h-2 rounded-full ${currentModel.isOnline ? 'bg-white animate-pulse' : 'bg-slate-400'}`}></span>
-                            <span>{currentModel.isOnline ? '🟢 NA KA-ONLINE & LIVE NA' : '🔴 OFFLINE'}</span>
+                            <span>{currentModel.isOnline ? '🟢 ONLINE & LIVE' : '🔴 OFFLINE'}</span>
                           </button>
 
                           <button
@@ -4195,7 +4493,7 @@ export default function App() {
                       <button 
                         onClick={() => {
                           if (currentModel.balance < 300) {
-                            showToast('Minimum withdrawal para sa Model ay ₱300.', 'error');
+                            showToast('Minimum withdrawal for Models is ₱300.', 'error');
                           } else {
                             setModelsList(prev => prev.map(m => {
                               if (m.id === currentModel.id) {
@@ -4212,11 +4510,11 @@ export default function App() {
                             }));
                             pushAdminNotification(
                               'model_withdrawal',
-                              'Bagong Model Withdrawal Request',
-                              `Si Model ${currentModel.stageName} (${currentModel.realName}) ay nag-request ng ₱300.00 withdrawal sa GCash ${currentModel.gcashNumber}.`,
+                              'New Model Withdrawal Request',
+                              `Model ${currentModel.stageName} (${currentModel.realName}) requested a ₱300.00 withdrawal to GCash ${currentModel.gcashNumber}.`,
                               300
                             );
-                            showToast(`Withdrawal request na ₱300 naipadala na sa Admin! GCash: ${currentModel.gcashNumber}`, 'success');
+                            showToast(`₱300 withdrawal request sent to Admin! GCash: ${currentModel.gcashNumber}`, 'success');
                           }
                         }}
                         className="mt-2 w-full bg-gradient-to-r from-amber-500 to-orange-600 hover:opacity-90 text-white py-2 rounded-lg text-xs font-bold shadow"
@@ -4254,7 +4552,7 @@ export default function App() {
                             return m;
                           }));
                           setNewAlbumPhotoUrl('');
-                          alert('Photo added to album successfully!');
+                          showToast('Photo added to album successfully!', 'success');
                         }}
                         className="bg-pink-600 hover:bg-pink-500 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 shadow shrink-0"
                       >
@@ -4303,7 +4601,7 @@ export default function App() {
                 onClick={() => setIsAdminLoginModalOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
-                <ArrowLeft className="w-4 h-4" /> Balik
+                <ArrowLeft className="w-4 h-4" /> Back
               </button>
               <button 
                 onClick={() => setIsAdminLoginModalOpen(false)}
@@ -4350,7 +4648,6 @@ export default function App() {
       {/* 6. ADMIN MANAGE SYSTEM DASHBOARD (Organized Category Buttons & Separate Boxes) */}
       {isAdminDashboardOpen && (() => {
         const unreadNotifCount = adminNotifications.filter(n => !n.isRead).length;
-        const pendingUserWithdrawals = userWithdrawalRequests.filter(w => w.status === 'Pending');
         const allModelWithdrawals = modelsList.flatMap(m =>
           m.withdrawalRequests.map(w => ({
             ...w,
@@ -4380,14 +4677,6 @@ export default function App() {
             activeClass: 'bg-pink-600/25 border-pink-400 text-white',
             badgeClass: 'bg-red-600 text-white',
             icon: <Bell className="w-4 h-4 text-pink-400" />
-          },
-          {
-            id: 'user_withdrawals',
-            label: 'User Withdrawals',
-            badge: pendingUserWithdrawals.length,
-            activeClass: 'bg-amber-600/25 border-amber-400 text-white',
-            badgeClass: 'bg-amber-500 text-black',
-            icon: <ArrowUpRight className="w-4 h-4 text-amber-400" />
           },
           {
             id: 'model_withdrawals',
@@ -4458,7 +4747,7 @@ export default function App() {
                   onClick={() => setIsAdminDashboardOpen(false)}
                   className="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold shadow shrink-0"
                 >
-                  <ArrowLeft className="w-4 h-4" /> <span className="hidden xs:inline">Balik sa Website</span><span className="xs:hidden">Back</span>
+                  <ArrowLeft className="w-4 h-4" /> <span className="hidden xs:inline">Back to Website</span><span className="xs:hidden">Back</span>
                 </button>
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="p-2.5 bg-pink-500/20 rounded-xl text-pink-400 hidden sm:flex shrink-0">
@@ -4466,7 +4755,7 @@ export default function App() {
                   </div>
                   <div className="min-w-0">
                     <h2 className="text-sm sm:text-lg lg:text-xl font-black text-white truncate">Admin Manage System Dashboard</h2>
-                    <p className="hidden sm:block text-[11px] text-slate-400 truncate">Hiwalay na kategorya para sa Notifications, User/Model Withdrawals, Cash-In, Models, Ads & Promoters</p>
+                    <p className="hidden sm:block text-[11px] text-slate-400 truncate">Separate categories for Notifications, Model Withdrawals, Cash-In Receipts, Models, Ads & Promoters</p>
                   </div>
                 </div>
               </div>
@@ -4486,7 +4775,7 @@ export default function App() {
                   type="button"
                   onClick={() => setIsAdminDashboardOpen(false)}
                   className="p-2 rounded-xl bg-[#1b2230] text-white hover:bg-[#28324a]"
-                  aria-label="Isara"
+                  aria-label="Close"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -4495,18 +4784,8 @@ export default function App() {
 
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
 
-            {/* 4 KPI Summary Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="bg-[#181d2a] p-4 rounded-xl border border-amber-500/30 space-y-1">
-                <span className="text-[11px] text-slate-400 block">Pending User Withdrawals</span>
-                <span className="text-xl font-black text-amber-400 block">
-                  {pendingUserWithdrawals.length} Request{pendingUserWithdrawals.length === 1 ? '' : 's'}
-                </span>
-                <span className="text-[11px] text-slate-300">
-                  Total: ₱{pendingUserWithdrawals.reduce((acc, w) => acc + w.amount, 0)}.00
-                </span>
-              </div>
-
+            {/* 3 KPI Summary Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="bg-[#181d2a] p-4 rounded-xl border border-orange-500/30 space-y-1">
                 <span className="text-[11px] text-slate-400 block">Pending Model Withdrawals</span>
                 <span className="text-xl font-black text-orange-400 block">
@@ -4541,9 +4820,9 @@ export default function App() {
             {/* SEPARATE CATEGORY BUTTONS BAR */}
             <div className="bg-[#0e121b] p-2.5 rounded-2xl border border-[#222a3f]">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 pb-2 block">
-                Pumili ng Category Box (Magkahiwalay ang Users Box at Models Box):
+                Select Category Box (Users & Models are managed separately):
               </span>
-              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 {categoryButtons.map(btn => {
                   const isActive = adminActiveTab === btn.id;
                   return (
@@ -4580,15 +4859,15 @@ export default function App() {
                   <div className="flex items-center gap-2.5">
                     <Bell className="w-5 h-5 text-pink-400" />
                     <div>
-                      <h3 className="text-sm font-black text-white">Admin Notification Center (Withdrawals & Payments)</h3>
-                      <p className="text-xs text-slate-400">Dito pumapasok lahat ng alerto kapag nag-request ng withdrawal ang User o Model, nag-Cash-In, o nag-upload ang Promoter</p>
+                      <h3 className="text-sm font-black text-white">Admin Notification Center</h3>
+                      <p className="text-xs text-slate-400">Real-time alerts for Model Registrations (Live Scan), User Cash-In Receipts, Model Withdrawals, and Promoter Uploads</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => {
                         setAdminNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
-                        showToast('Lahat ng notifications ay minarkahang nabasa na.', 'success');
+                        showToast('All notifications marked as read.', 'success');
                       }}
                       className="px-3 py-1.5 rounded-lg bg-[#222b40] hover:bg-[#2c3852] text-xs font-bold text-cyan-300"
                     >
@@ -4608,31 +4887,31 @@ export default function App() {
 
                 {adminNotifications.length === 0 ? (
                   <div className="bg-[#121620] p-8 rounded-xl border border-[#252e44] text-center text-xs text-slate-400">
-                    Wala pang bagong notification. Lalabas agad dito kapag may nag-request ng withdrawal ang User o Model.
+                    No notifications yet. New Model Live Scans, User Cash-In Receipts, Model Withdrawals, and Promoter uploads will appear here.
                   </div>
                 ) : (
-                  <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                  <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
                     {adminNotifications.map(notif => {
                       const targetTab: AdminTab =
-                        notif.category === 'user_withdrawal'
-                          ? 'user_withdrawals'
-                          : notif.category === 'model_withdrawal'
+                        notif.category === 'model_withdrawal'
                           ? 'model_withdrawals'
                           : notif.category === 'user_cashin'
                           ? 'user_cashin'
+                          : notif.category === 'model_register'
+                          ? 'models'
                           : 'promoters';
 
                       const badgeColors: Record<AdminNotificationItem['category'], string> = {
-                        user_withdrawal: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
                         model_withdrawal: 'bg-orange-500/20 text-orange-300 border-orange-500/40',
                         user_cashin: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+                        model_register: 'bg-pink-500/20 text-pink-300 border-pink-500/40',
                         promoter: 'bg-blue-500/20 text-blue-300 border-blue-500/40'
                       };
 
                       const categoryLabels: Record<AdminNotificationItem['category'], string> = {
-                        user_withdrawal: 'USER WITHDRAWAL',
                         model_withdrawal: 'MODEL WITHDRAWAL',
                         user_cashin: 'USER CASH-IN',
+                        model_register: 'NEW MODEL',
                         promoter: 'PROMOTER'
                       };
 
@@ -4641,104 +4920,59 @@ export default function App() {
                           key={notif.id}
                           className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                             notif.isRead
-                              ? 'bg-[#121620] border-[#242c40] opacity-80'
+                              ? 'bg-[#121620] border-[#242c40] opacity-85'
                               : 'bg-[#161c2c] border-pink-500/50 shadow'
                           }`}
                         >
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${badgeColors[notif.category]}`}>
-                                {categoryLabels[notif.category]}
-                              </span>
-                              <span className="text-xs font-bold text-white">{notif.title}</span>
-                              {!notif.isRead && (
-                                <span className="text-[10px] font-black text-red-400">● NEW</span>
-                              )}
-                              <span className="text-[10px] text-slate-500">{notif.createdAt}</span>
+                          <div className="flex items-start gap-3 min-w-0 flex-1">
+                            {(notif.imageUrl || notif.profilePicUrl) && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {notif.profilePicUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setAdminPreviewImage({ src: notif.profilePicUrl!, title: `${notif.title} — Profile Photo` })}
+                                    className="w-12 h-12 rounded-lg border border-pink-500/50 overflow-hidden bg-black hover:scale-105 transition-transform"
+                                    title="View Profile Photo"
+                                  >
+                                    <img src={notif.profilePicUrl} alt="Profile" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                                  </button>
+                                )}
+                                {notif.imageUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setAdminPreviewImage({ src: notif.imageUrl!, title: `${notif.title} — Verification / Receipt` })}
+                                    className="w-12 h-12 rounded-lg border border-cyan-500/60 overflow-hidden bg-black hover:scale-105 transition-transform"
+                                    title="Click to inspect full image"
+                                  >
+                                    <img src={notif.imageUrl} alt="Attachment" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${badgeColors[notif.category]}`}>
+                                  {categoryLabels[notif.category]}
+                                </span>
+                                <span className="text-xs font-bold text-white">{notif.title}</span>
+                                {!notif.isRead && (
+                                  <span className="text-[10px] font-black text-red-400">● NEW</span>
+                                )}
+                                <span className="text-[10px] text-slate-500">{notif.createdAt}</span>
+                              </div>
+                              <p className="text-xs text-slate-300">{notif.message}</p>
                             </div>
-                            <p className="text-xs text-slate-300">{notif.message}</p>
                           </div>
 
                           <button
                             onClick={() => handleSelectAdminTab(targetTab)}
                             className="px-3.5 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold shrink-0"
                           >
-                            Buksan ang Box →
+                            Open Box →
                           </button>
                         </div>
                       );
                     })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* BOX 2: USER WITHDRAWAL REQUESTS */}
-            {adminActiveTab === 'user_withdrawals' && (
-              <div className="bg-[#181d2a] p-5 rounded-2xl border border-amber-500/40 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252e44] pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <ArrowUpRight className="w-5 h-5 text-amber-400" />
-                    <div>
-                      <h3 className="text-sm font-black text-white">User Withdrawal Requests Box</h3>
-                      <p className="text-xs text-slate-400">Mga withdrawal request galing sa mga User account papunta sa kanilang GCash</p>
-                    </div>
-                  </div>
-                  <span className="text-xs font-bold text-amber-400">
-                    {pendingUserWithdrawals.length} Pending / {userWithdrawalRequests.length} Total
-                  </span>
-                </div>
-
-                {userWithdrawalRequests.length === 0 ? (
-                  <div className="bg-[#121620] p-8 rounded-xl border border-[#252e44] text-center text-xs text-slate-400">
-                    Wala pang withdrawal request mula sa mga User.
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {userWithdrawalRequests.map(req => (
-                      <div key={req.id} className="bg-[#121620] p-4 rounded-xl border border-[#262f44] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-black text-white">@{req.username}</span>
-                            <span className="text-xs text-slate-300">({req.fullName})</span>
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                              req.status === 'Paid' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-300'
-                            }`}>
-                              {req.status === 'Paid' ? '✅ Paid via GCash' : '⏳ Pending Payout'}
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-400">
-                            Amount: <strong className="text-amber-400">₱{req.amount}.00</strong> | GCash: <strong className="text-cyan-400">{req.gcashNumber}</strong> | Time: {req.createdAt}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          {req.status === 'Pending' && (
-                            <button
-                              onClick={() => {
-                                setUserWithdrawalRequests(prev =>
-                                  prev.map(item => item.id === req.id ? { ...item, status: 'Paid' } : item)
-                                );
-                                showToast(`Nabayaran na ang ₱${req.amount}.00 withdrawal ni @${req.username} (${req.gcashNumber})!`, 'success');
-                              }}
-                              className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
-                            >
-                              Approve & Mark Paid (GCash)
-                            </button>
-                          )}
-                          <button
-                            onClick={() => {
-                              setUserWithdrawalRequests(prev => prev.filter(item => item.id !== req.id));
-                              showToast('Tinanggal ang withdrawal record.', 'success');
-                            }}
-                            className="p-2 rounded-lg bg-red-600/20 hover:bg-red-600/40 text-red-400"
-                            title="Delete record"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
                   </div>
                 )}
               </div>
@@ -4752,7 +4986,7 @@ export default function App() {
                     <DollarSign className="w-5 h-5 text-orange-400" />
                     <div>
                       <h3 className="text-sm font-black text-white">Model Withdrawal Requests Box</h3>
-                      <p className="text-xs text-slate-400">Hiwalay na box para sa mga request na withdrawal ng mga Model (₱300 GCash payout)</p>
+                      <p className="text-xs text-slate-400">Dedicated box for verified Model withdrawal requests (₱300 GCash payout)</p>
                     </div>
                   </div>
                   <span className="text-xs font-bold text-orange-400">
@@ -4762,7 +4996,7 @@ export default function App() {
 
                 {allModelWithdrawals.length === 0 ? (
                   <div className="bg-[#121620] p-8 rounded-xl border border-[#252e44] text-center text-xs text-slate-400">
-                    Wala pang withdrawal request mula sa mga Model.
+                    No withdrawal requests from Models yet.
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -4809,7 +5043,7 @@ export default function App() {
                                     }
                                     return item;
                                   }));
-                                  showToast(`Naipadala na ang ₱${w.amount}.00 GCash payout kay Model ${w.stageName} (${w.gcashNumber})!`, 'success');
+                                  showToast(`Sent ₱${w.amount}.00 GCash payout to Model ${w.stageName} (${w.gcashNumber})!`, 'success');
                                 }}
                                 className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
                               >
@@ -4836,7 +5070,7 @@ export default function App() {
                     <QrCode className="w-5 h-5 text-cyan-400" />
                     <div>
                       <h3 className="text-sm font-black text-white">User GCash QR Cash-In Payments Box</h3>
-                      <p className="text-xs text-slate-400">Review uploaded payment receipts and approve cash-in requests to credit user balances</p>
+                      <p className="text-xs text-slate-400">Click any receipt image to inspect full size, then approve cash-in requests to automatically credit user balances</p>
                     </div>
                   </div>
                   <span className="text-xs font-bold text-cyan-400">{pendingGcashPayments.length} Records</span>
@@ -4852,9 +5086,14 @@ export default function App() {
                       <div key={pay.id} className="bg-[#121620] p-4 rounded-xl border border-[#252e44] flex flex-col md:flex-row md:items-center justify-between gap-4">
                         <div className="flex items-start gap-3 min-w-0">
                           {pay.receiptUrl ? (
-                            <a href={pay.receiptUrl} target="_blank" rel="noopener noreferrer" className="w-16 h-16 rounded-lg border border-cyan-500/50 overflow-hidden shrink-0 block bg-black">
+                            <button
+                              type="button"
+                              onClick={() => setAdminPreviewImage({ src: pay.receiptUrl || '', title: `Cash-In Receipt — @${pay.username} (₱${pay.amount}.00 | Ref: ${pay.refNo})` })}
+                              className="w-16 h-16 rounded-lg border border-cyan-500/50 overflow-hidden shrink-0 block bg-black cursor-pointer hover:ring-2 hover:ring-cyan-400 transition-all"
+                              title="Click to inspect full receipt"
+                            >
                               <img src={pay.receiptUrl} alt="Receipt" className="w-full h-full object-cover hover:scale-105 transition-transform" referrerPolicy="no-referrer" />
-                            </a>
+                            </button>
                           ) : (
                             <div className="w-16 h-16 rounded-lg border border-slate-700 bg-[#192030] flex items-center justify-center text-[10px] text-slate-400 shrink-0">
                               No Receipt
@@ -4889,7 +5128,7 @@ export default function App() {
               </div>
             )}
 
-            {/* BOX 4B: REGISTERED USERS ACCOUNTS (HIWALAY NA BOX PARA SA MGA USER) */}
+            {/* BOX 4B: REGISTERED USERS ACCOUNTS */}
             {adminActiveTab === 'users' && (() => {
               const userQuery = adminUserSearch.trim().toLowerCase();
               const filteredUsers = registeredUsers.filter(u =>
@@ -4905,8 +5144,8 @@ export default function App() {
                     <div className="flex items-center gap-2.5">
                       <User className="w-5 h-5 text-sky-400" />
                       <div>
-                        <h3 className="text-sm font-black text-white">Registered Users Accounts Box (Hiwalay sa Models)</h3>
-                        <p className="text-xs text-slate-400">Kita dito ang bawat User account, Full Name, Username, Password, GCash Number, at Credit Balance</p>
+                        <h3 className="text-sm font-black text-white">Registered Users Accounts Box (Separate from Models)</h3>
+                        <p className="text-xs text-slate-400">View every User account, Full Name, Username, Password, GCash Number, and Credit Balance</p>
                       </div>
                     </div>
                     <span className="text-xs font-bold text-sky-400">{registeredUsers.length} Registered User{registeredUsers.length === 1 ? '' : 's'}</span>
@@ -4919,7 +5158,7 @@ export default function App() {
                       type="text"
                       value={adminUserSearch}
                       onChange={(e) => setAdminUserSearch(e.target.value)}
-                      placeholder="Hanapin ang User (Username, Pangalan, o GCash)..."
+                      placeholder="Search User (Username, Full Name, or GCash)..."
                       className="w-full bg-[#121620] border border-[#28334d] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400"
                     />
                   </div>
@@ -4927,8 +5166,8 @@ export default function App() {
                   {filteredUsers.length === 0 ? (
                     <div className="bg-[#121620] p-8 rounded-xl border border-[#252e44] text-center text-xs text-slate-400">
                       {registeredUsers.length === 0
-                        ? 'Wala pang naka-register na User account. Lalabas agad dito ang Username at Password ng bawat user na mag-si-Sign Up.'
-                        : 'Walang nahanap na User sa search query mo.'}
+                        ? 'No registered User accounts yet. Every new user signup will appear here automatically.'
+                        : 'No matching users found for your search query.'}
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -4981,13 +5220,13 @@ export default function App() {
                                   <div className="bg-[#181d2a] border border-pink-500/35 rounded-lg px-2.5 py-1 flex flex-wrap items-center gap-1.5 text-xs max-w-full">
                                     <KeyRound className="w-3 h-3 text-pink-400 shrink-0" />
                                     <span className="text-slate-400">Password:</span>
-                                    <strong className="text-pink-300 font-mono select-all break-all">{u.password || '(walang password)'}</strong>
+                                    <strong className="text-pink-300 font-mono select-all break-all">{u.password || '(no password)'}</strong>
                                     {u.password && (
                                       <button
                                         type="button"
                                         onClick={() => {
                                           navigator.clipboard.writeText(u.password);
-                                          showToast(`Copied password ni @${u.username}`, 'success');
+                                          showToast(`Copied password for @${u.username}`, 'success');
                                         }}
                                         className="text-slate-400 hover:text-white ml-1 shrink-0"
                                         title="Copy Password"
@@ -5030,7 +5269,7 @@ export default function App() {
                                       localStorage.removeItem('chikas_active_male_user');
                                     } catch {}
                                   }
-                                  showToast(`Tinanggal ang User account na @${u.username}.`, 'success');
+                                  showToast(`Removed User account @${u.username}.`, 'success');
                                 }}
                                 className="px-3 py-2 rounded-lg bg-red-600/20 hover:bg-red-600/40 text-red-400 text-xs font-bold flex items-center gap-1.5"
                                 title="Delete User Account"
@@ -5065,7 +5304,7 @@ export default function App() {
                     <Users className="w-5 h-5 text-emerald-400" />
                     <div>
                       <h3 className="text-sm font-black text-white">Registered Models Accounts Box (Separate from Users)</h3>
-                      <p className="text-xs text-slate-400">View each Model account, username, password, ID number, country, online status, and balance</p>
+                      <p className="text-xs text-slate-400">View each Model account, Profile Picture, Live Scan verification photo, credentials, ID number, country, and balance</p>
                     </div>
                   </div>
                   <span className="text-xs font-bold text-emerald-400">{modelsList.length} Models</span>
@@ -5095,7 +5334,7 @@ export default function App() {
                     {typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}?register=model` : '?register=model'}
                   </p>
                   <p className="text-[11px] text-slate-400">
-                    Share this link with prospective models so they can register their account (Username, Full Name, GCash Number, Age, ID Number, Country, Password).
+                    Share this link with prospective models so they can register (Username, Full Name, GCash Number, Age, ID Number, Country, Profile Picture & Live Scan Verification). Rate: ₱150 / 15 Minutes • ₱500 / Private Solo 1 Hour.
                   </p>
                 </div>
 
@@ -5106,7 +5345,7 @@ export default function App() {
                     type="text"
                     value={adminModelSearch}
                     onChange={(e) => setAdminModelSearch(e.target.value)}
-                    placeholder="Hanapin ang Model (Stage Name, Real Name, o GCash)..."
+                    placeholder="Search Model (Stage Name, Full Name, or GCash)..."
                     className="w-full bg-[#121620] border border-[#28334d] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
                   />
                 </div>
@@ -5114,12 +5353,33 @@ export default function App() {
                 <div className="space-y-3">
                   {filteredModels.map(m => (
                     <div key={m.id} className="bg-[#121620] p-4 rounded-xl border border-[#262f44] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                      <div className="flex items-start sm:items-center gap-3">
-                        <div className="w-12 h-12 rounded-full border border-pink-500 overflow-hidden bg-[#181d2a] flex items-center justify-center shrink-0">
-                          {m.profilePic ? (
-                            <img src={m.profilePic} alt={m.stageName} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                          ) : (
-                            <User className="w-6 h-6 text-slate-400" />
+                      <div className="flex items-start gap-3">
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => m.profilePic && setAdminPreviewImage({ src: m.profilePic, title: `${m.stageName} — Profile Picture` })}
+                            className={`w-12 h-12 rounded-full border border-pink-500 overflow-hidden bg-[#181d2a] flex items-center justify-center ${m.profilePic ? 'cursor-pointer hover:ring-2 hover:ring-pink-400' : ''}`}
+                            title={m.profilePic ? 'View Profile Picture' : 'No Profile Picture'}
+                          >
+                            {m.profilePic ? (
+                              <img src={m.profilePic} alt={m.stageName} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                            ) : (
+                              <User className="w-6 h-6 text-slate-400" />
+                            )}
+                          </button>
+
+                          {m.liveScanPic && (
+                            <button
+                              type="button"
+                              onClick={() => setAdminPreviewImage({ src: m.liveScanPic!, title: `${m.stageName} — Live Scan Verification Picture` })}
+                              className="w-12 h-12 rounded-xl border border-cyan-400 overflow-hidden bg-black flex items-center justify-center relative group cursor-pointer hover:ring-2 hover:ring-cyan-400"
+                              title="View Live Scan Picture"
+                            >
+                              <img src={m.liveScanPic} alt={`${m.stageName} Live Scan`} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                              <span className="absolute bottom-0 inset-x-0 bg-black/75 text-[8px] font-black text-cyan-300 text-center py-0.5">
+                                SCAN
+                              </span>
+                            </button>
                           )}
                         </div>
                         <div className="space-y-1.5">
@@ -5127,6 +5387,9 @@ export default function App() {
                             <h4 className="font-bold text-white text-sm">{m.stageName} ({m.realName})</h4>
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                               MODEL ACCOUNT
+                            </span>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-pink-500/15 text-pink-300 border border-pink-500/30">
+                              ₱150/15m • ₱500/1h
                             </span>
                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
                               m.isOnline ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-700 text-slate-300'
@@ -5161,13 +5424,13 @@ export default function App() {
                             <div className="bg-[#181d2a] border border-pink-500/35 rounded-lg px-2.5 py-1 flex flex-wrap items-center gap-1.5 text-xs max-w-full">
                               <KeyRound className="w-3 h-3 text-pink-400 shrink-0" />
                               <span className="text-slate-400">Password:</span>
-                              <strong className="text-pink-300 font-mono select-all break-all">{m.password || '(walang password)'}</strong>
+                              <strong className="text-pink-300 font-mono select-all break-all">{m.password || '(no password)'}</strong>
                               {m.password && (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     navigator.clipboard.writeText(m.password);
-                                    showToast(`Copied password ni Model ${m.stageName}`, 'success');
+                                    showToast(`Copied password for Model ${m.stageName}`, 'success');
                                   }}
                                   className="text-slate-400 hover:text-white ml-1 shrink-0"
                                   title="Copy Model Password"
@@ -5182,7 +5445,7 @@ export default function App() {
                             GCash: <strong className="text-cyan-400">{m.gcashNumber}</strong> | ID No: <strong className="text-pink-400">{m.idNumber || 'N/A'}</strong> | Country: <strong className="text-purple-400">{m.country || 'Philippines'}</strong>
                           </p>
                           <p className="text-xs text-slate-400">
-                            Balance: <strong className="text-amber-400">₱{m.balance}</strong> | Album: {m.album.length} | Pending Withdrawals: {m.withdrawalRequests.filter(w => w.status === 'Pending').length}
+                            Balance: <strong className="text-amber-400">₱{m.balance}</strong> | Album: {m.album.length} | Live Scan: <strong className={m.liveScanPic ? 'text-cyan-400' : 'text-slate-500'}>{m.liveScanPic ? 'Saved' : 'None'}</strong> | Pending Withdrawals: {m.withdrawalRequests.filter(w => w.status === 'Pending').length}
                           </p>
                         </div>
                       </div>
@@ -5217,7 +5480,7 @@ export default function App() {
                         <button 
                           onClick={() => {
                             if (m.balance <= 0) {
-                              showToast(`Walang remaining balance si ${m.stageName} para i-payout.`, 'error');
+                              showToast(`${m.stageName} has no remaining balance to pay out.`, 'error');
                               return;
                             }
                             const paidAmt = m.balance;
@@ -5250,7 +5513,7 @@ export default function App() {
                     <Radio className="w-5 h-5 text-purple-400 animate-pulse" />
                     <div>
                       <h3 className="text-sm font-black text-white">Video Ads Upload & Endorsement Box</h3>
-                      <p className="text-xs text-slate-400">Mag-upload o mag-manage ng Video Ad links para sa site endorsement</p>
+                      <p className="text-xs text-slate-400">Upload or manage Video Ad links for site endorsement</p>
                     </div>
                   </div>
                   <span className="text-xs font-bold text-purple-300">{videoAds.length} Ads</span>
@@ -5345,7 +5608,7 @@ export default function App() {
                     <span>Shareable Promoter Video Upload Link</span>
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Kapag binuksan ng promoter ang link na ito, diretso silang mapupunta sa Promoter Upload Page (30s = ₱50 / 1m = ₱100).
+                    When a promoter opens this link, they go straight to the standalone Promoter Upload Page (Video Upload + GCash Name &amp; Mobile Number only; 30s = ₱50 / 1m = ₱100).
                   </p>
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-[#121620] p-3 rounded-xl border border-emerald-500/40">
                     <input 
@@ -5359,7 +5622,7 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           navigator.clipboard.writeText(promoterShareLink);
-                          showToast('Promoter Upload Link copied! Pwede mo na itong ipasa sa promoter.', 'success');
+                          showToast('Promoter Upload Link copied! You can now share it with promoters.', 'success');
                         }}
                         className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg"
                       >
@@ -5373,7 +5636,7 @@ export default function App() {
                         }}
                         className="px-3 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold rounded-lg"
                       >
-                        Buksan Portal
+                        Open Portal
                       </button>
                     </div>
                   </div>
@@ -5387,14 +5650,14 @@ export default function App() {
                         <Users className="w-4 h-4 text-emerald-400" />
                         <span>Promoter Video Submissions & GCash Payouts Box</span>
                       </h3>
-                      <p className="text-xs text-slate-400">Mag-review ng mga upload ng promoter at magpadala ng GCash reward payout (₱50 / ₱100)</p>
+                      <p className="text-xs text-slate-400">Review promoter video uploads and send GCash reward payouts (₱50 / ₱100)</p>
                     </div>
                     <span className="text-xs font-bold text-emerald-400">{promoterSubmissions.length} Submissions</span>
                   </div>
 
                   {promoterSubmissions.length === 0 ? (
                     <div className="bg-[#121620] p-6 rounded-xl border border-[#262f44] text-center text-xs text-slate-400">
-                      Wala pang na-upload na video mula sa promoter. Ipasa ang Promoter Link sa itaas para makapag-upload sila.
+                      No promoter videos uploaded yet. Share the Promoter Link above so promoters can upload videos.
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -5451,7 +5714,7 @@ export default function App() {
                       <ShieldCheck className="w-6 h-6 text-violet-400" />
                       <div>
                         <h3 className="text-sm sm:text-base font-black text-white">Admin AI System Guardians (AI 1 to AI 5)</h3>
-                        <p className="text-xs text-slate-300">Kumpletong sistema ng 5 AI Guardian upang mag-ayos ng error, mag-alaga ng code laban sa crash, maghiwalay ng modyul, humarang sa maling payload, at mag-audit laban sa hallucination.</p>
+                        <p className="text-xs text-slate-300">Complete 5 AI Guardian system for auto-fixing errors, preventing crashes, modularizing code, blocking invalid payloads, and auditing data accuracy.</p>
                       </div>
                     </div>
                     <span className="text-xs bg-violet-500/20 text-violet-300 border border-violet-500/40 px-3 py-1 rounded-xl font-bold">
@@ -5467,16 +5730,16 @@ export default function App() {
                         <span className="text-xs font-black text-cyan-400">🤖 AI 1: Error Auto-Fixer</span>
                         <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-bold">{aiGuardiansStatus.ai1ErrorFixer.status}</span>
                       </div>
-                      <p className="text-xs text-slate-300">Kayang kusang mag-ayos ng mga syntax at TypeScript error sa runtime buffers.</p>
+                      <p className="text-xs text-slate-300">Automatically detects and resolves syntax and TypeScript errors in runtime buffers.</p>
                       <div className="text-[11px] text-slate-400 space-y-0.5">
-                        <div>Naayos na Errors: <strong className="text-white">{aiGuardiansStatus.ai1ErrorFixer.fixedCount}</strong></div>
-                        <div>Huling Scan: <strong className="text-cyan-300">{aiGuardiansStatus.ai1ErrorFixer.lastRun}</strong></div>
+                        <div>Fixed Errors: <strong className="text-white">{aiGuardiansStatus.ai1ErrorFixer.fixedCount}</strong></div>
+                        <div>Last Scan: <strong className="text-cyan-300">{aiGuardiansStatus.ai1ErrorFixer.lastRun}</strong></div>
                       </div>
                       <button
                         onClick={() => handleRunAiGuardianAction('ai1_fix')}
                         className="w-full py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold rounded-lg shadow"
                       >
-                        I-run AI 1 Auto-Fix Scan ⚙️
+                        Run AI 1 Auto-Fix Scan ⚙️
                       </button>
                     </div>
 
@@ -5486,7 +5749,7 @@ export default function App() {
                         <span className="text-xs font-black text-blue-400">🛡️ AI 2: Code Watchdog</span>
                         <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-bold">{aiGuardiansStatus.ai2Watchdog.status}</span>
                       </div>
-                      <p className="text-xs text-slate-300">Nag-aabang at nag-aalaga sa code para maiwasan ang memory leak at system crash.</p>
+                      <p className="text-xs text-slate-300">Continuously monitors runtime health to prevent memory leaks and system crashes.</p>
                       <div className="text-[11px] text-slate-400 space-y-0.5">
                         <div>App Stability: <strong className="text-emerald-400">{aiGuardiansStatus.ai2Watchdog.stability}</strong></div>
                         <div>Memory Footprint: <strong className="text-white">{aiGuardiansStatus.ai2Watchdog.memoryUsage}</strong></div>
@@ -5495,7 +5758,7 @@ export default function App() {
                         onClick={() => handleRunAiGuardianAction('ai2_watch')}
                         className="w-full py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-lg shadow"
                       >
-                        I-check ang System Health 🩺
+                        Check System Health 🩺
                       </button>
                     </div>
 
@@ -5505,16 +5768,16 @@ export default function App() {
                         <span className="text-xs font-black text-emerald-400">📦 AI 3: Modular Separator</span>
                         <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-bold">{aiGuardiansStatus.ai3Separator.status}</span>
                       </div>
-                      <p className="text-xs text-slate-300">Sumiseprate ng code sa malilinis na modyul para hindi magulo pag may bagong idinagdag.</p>
+                      <p className="text-xs text-slate-300">Separates logic into clean modules to keep new features organized and conflict-free.</p>
                       <div className="text-[11px] text-slate-400 space-y-0.5">
-                        <div>Aktibong Modyul: <strong className="text-white">{aiGuardiansStatus.ai3Separator.modulesCount} Domains</strong></div>
+                        <div>Active Modules: <strong className="text-white">{aiGuardiansStatus.ai3Separator.modulesCount} Domains</strong></div>
                         <div>Code Cleanliness: <strong className="text-emerald-400">{aiGuardiansStatus.ai3Separator.cleanliness}</strong></div>
                       </div>
                       <button
                         onClick={() => handleRunAiGuardianAction('ai3_separate')}
                         className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg shadow"
                       >
-                        I-organize ang Modyul 📂
+                        Organize Modules 📂
                       </button>
                     </div>
 
@@ -5524,9 +5787,9 @@ export default function App() {
                         <span className="text-xs font-black text-amber-400">🛑 AI 4: Crash Interceptor</span>
                         <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded font-bold">{aiGuardiansStatus.ai4Interceptor.firewallStatus}</span>
                       </div>
-                      <p className="text-xs text-slate-300">Humaharang sa maling code at error payload bago pa masira ang system.</p>
+                      <p className="text-xs text-slate-300">Intercepts invalid payloads and runtime exceptions before they disrupt the system.</p>
                       <div className="text-[11px] text-slate-400 space-y-0.5">
-                        <div>Naharang na Crash: <strong className="text-amber-400">{aiGuardiansStatus.ai4Interceptor.blockedErrorsCount} Errors Neutralized</strong></div>
+                        <div>Blocked Crashes: <strong className="text-amber-400">{aiGuardiansStatus.ai4Interceptor.blockedErrorsCount} Errors Neutralized</strong></div>
                         <div>Firewall State: <strong className="text-emerald-400">Active</strong></div>
                       </div>
                       <button
@@ -5543,7 +5806,7 @@ export default function App() {
                         <span className="text-xs font-black text-violet-400">🔍 AI 5: Hallucination Auditor</span>
                         <span className="text-[10px] bg-violet-500/20 text-violet-300 px-2 py-0.5 rounded font-bold">{aiGuardiansStatus.ai5Auditor.status}</span>
                       </div>
-                      <p className="text-xs text-slate-300">Tagabasa at tagasuri ng audit logs para walang hallucination o maling data sa system.</p>
+                      <p className="text-xs text-slate-300">Inspects audit logs continuously to ensure accurate state and zero data hallucinations.</p>
                       <div className="text-[11px] text-slate-400 space-y-0.5">
                         <div>Audited Lines: <strong className="text-white">{aiGuardiansStatus.ai5Auditor.auditedLines} Lines</strong></div>
                         <div>Hallucination Rate: <strong className="text-emerald-400">{aiGuardiansStatus.ai5Auditor.hallucinationRate}</strong></div>
@@ -5589,7 +5852,7 @@ export default function App() {
                 onClick={() => setIsAdminDashboardOpen(false)}
                 className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-extrabold shadow-lg"
               >
-                <ArrowLeft className="w-4 h-4" /> <span>Balik sa Website</span>
+                <ArrowLeft className="w-4 h-4" /> <span>Back to Website</span>
               </button>
             </div>
             </div>
@@ -5598,12 +5861,60 @@ export default function App() {
         );
       })()}
 
-      {/* 7. PROMOTER ENDORSEMENT & VIDEO UPLOAD PORTAL MODAL */}
+      {/* ADMIN FULL-SIZE IMAGE PREVIEW MODAL (Live Scans, Model Profiles & GCash Receipts) */}
+      {adminPreviewImage && (
+        <div
+          onClick={() => setAdminPreviewImage(null)}
+          className="fixed inset-0 z-[80] bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#121620] border border-[#2d374f] rounded-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-[#212635] bg-[#0f131c]">
+              <h3 className="text-xs sm:text-sm font-black text-white truncate">{adminPreviewImage.title}</h3>
+              <button
+                type="button"
+                onClick={() => setAdminPreviewImage(null)}
+                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] shrink-0"
+                aria-label="Close Preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 flex items-center justify-center bg-[#080a0f] overflow-auto">
+              <img
+                src={adminPreviewImage.src}
+                alt={adminPreviewImage.title}
+                className="max-h-[70dvh] w-auto max-w-full rounded-xl object-contain border border-[#252e44]"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2 px-4 sm:px-5 py-3 border-t border-[#212635] bg-[#121620]">
+              <a
+                href={adminPreviewImage.src}
+                download="CHIKAS_ADMIN_IMAGE.jpg"
+                className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold"
+              >
+                Download Image
+              </a>
+              <button
+                type="button"
+                onClick={() => setAdminPreviewImage(null)}
+                className="px-4 py-2 rounded-xl bg-[#1b2230] hover:bg-[#28324a] text-white text-xs font-bold"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. PROMOTER ENDORSEMENT & VIDEO UPLOAD PORTAL MODAL (Isolated: No Website Layout Preview) */}
       {isPromoterPortalOpen && (
         <div className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
-          <div className="bg-[#121620] border-2 border-emerald-500/50 rounded-2xl w-full max-w-4xl max-h-[94dvh] flex flex-col overflow-hidden shadow-2xl relative text-white">
+          <div className="bg-[#121620] border-2 border-emerald-500/50 rounded-2xl w-full max-w-2xl max-h-[94dvh] flex flex-col overflow-hidden shadow-2xl relative text-white">
             
-            {/* Top Bar with Prominent Back Button */}
+            {/* Top Bar with Back Button */}
             <div className="flex items-center justify-between gap-2 border-b border-[#212635] px-4 sm:px-6 py-3.5 bg-[#121620] shrink-0">
               <button 
                 type="button"
@@ -5615,16 +5926,16 @@ export default function App() {
                 }}
                 className="flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition-transform hover:scale-105"
               >
-                <ArrowLeft className="w-4 h-4" /> <span>← Balik sa Website</span>
+                <ArrowLeft className="w-4 h-4" /> <span>Back</span>
               </button>
-              <span className="text-xs font-black tracking-tight hidden sm:inline">
-                <span className="text-white">CHIKAS</span><span className="text-pink-400">.PH</span> <span className="text-emerald-400">PROMOTER UPLOAD</span>
+              <span className="text-xs font-black tracking-tight hidden sm:inline text-emerald-400">
+                PROMOTER VIDEO UPLOAD PORTAL
               </span>
               <button 
                 type="button"
                 onClick={() => setIsPromoterPortalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
-                aria-label="Isara"
+                aria-label="Close"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -5636,9 +5947,9 @@ export default function App() {
             <div className="bg-gradient-to-r from-emerald-900/40 via-[#181d2a] to-cyan-900/40 p-5 rounded-2xl border border-emerald-500/30 space-y-4">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 text-xs font-bold uppercase tracking-wider">
                 <Video className="w-3.5 h-3.5" />
-                <span>CHIKAS.PH OFFICIAL PROMOTER VIDEO UPLOAD</span>
+                <span>PROMOTER VIDEO UPLOAD PORTAL</span>
               </div>
-              <h2 className="text-xl sm:text-2xl font-black">Piliin at I-Upload ang Promo Video — Kumita ng GCash!</h2>
+              <h2 className="text-xl sm:text-2xl font-black">Upload Promotional Video &amp; Earn GCash</h2>
               
               {/* Two Big Clickable Rate Selection & Upload Buttons */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -5651,9 +5962,9 @@ export default function App() {
                       : 'bg-[#131722] border-emerald-500/30 hover:border-emerald-400'
                   }`}
                 >
-                  <span className="text-[11px] text-slate-300 block uppercase font-bold">📤 Upload Video 30 Seconds</span>
+                  <span className="text-[11px] text-slate-300 block uppercase font-bold">📤 30 Seconds Video</span>
                   <span className="text-2xl font-black text-emerald-400">₱50.00 GCash</span>
-                  <span className="text-[10px] text-emerald-300 block mt-1">{promoterForm.duration === '30s' ? '✅ Selected Rate' : 'Pindutin para piliin'}</span>
+                  <span className="text-[10px] text-emerald-300 block mt-1">{promoterForm.duration === '30s' ? '✅ Selected Rate' : 'Tap to select'}</span>
                 </button>
 
                 <button
@@ -5665,74 +5976,36 @@ export default function App() {
                       : 'bg-[#131722] border-cyan-500/30 hover:border-cyan-400'
                   }`}
                 >
-                  <span className="text-[11px] text-slate-300 block uppercase font-bold">📤 Upload Video 1 Minute</span>
+                  <span className="text-[11px] text-slate-300 block uppercase font-bold">📤 1 Minute Video</span>
                   <span className="text-2xl font-black text-cyan-400">₱100.00 GCash</span>
-                  <span className="text-[10px] text-cyan-300 block mt-1">{promoterForm.duration === '1m' ? '✅ Selected Rate' : 'Pindutin para piliin'}</span>
+                  <span className="text-[10px] text-cyan-300 block mt-1">{promoterForm.duration === '1m' ? '✅ Selected Rate' : 'Tap to select'}</span>
                 </button>
               </div>
             </div>
 
-            {/* Real Working Promoter Link + Website App Layout Design Preview */}
-            <div className="bg-[#181d2a] p-4 rounded-xl border border-[#262f44] space-y-4">
-              <div className="space-y-2">
-                <h3 className="text-xs font-bold text-slate-300">Shareable Promoter Upload Link (Gumagana sa lahat ng browser):</h3>
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-[#121622] p-2.5 rounded-xl border border-[#2d374f]">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <Globe className="w-4 h-4 text-pink-400 shrink-0" />
-                    <input 
-                      type="text" 
-                      readOnly 
-                      value={promoterShareLink} 
-                      className="bg-transparent text-xs text-cyan-300 w-full min-w-0 outline-none"
-                    />
-                  </div>
-                  <button 
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(promoterShareLink);
-                      showToast('Promoter Upload Link copied to clipboard!', 'success');
-                    }}
-                    className="bg-pink-600 hover:bg-pink-500 text-white px-3 py-2 rounded-lg text-xs font-bold shrink-0"
-                  >
-                    Copy Link
-                  </button>
+            {/* Shareable Promoter Standalone Link */}
+            <div className="bg-[#181d2a] p-4 rounded-xl border border-[#262f44] space-y-2">
+              <h3 className="text-xs font-bold text-slate-300">Shareable Promoter Upload Link (Standalone Page):</h3>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-[#121622] p-2.5 rounded-xl border border-[#2d374f]">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <input 
+                    type="text" 
+                    readOnly 
+                    value={promoterShareLink} 
+                    className="bg-transparent text-xs text-cyan-300 w-full min-w-0 outline-none"
+                  />
                 </div>
-              </div>
-
-              {/* CHIKAS.PH App Layout Design & Live Models Preview */}
-              <div className="bg-[#0b0d12] p-4 rounded-xl border border-pink-500/30 space-y-3">
-                <div className="flex items-center justify-between border-b border-[#212635] pb-2">
-                  <div className="flex items-center gap-2">
-                    <Tv className="w-4 h-4 text-pink-500" />
-                    <span className="text-xs font-black">
-                      <span className="text-white">CHIKAS</span>
-                      <span className="text-pink-400">.PH</span>
-                    </span>
-                    <span className="text-[10px] text-slate-400 hidden sm:inline">— Website Layout & Models Preview</span>
-                  </div>
-                  <span className="text-[10px] bg-pink-600/20 text-pink-400 px-2 py-0.5 rounded font-bold">18+ Live Video Call</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {modelsList.filter(m => m.isOnline).slice(0, 3).map(model => (
-                    <div key={model.id} className="bg-[#131722] rounded-lg border border-[#232c3f] p-2.5 flex items-center gap-2.5">
-                      <div className="w-10 h-10 rounded-lg bg-[#1b2230] border border-pink-500/40 overflow-hidden flex items-center justify-center shrink-0">
-                        {model.profilePic ? (
-                          <img src={model.profilePic} alt={model.stageName} className="w-full h-full object-cover" />
-                        ) : (
-                          <User className="w-5 h-5 text-pink-400" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"></span>
-                          <p className="text-[11px] font-bold text-white truncate">{model.stageName}</p>
-                        </div>
-                        <span className="text-[9px] text-cyan-400 block">15 Mins ₱150 • Solo 1Hr ₱500</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <button 
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(promoterShareLink);
+                    showToast('Promoter Upload Link copied to clipboard!', 'success');
+                  }}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-lg text-xs font-bold shrink-0"
+                >
+                  Copy Link
+                </button>
               </div>
             </div>
 
@@ -5740,24 +6013,24 @@ export default function App() {
             <form onSubmit={handlePromoterSubmit} className="space-y-4 bg-[#181d2a] p-5 rounded-2xl border border-emerald-500/30">
               <h3 className="text-sm font-black text-white flex items-center gap-2">
                 <Upload className="w-4 h-4 text-emerald-400" />
-                <span>I-Upload ang Iyong Promotional Video:</span>
+                <span>Upload Promotional Video &amp; GCash Details:</span>
               </h3>
               
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-300">Pangalan (Promoter / Endorser)</label>
+                  <label className="text-xs font-medium text-slate-300">GCash Full Name *</label>
                   <input 
                     type="text"
                     required
                     value={promoterForm.promoterName}
                     onChange={(e) => setPromoterForm(prev => ({ ...prev, promoterName: e.target.value }))}
-                    placeholder="Ilagay ang iyong pangalan..."
+                    placeholder="Enter your registered GCash name"
                     className="w-full bg-[#121622] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-300">GCash Account Number (Para sa Payout)</label>
+                  <label className="text-xs font-medium text-slate-300">GCash Mobile Number *</label>
                   <input 
                     type="text"
                     required
@@ -5769,17 +6042,17 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Direct Video File Upload Button + Optional Video Link */}
+              {/* Direct Video File Upload Button */}
               <div className="space-y-3">
                 <label className="text-xs font-bold text-emerald-300 block">
-                  Step 1: Pindutin ang Upload Video Button para mamili ng video file mula sa iyong Phone o PC:
+                  Upload Promotional Video (.mp4 / .mov) *
                 </label>
                 <label className="w-full flex flex-col sm:flex-row items-center justify-center gap-2 bg-emerald-600/20 hover:bg-emerald-600/30 border-2 border-dashed border-emerald-400 rounded-xl p-4 text-xs text-emerald-300 cursor-pointer font-bold transition-all shadow-inner">
                   <Upload className="w-5 h-5 shrink-0 text-emerald-400" />
                   <span className="text-center">
                     {promoterForm.videoFileName
-                      ? `✅ Na-upload na ang Video: ${promoterForm.videoFileName}`
-                      : '📤 UPLOAD VIDEO BUTTON (Pindutin ito para mag-upload ng .mp4 / .mov)'}
+                      ? `✅ Selected Video: ${promoterForm.videoFileName}`
+                      : '📤 Tap to Upload Promotional Video (.mp4 / .mov)'}
                   </span>
                   <input 
                     type="file"
@@ -5802,36 +6075,25 @@ export default function App() {
                     <video src={promoterForm.videoUrl} controls className="w-full max-h-56 rounded-lg bg-black" />
                   </div>
                 )}
-
-                <div className="space-y-1 pt-1">
-                  <label className="text-[11px] font-medium text-slate-400">O kaya, ilagay ang Video Link (TikTok / Facebook / Google Drive link) kung naka-upload na online:</label>
-                  <input 
-                    type="text"
-                    value={promoterForm.videoFileName ? '' : promoterForm.videoUrl}
-                    onChange={(e) => setPromoterForm(prev => ({ ...prev, videoUrl: e.target.value, videoFileName: '' }))}
-                    placeholder="https://..."
-                    className="w-full bg-[#121622] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
               </div>
 
               <button 
                 type="submit"
                 className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:opacity-95 text-white font-extrabold py-3.5 rounded-xl text-sm shadow-xl shadow-emerald-600/30 transition-all hover:scale-[1.01]"
               >
-                🚀 I-SUBMIT AT I-UPLOAD ANG PROMO VIDEO ({promoterForm.duration === '1m' ? '₱100 GCash' : '₱50 GCash'})
+                Submit Promotional Video ({promoterForm.duration === '1m' ? '₱100 GCash' : '₱50 GCash'})
               </button>
             </form>
 
             {/* Promoter's Own Submitted Videos List */}
             {promoterSubmissions.length > 0 && (
               <div className="bg-[#181d2a] p-4 rounded-xl border border-[#262f44] space-y-2">
-                <h4 className="text-xs font-bold text-slate-300">Mga Na-submit na Promo Videos:</h4>
+                <h4 className="text-xs font-bold text-slate-300">Submitted Promo Videos:</h4>
                 <div className="space-y-2">
                   {promoterSubmissions.map(sub => (
                     <div key={sub.id} className="bg-[#121622] p-3 rounded-lg border border-[#242c40] flex items-center justify-between gap-2 text-xs">
                       <div className="min-w-0">
-                        <p className="font-bold text-white truncate">{sub.promoterName} — {sub.videoFileName || sub.videoUrl}</p>
+                        <p className="font-bold text-white truncate">{sub.promoterName} ({sub.gcashNumber}) — {sub.videoFileName || sub.videoUrl}</p>
                         <span className="text-[10px] text-emerald-400">{sub.duration === '1m' ? '1 Minute (₱100)' : '30 Seconds (₱50)'} • {sub.status}</span>
                       </div>
                       <span className="text-[10px] px-2 py-1 rounded bg-amber-500/20 text-amber-300 font-bold shrink-0">{sub.status}</span>
@@ -5852,7 +6114,7 @@ export default function App() {
                 }}
                 className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-lg transition-transform hover:scale-105"
               >
-                <ArrowLeft className="w-4 h-4" /> <span>← Balik sa Website</span>
+                <ArrowLeft className="w-4 h-4" /> <span>Back</span>
               </button>
             </div>
 
@@ -5871,13 +6133,13 @@ export default function App() {
                 onClick={() => setIsLoginModalOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
-                <ArrowLeft className="w-4 h-4" /> Balik
+                <ArrowLeft className="w-4 h-4" /> Back
               </button>
               <button 
                 type="button"
                 onClick={() => setIsLoginModalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
-                aria-label="Isara"
+                aria-label="Close"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -5888,8 +6150,8 @@ export default function App() {
               <div className="w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-tr from-emerald-500 to-cyan-500 rounded-full mx-auto flex items-center justify-center shadow-xl shadow-emerald-500/30">
                 <KeyRound className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
               </div>
-              <h2 className="text-xl font-black text-white">Log In sa Iyong Account</h2>
-              <p className="text-xs text-slate-300">Piliin kung ikaw ay Male User o Female Model.</p>
+              <h2 className="text-xl font-black text-white">Log In to Your Account</h2>
+              <p className="text-xs text-slate-300">Select whether you are logging in as a Male User or Female Model.</p>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -5918,7 +6180,7 @@ export default function App() {
             <form onSubmit={handleLoginSubmit} className="space-y-4">
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-300">
-                  {loginRole === 'user' ? 'Registered Username o Pangalan *' : 'Model Name / Username *'}
+                  {loginRole === 'user' ? 'Registered Username or Full Name *' : 'Model Name / Username *'}
                 </label>
                 <input 
                   type="text"
@@ -5937,7 +6199,7 @@ export default function App() {
                   required
                   value={loginPassword}
                   onChange={(e) => { setLoginPassword(e.target.value); if (authError) setAuthError(''); }}
-                  placeholder="Ilagay ang iyong password"
+                  placeholder="Enter your password"
                   className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -5951,7 +6213,7 @@ export default function App() {
             </form>
 
             <div className="pt-2 border-t border-[#212635] text-center space-y-2">
-              <span className="text-[11px] text-slate-400 block">Wala ka pang account?</span>
+              <span className="text-[11px] text-slate-400 block">Don't have an account yet?</span>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -5987,7 +6249,7 @@ export default function App() {
                   onClick={() => setActiveVideo(null)}
                   className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold shrink-0"
                 >
-                  <ArrowLeft className="w-4 h-4" /> Balik
+                  <ArrowLeft className="w-4 h-4" /> Back
                 </button>
                 <span className="px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-bold bg-pink-500 text-white shrink-0">
                   {activeVideo.category}
@@ -5998,7 +6260,7 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveVideo(null)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] shrink-0"
-                aria-label="Isara"
+                aria-label="Close"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -6019,7 +6281,7 @@ export default function App() {
                 <div className="absolute inset-0 bg-black/70 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center gap-3 z-20">
                   <Lock className="w-12 h-12 text-pink-500 animate-bounce" />
                   <h3 className="text-lg font-black text-white">VIP Pass Required</h3>
-                  <p className="text-xs text-slate-300 max-w-md">Naka-lock at blured ang live feed na ito. Mag-avail ng 15M (₱150) o Private Solo 1H (₱500) para mapanood.</p>
+                  <p className="text-xs text-slate-300 max-w-md">This live stream is locked and blurred. Avail 15 Minutes (₱150) or Private Solo 1 Hour (₱500) to unlock and watch.</p>
                   <button 
                     onClick={() => { setActiveVideo(null); handleAvailVideoCall(); }}
                     className="px-6 py-3 bg-gradient-to-r from-pink-600 to-cyan-500 text-white font-bold text-xs rounded-xl shadow-lg hover:scale-105 transition-transform"
@@ -6068,7 +6330,10 @@ export default function App() {
                   </button>
 
                   <button 
-                    onClick={() => alert('Video link copied to clipboard!')}
+                    onClick={() => {
+                      navigator.clipboard?.writeText(window.location.href);
+                      showToast('Video link copied to clipboard!', 'success');
+                    }}
                     className="flex items-center gap-2 bg-[#1b2230] hover:bg-[#252f44] text-slate-200 px-4 py-2 rounded-xl font-bold text-xs border border-[#2d374f] transition-all"
                   >
                     <Share2 className="w-4 h-4 text-cyan-400" />
@@ -6170,13 +6435,13 @@ export default function App() {
                 onClick={() => setIsAppModalOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
-                <ArrowLeft className="w-4 h-4" /> Balik
+                <ArrowLeft className="w-4 h-4" /> Back
               </button>
               <button 
                 type="button"
                 onClick={() => setIsAppModalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
-                aria-label="Isara"
+                aria-label="Close"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -6194,7 +6459,7 @@ export default function App() {
             <div className="space-y-3">
               <a 
                 href="#"
-                onClick={(e) => { e.preventDefault(); alert('Downloading CHIKAS_PH_v2.6.apk (Secure Verified Build)...'); }}
+                onClick={(e) => { e.preventDefault(); showToast('Downloading CHIKAS_PH_v2.6.apk (Secure Verified Build)...', 'success'); }}
                 className="flex items-center justify-between gap-3 p-4 rounded-xl bg-[#192132] hover:bg-[#222c42] border border-[#2a3650] transition-all group"
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -6211,7 +6476,7 @@ export default function App() {
 
               <a 
                 href="#"
-                onClick={(e) => { e.preventDefault(); alert('PWA Web App shortcut installed successfully!'); }}
+                onClick={(e) => { e.preventDefault(); showToast('PWA Web App shortcut installed successfully!', 'success'); }}
                 className="flex items-center justify-between gap-3 p-4 rounded-xl bg-[#192132] hover:bg-[#222c42] border border-[#2a3650] transition-all group"
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -6241,13 +6506,13 @@ export default function App() {
                 onClick={() => setIsUploadModalOpen(false)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
               >
-                <ArrowLeft className="w-4 h-4" /> Balik
+                <ArrowLeft className="w-4 h-4" /> Back
               </button>
               <button 
                 type="button"
                 onClick={() => setIsUploadModalOpen(false)}
                 className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
-                aria-label="Isara"
+                aria-label="Close"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -6262,7 +6527,7 @@ export default function App() {
               <p className="text-xs text-slate-400">Upload your video or mobile app to CHIKAS.PH community hub.</p>
             </div>
 
-            <form onSubmit={(e) => { e.preventDefault(); alert('Video successfully uploaded to moderation queue!'); setIsUploadModalOpen(false); }} className="space-y-4">
+            <form onSubmit={(e) => { e.preventDefault(); showToast('Video successfully uploaded to moderation queue!', 'success'); setIsUploadModalOpen(false); }} className="space-y-4">
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-300">Video Title</label>
                 <input 

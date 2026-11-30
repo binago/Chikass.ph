@@ -8,6 +8,7 @@ import {
   Settings, DollarSign, ArrowUpRight, Check, AlertCircle, KeyRound, Users,
   Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home, Camera, RefreshCw
 } from 'lucide-react';
+import { PromoterGuideVideoPlayer } from './components/PromoterGuideVideoPlayer';
 
 const GCASH_QR_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-11-28-09963c17-b835-465c-8d57-3ec6ebbb5a1c.jpg';
 
@@ -2279,7 +2280,7 @@ export default function App() {
           </div>
         )}
 
-        <div className="w-full max-w-xl bg-[#121620] border-2 border-emerald-500/45 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="w-full max-w-2xl bg-[#121620] border-2 border-emerald-500/45 rounded-2xl shadow-2xl overflow-hidden">
           <div className="bg-gradient-to-r from-emerald-900/50 via-[#161c2b] to-cyan-900/40 border-b border-[#21283b] px-5 py-5 text-center space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-bold uppercase tracking-wider">
               <Video className="w-3.5 h-3.5" />
@@ -2287,11 +2288,13 @@ export default function App() {
             </div>
             <h1 className="text-xl sm:text-2xl font-black text-white">Upload Promotional Video</h1>
             <p className="text-xs text-slate-300">
-              Upload your promo video and enter your GCash payout details below.
+              Watch &amp; listen to the guide video below (English / Tagalog), then upload your promo video and enter your GCash payout details.
             </p>
           </div>
 
           <div className="p-5 sm:p-6 space-y-5">
+            <PromoterGuideVideoPlayer />
+
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
@@ -5982,6 +5985,9 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {/* Interactive Promoter Guide Video (English / Tagalog Audio) */}
+            <PromoterGuideVideoPlayer />
 
             {/* Shareable Promoter Standalone Link */}
             <div className="bg-[#181d2a] p-4 rounded-xl border border-[#262f44] space-y-2">

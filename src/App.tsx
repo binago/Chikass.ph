@@ -2288,7 +2288,7 @@ export default function App() {
             </div>
             <h1 className="text-xl sm:text-2xl font-black text-white">Upload Promotional Video</h1>
             <p className="text-xs text-slate-300">
-              Watch &amp; listen to the guide video below (English / Tagalog), then upload your promo video and enter your GCash payout details.
+              Watch &amp; listen to the guide video below (Tagalog / English) on promoting <span className="text-cyan-300 font-bold">https://chikas.ph.comphil.xyz</span>, then upload your promo video and enter your GCash payout details.
             </p>
           </div>
 
@@ -5952,7 +5952,7 @@ export default function App() {
                 <Video className="w-3.5 h-3.5" />
                 <span>PROMOTER VIDEO UPLOAD PORTAL</span>
               </div>
-              <h2 className="text-xl sm:text-2xl font-black">Upload Promotional Video &amp; Earn GCash</h2>
+              <h2 className="text-xl sm:text-2xl font-black">Promote <span className="text-cyan-300">https://chikas.ph.comphil.xyz</span> &amp; Earn GCash</h2>
               
               {/* Two Big Clickable Rate Selection & Upload Buttons */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">

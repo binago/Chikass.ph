@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Check,
   CheckCircle,
+  Copy,
   Globe,
   Play,
   Share2,
@@ -10,6 +12,8 @@ import {
 } from 'lucide-react';
 
 type GuideLang = 'tl' | 'en';
+
+const PROMOTE_WEBSITE_URL = 'https://chikas.ph.comphil.xyz';
 
 interface GuideStep {
   id: number;
@@ -25,12 +29,12 @@ const GUIDE_STEPS: GuideStep[] = [
     ratio: 0,
     badge: { tl: 'Intro & Kita', en: 'Intro & Payouts' },
     title: {
-      tl: 'Kumita ng ₱50 (30s) o ₱100 (1m) sa GCash',
-      en: 'Earn ₱50 (30s) or ₱100 (1m) via GCash'
+      tl: 'I-promote ang https://chikas.ph.comphil.xyz',
+      en: 'Promote https://chikas.ph.comphil.xyz'
     },
     description: {
-      tl: 'Pumili ng 30 seconds o 1 minute promo video para kumita agad sa GCash.',
-      en: 'Choose a 30-second or 1-minute promo video length to earn GCash rewards.'
+      tl: 'Pumili ng 30s (₱50) o 1m (₱100) promo video na nagpo-promote sa https://chikas.ph.comphil.xyz.',
+      en: 'Choose a 30s (₱50) or 1m (₱100) promo video promoting https://chikas.ph.comphil.xyz.'
     }
   },
   {
@@ -38,12 +42,12 @@ const GUIDE_STEPS: GuideStep[] = [
     ratio: 0.21,
     badge: { tl: 'Step 1', en: 'Step 1' },
     title: {
-      tl: 'Gumawa ng Malinaw na Video',
-      en: 'Record a Clear Promo Video'
+      tl: 'Gumawa ng Video Para sa Site',
+      en: 'Record a Promo Video'
     },
     description: {
-      tl: 'Gamitin ang phone o PC at ipakita ang verified live models ng CHIKAS.PH.',
-      en: 'Use your phone or PC to introduce verified live models on CHIKAS.PH.'
+      tl: 'Ipakita ang link na https://chikas.ph.comphil.xyz at ipakilala ang verified live models.',
+      en: 'Show https://chikas.ph.comphil.xyz in your video and showcase verified live models.'
     }
   },
   {
@@ -55,8 +59,8 @@ const GUIDE_STEPS: GuideStep[] = [
       en: 'Highlight Models & Rates'
     },
     description: {
-      tl: 'Banggitin ang 1-on-1 Live Video Call: ₱150 (15 mins) / ₱500 (1 hr solo) via GCash QR.',
-      en: 'Mention 1-on-1 Live Video Call rates: ₱150 (15 mins) / ₱500 (1 hr solo) via GCash QR.'
+      tl: 'Imbitahan sila sa https://chikas.ph.comphil.xyz (1-on-1 Live Video Call: ₱150 / 15m o ₱500 / 1h via GCash QR).',
+      en: 'Direct viewers to https://chikas.ph.comphil.xyz (1-on-1 Live Video Call: ₱150 / 15m or ₱500 / 1h via GCash QR).'
     }
   },
   {
@@ -64,12 +68,12 @@ const GUIDE_STEPS: GuideStep[] = [
     ratio: 0.62,
     badge: { tl: 'Step 3', en: 'Step 3' },
     title: {
-      tl: 'I-post sa Social Media',
-      en: 'Share on Social Media'
+      tl: 'I-post Kasama ang Website Link',
+      en: 'Post Socials With the Link'
     },
     description: {
-      tl: 'I-upload sa TikTok, Facebook Reels, Instagram, o Telegram para dumami ang viewers.',
-      en: 'Post on TikTok, Facebook Reels, Instagram, or Telegram with a clear call-to-action.'
+      tl: 'I-post sa TikTok, Facebook Reels, IG, o Telegram at ilagay sa caption/bio ang https://chikas.ph.comphil.xyz.',
+      en: 'Share on TikTok, Facebook Reels, IG, or Telegram with https://chikas.ph.comphil.xyz in your caption or bio.'
     }
   },
   {
@@ -81,7 +85,7 @@ const GUIDE_STEPS: GuideStep[] = [
       en: 'Upload & Receive GCash'
     },
     description: {
-      tl: 'Ilagay ang GCash Full Name, GCash Number, at video file sa ibaba para mabayaran.',
+      tl: 'Ilagay ang GCash Full Name, GCash Number, at video file sa ibaba para matanggap ang payout.',
       en: 'Enter your GCash Full Name, GCash Mobile Number, and upload your video below to get paid.'
     }
   }
@@ -92,6 +96,7 @@ export const PromoterGuideVideoPlayer: React.FC = () => {
   const [activeStep, setActiveStep] = useState(0);
   const [duration, setDuration] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const videoSrc =
@@ -137,6 +142,12 @@ export const PromoterGuideVideoPlayer: React.FC = () => {
     vid.currentTime = totalDur * GUIDE_STEPS[idx].ratio;
     setActiveStep(idx);
     vid.play().catch(() => {});
+  };
+
+  const handleCopyPromoteUrl = () => {
+    navigator.clipboard?.writeText(PROMOTE_WEBSITE_URL);
+    setCopiedUrl(true);
+    setTimeout(() => setCopiedUrl(false), 2500);
   };
 
   const renderStepIcon = (idx: number) => {
@@ -197,8 +208,36 @@ export const PromoterGuideVideoPlayer: React.FC = () => {
         </div>
       </div>
 
-      {/* Real HTML5 Video Player */}
+      {/* Real HTML5 Video Player + Website Link to Promote */}
       <div className="p-3 sm:p-4 bg-[#090d14] space-y-3">
+        {/* Official Website Link to Promote */}
+        <div className="bg-[#111928] border border-cyan-500/40 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="text-[10px] font-black uppercase tracking-wider text-cyan-400 block">
+              {lang === 'tl'
+                ? 'Official Website Link na Ipopromote:'
+                : 'Official Website Link to Promote:'}
+            </span>
+            <p className="text-xs sm:text-sm font-black text-white break-all">{PROMOTE_WEBSITE_URL}</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyPromoteUrl}
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-extrabold shrink-0 cursor-pointer transition-colors"
+          >
+            {copiedUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>
+              {copiedUrl
+                ? lang === 'tl'
+                  ? 'Na-copy na!'
+                  : 'Copied!'
+                : lang === 'tl'
+                  ? 'Copy Website Link'
+                  : 'Copy Website Link'}
+            </span>
+          </button>
+        </div>
+
         <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-[#28344d] shadow-2xl">
           <video
             ref={videoRef}
@@ -268,7 +307,7 @@ export const PromoterGuideVideoPlayer: React.FC = () => {
         {/* Active Step Detailed Explanation */}
         <div className="bg-[#121826] border border-[#232d42] rounded-xl px-3.5 py-2.5 flex items-start gap-2.5">
           {renderStepIcon(activeStep)}
-          <div className="text-xs text-slate-200 leading-relaxed">
+          <div className="text-xs text-slate-200 leading-relaxed break-words">
             <span className="font-black text-white mr-1.5">
               {GUIDE_STEPS[activeStep].badge[lang]} — {GUIDE_STEPS[activeStep].title[lang]}:
             </span>

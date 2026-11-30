@@ -8,7 +8,7 @@ import {
   Settings, DollarSign, ArrowUpRight, Check, AlertCircle, KeyRound, Users,
   Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home, Camera, RefreshCw
 } from 'lucide-react';
-import { PromoterGuideVideoPlayer } from './components/PromoterGuideVideoPlayer';
+import { PromoterPortalWorkspace } from './components/PromoterPortalWorkspace';
 
 const GCASH_QR_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-11-28-09963c17-b835-465c-8d57-3ec6ebbb5a1c.jpg';
 
@@ -1345,7 +1345,7 @@ export default function App() {
     id: string;
     promoterName: string;
     gcashNumber: string;
-    duration: '30s' | '1m';
+    duration: '2m' | '6m' | '10m' | '30s' | '1m';
     reward: number;
     videoUrl: string;
     videoFileName?: string;
@@ -1385,10 +1385,26 @@ export default function App() {
   const [promoterForm, setPromoterForm] = useState({
     promoterName: '',
     gcashNumber: '',
-    duration: '30s' as '30s' | '1m',
+    duration: '2m' as '2m' | '6m' | '10m',
     videoUrl: '',
     videoFileName: ''
   });
+
+  const getPromoterRewardAmount = (dur: string) => {
+    if (dur === '10m') return 1000;
+    if (dur === '6m') return 750;
+    if (dur === '2m') return 360;
+    if (dur === '1m') return 100;
+    return 50;
+  };
+
+  const getPromoterDurationLabel = (dur: string) => {
+    if (dur === '10m') return '10 Minutes (₱1,000)';
+    if (dur === '6m') return '6 Minutes (₱750)';
+    if (dur === '2m') return '2 Minutes (₱360)';
+    if (dur === '1m') return '1 Minute (₱100)';
+    return '30 Seconds (₱50)';
+  };
 
   const pushAdminNotification = (
     category: AdminNotificationItem['category'],
@@ -1480,7 +1496,7 @@ export default function App() {
       showToast('Please enter your GCash Name, GCash Mobile Number, and upload your promotional video.', 'error');
       return;
     }
-    const reward = promoterForm.duration === '1m' ? 100 : 50;
+    const reward = getPromoterRewardAmount(promoterForm.duration);
     const newSub = {
       id: 'sub_' + Date.now(),
       promoterName: promoterForm.promoterName.trim(),
@@ -1496,11 +1512,11 @@ export default function App() {
     pushAdminNotification(
       'promoter',
       'New Promoter Video Upload',
-      `${newSub.promoterName} (GCash: ${newSub.gcashNumber}) submitted a promotional video for ₱${reward}.00 payout.`,
+      `${newSub.promoterName} (GCash: ${newSub.gcashNumber}) submitted a ${getPromoterDurationLabel(newSub.duration)} promotional video for ₱${reward.toLocaleString()}.00 payout.`,
       reward
     );
-    setPromoterForm({ promoterName: '', gcashNumber: '', duration: '30s', videoUrl: '', videoFileName: '' });
-    showToast(`Video submitted successfully! Pending GCash payout of ₱${reward}.00 after Admin review.`, 'success');
+    setPromoterForm({ promoterName: '', gcashNumber: '', duration: '2m', videoUrl: '', videoFileName: '' });
+    showToast(`Video submitted successfully! Pending GCash payout of ₱${reward.toLocaleString()}.00 after Admin review.`, 'success');
   };
 
   const [likesCount, setLikesCount] = useState(45200);
@@ -2264,147 +2280,36 @@ export default function App() {
 
   if (isPromoterStandalone) {
     return (
-      <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#0b0d12] text-[#f1f5f9] flex flex-col items-center justify-center p-4 sm:p-6 font-sans selection:bg-emerald-500 selection:text-white">
+      <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#101216] text-[#F3F4F6] flex flex-col items-center justify-start py-5 px-3 sm:px-6 lg:px-8 font-sans selection:bg-[#D4AF37] selection:text-[#111317]">
         {toastNotice && (
           <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-md">
             <div className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl shadow-2xl border text-xs font-bold ${
               toastNotice.type === 'success'
-                ? 'bg-emerald-950/95 border-emerald-500 text-emerald-200'
+                ? 'bg-[#1D2027] border-[#D4AF37] text-[#F3D77E]'
                 : 'bg-red-950/95 border-red-500 text-red-200'
             }`}>
               <span>{toastNotice.text}</span>
-              <button onClick={() => setToastNotice(null)} className="p-1 hover:opacity-80 shrink-0">
+              <button onClick={() => setToastNotice(null)} className="p-1 hover:opacity-80 shrink-0 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
         )}
 
-        <div className="w-full max-w-2xl bg-[#121620] border-2 border-emerald-500/45 rounded-2xl shadow-2xl overflow-hidden">
-          <div className="bg-gradient-to-r from-emerald-900/50 via-[#161c2b] to-cyan-900/40 border-b border-[#21283b] px-5 py-5 text-center space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-bold uppercase tracking-wider">
-              <Video className="w-3.5 h-3.5" />
-              <span>Promoter Video Upload Portal</span>
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black text-white">Upload Promotional Video</h1>
-            <p className="text-xs text-slate-300">
-              Watch &amp; listen to the guide video below (Tagalog / English) on promoting <span className="text-cyan-300 font-bold">https://chikas.ph.comphil.xyz</span>, then upload your promo video and enter your GCash payout details.
-            </p>
-          </div>
-
-          <div className="p-5 sm:p-6 space-y-5">
-            <PromoterGuideVideoPlayer />
-
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setPromoterForm(prev => ({ ...prev, duration: '30s' }))}
-                className={`p-3.5 rounded-xl border-2 text-center transition-all ${
-                  promoterForm.duration === '30s'
-                    ? 'bg-emerald-600/25 border-emerald-400 shadow-lg'
-                    : 'bg-[#181d2a] border-[#263047] hover:border-emerald-400/60'
-                }`}
-              >
-                <span className="text-[11px] text-slate-300 block uppercase font-bold">30 Seconds Video</span>
-                <span className="text-xl font-black text-emerald-400">₱50.00 GCash</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPromoterForm(prev => ({ ...prev, duration: '1m' }))}
-                className={`p-3.5 rounded-xl border-2 text-center transition-all ${
-                  promoterForm.duration === '1m'
-                    ? 'bg-cyan-600/25 border-cyan-400 shadow-lg'
-                    : 'bg-[#181d2a] border-[#263047] hover:border-cyan-400/60'
-                }`}
-              >
-                <span className="text-[11px] text-slate-300 block uppercase font-bold">1 Minute Video</span>
-                <span className="text-xl font-black text-cyan-400">₱100.00 GCash</span>
-              </button>
-            </div>
-
-            <form onSubmit={handlePromoterSubmit} className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">GCash Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={promoterForm.promoterName}
-                  onChange={(e) => setPromoterForm(prev => ({ ...prev, promoterName: e.target.value }))}
-                  placeholder="Enter your registered GCash name"
-                  className="w-full bg-[#181d2a] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">GCash Mobile Number *</label>
-                <input
-                  type="text"
-                  required
-                  value={promoterForm.gcashNumber}
-                  onChange={(e) => setPromoterForm(prev => ({ ...prev, gcashNumber: e.target.value }))}
-                  placeholder="0917XXXXXXX"
-                  className="w-full bg-[#181d2a] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-emerald-300 block">Upload Promotional Video *</label>
-                <label className="w-full flex flex-col items-center justify-center gap-2 bg-emerald-600/15 hover:bg-emerald-600/25 border-2 border-dashed border-emerald-400 rounded-xl p-5 text-xs text-emerald-300 cursor-pointer font-bold transition-all">
-                  <Upload className="w-6 h-6 text-emerald-400" />
-                  <span className="text-center">
-                    {promoterForm.videoFileName
-                      ? `Selected Video: ${promoterForm.videoFileName}`
-                      : 'Tap to Upload Video (.mp4 / .mov)'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="video/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        const localUrl = URL.createObjectURL(file);
-                        setPromoterForm(prev => ({ ...prev, videoUrl: localUrl, videoFileName: file.name }));
-                      }
-                    }}
-                  />
-                </label>
-
-                {promoterForm.videoUrl && promoterForm.videoFileName && (
-                  <div className="bg-black rounded-xl overflow-hidden border border-emerald-500/40 p-2 space-y-1">
-                    <span className="text-[10px] text-emerald-400 font-bold block px-1">Video Preview ({promoterForm.videoFileName})</span>
-                    <video src={promoterForm.videoUrl} controls className="w-full max-h-56 rounded-lg bg-black" />
-                  </div>
-                )}
-              </div>
-
-              <button
-                type="submit"
-                className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:opacity-95 text-white font-extrabold py-3.5 rounded-xl text-sm shadow-xl shadow-emerald-600/30 transition-all"
-              >
-                Submit Promotional Video ({promoterForm.duration === '1m' ? '₱100' : '₱50'} GCash)
-              </button>
-            </form>
-
-            {promoterSubmissions.length > 0 && (
-              <div className="bg-[#181d2a] p-4 rounded-xl border border-[#262f44] space-y-2">
-                <h4 className="text-xs font-bold text-slate-300">Submitted Videos:</h4>
-                <div className="space-y-2 max-h-40 overflow-y-auto">
-                  {promoterSubmissions.map(sub => (
-                    <div key={sub.id} className="bg-[#121620] p-3 rounded-lg border border-[#242c40] flex items-center justify-between gap-2 text-xs">
-                      <div className="min-w-0">
-                        <p className="font-bold text-white truncate">{sub.promoterName} ({sub.gcashNumber})</p>
-                        <span className="text-[10px] text-emerald-400 truncate block">{sub.videoFileName || sub.videoUrl}</span>
-                      </div>
-                      <span className="text-[10px] px-2 py-1 rounded bg-amber-500/20 text-amber-300 font-bold shrink-0">{sub.status}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        <PromoterPortalWorkspace
+          mode="standalone"
+          promoterForm={promoterForm}
+          setPromoterForm={setPromoterForm}
+          handlePromoterSubmit={handlePromoterSubmit}
+          promoterShareLink={promoterShareLink}
+          promoterSubmissions={promoterSubmissions}
+          getPromoterRewardAmount={getPromoterRewardAmount}
+          getPromoterDurationLabel={getPromoterDurationLabel}
+          onCopyShareLink={() => {
+            navigator.clipboard?.writeText(promoterShareLink);
+            showToast('Promoter Upload Link copied to clipboard!', 'success');
+          }}
+        />
       </div>
     );
   }
@@ -5611,7 +5516,7 @@ export default function App() {
                     <span>Shareable Promoter Video Upload Link</span>
                   </h3>
                   <p className="text-xs text-slate-400">
-                    When a promoter opens this link, they go straight to the standalone Promoter Upload Page (Video Upload + GCash Name &amp; Mobile Number only; 30s = ₱50 / 1m = ₱100).
+                    When a promoter opens this link, they go straight to the standalone Promoter Upload Page (Video Upload + GCash Name &amp; Mobile Number only; 2 mins = ₱360 / 6 mins = ₱750 / 10 mins = ₱1,000).
                   </p>
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-[#121620] p-3 rounded-xl border border-emerald-500/40">
                     <input 
@@ -5653,7 +5558,7 @@ export default function App() {
                         <Users className="w-4 h-4 text-emerald-400" />
                         <span>Promoter Video Submissions & GCash Payouts Box</span>
                       </h3>
-                      <p className="text-xs text-slate-400">Review promoter video uploads and send GCash reward payouts (₱50 / ₱100)</p>
+                      <p className="text-xs text-slate-400">Review promoter video uploads and send GCash reward payouts (2m ₱360 / 6m ₱750 / 10m ₱1,000)</p>
                     </div>
                     <span className="text-xs font-bold text-emerald-400">{promoterSubmissions.length} Submissions</span>
                   </div>
@@ -5669,7 +5574,7 @@ export default function App() {
                           <div className="space-y-1">
                             <div className="flex items-center gap-2">
                               <h4 className="font-bold text-white text-xs">{sub.promoterName} ({sub.gcashNumber})</h4>
-                              <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-bold">{sub.duration === '1m' ? '1 Minute (₱100)' : '30 Seconds (₱50)'}</span>
+                              <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-bold">{getPromoterDurationLabel(sub.duration)}</span>
                             </div>
                             <p className="text-[11px] text-cyan-400 break-all sm:truncate sm:max-w-md">{sub.videoFileName || sub.videoUrl}</p>
                             <span className="text-[10px] text-slate-400">Date: {sub.date} | Status: <strong className={sub.status === 'Paid' ? 'text-emerald-400' : 'text-amber-400'}>{sub.status}</strong></span>
@@ -5912,219 +5817,31 @@ export default function App() {
         </div>
       )}
 
-      {/* 7. PROMOTER ENDORSEMENT & VIDEO UPLOAD PORTAL MODAL (Isolated: No Website Layout Preview) */}
+      {/* 7. PROMOTER ENDORSEMENT & VIDEO UPLOAD PORTAL MODAL (Isolated: Gold & Gray Studio UI/UX) */}
       {isPromoterPortalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
-          <div className="bg-[#121620] border-2 border-emerald-500/50 rounded-2xl w-full max-w-2xl max-h-[94dvh] flex flex-col overflow-hidden shadow-2xl relative text-white">
-            
-            {/* Top Bar with Back Button */}
-            <div className="flex items-center justify-between gap-2 border-b border-[#212635] px-4 sm:px-6 py-3.5 bg-[#121620] shrink-0">
-              <button 
-                type="button"
-                onClick={() => {
-                  setIsPromoterPortalOpen(false);
-                  if (typeof window !== 'undefined' && window.location.search.includes('promoter')) {
-                    window.history.replaceState({}, '', window.location.pathname);
-                  }
-                }}
-                className="flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition-transform hover:scale-105"
-              >
-                <ArrowLeft className="w-4 h-4" /> <span>Back</span>
-              </button>
-              <span className="text-xs font-black tracking-tight hidden sm:inline text-emerald-400">
-                PROMOTER VIDEO UPLOAD PORTAL
-              </span>
-              <button 
-                type="button"
-                onClick={() => setIsPromoterPortalOpen(false)}
-                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
-                aria-label="Close"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
-
-            {/* Header / Clickable Upload Rate Buttons */}
-            <div className="bg-gradient-to-r from-emerald-900/40 via-[#181d2a] to-cyan-900/40 p-5 rounded-2xl border border-emerald-500/30 space-y-4">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 text-xs font-bold uppercase tracking-wider">
-                <Video className="w-3.5 h-3.5" />
-                <span>PROMOTER VIDEO UPLOAD PORTAL</span>
-              </div>
-              <h2 className="text-xl sm:text-2xl font-black">Promote <span className="text-cyan-300">https://chikas.ph.comphil.xyz</span> &amp; Earn GCash</h2>
-              
-              {/* Two Big Clickable Rate Selection & Upload Buttons */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setPromoterForm(prev => ({ ...prev, duration: '30s' }))}
-                  className={`p-4 rounded-xl border-2 text-center transition-all ${
-                    promoterForm.duration === '30s'
-                      ? 'bg-emerald-600/25 border-emerald-400 shadow-lg shadow-emerald-600/20 scale-[1.02]'
-                      : 'bg-[#131722] border-emerald-500/30 hover:border-emerald-400'
-                  }`}
-                >
-                  <span className="text-[11px] text-slate-300 block uppercase font-bold">📤 30 Seconds Video</span>
-                  <span className="text-2xl font-black text-emerald-400">₱50.00 GCash</span>
-                  <span className="text-[10px] text-emerald-300 block mt-1">{promoterForm.duration === '30s' ? '✅ Selected Rate' : 'Tap to select'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPromoterForm(prev => ({ ...prev, duration: '1m' }))}
-                  className={`p-4 rounded-xl border-2 text-center transition-all ${
-                    promoterForm.duration === '1m'
-                      ? 'bg-cyan-600/25 border-cyan-400 shadow-lg shadow-cyan-600/20 scale-[1.02]'
-                      : 'bg-[#131722] border-cyan-500/30 hover:border-cyan-400'
-                  }`}
-                >
-                  <span className="text-[11px] text-slate-300 block uppercase font-bold">📤 1 Minute Video</span>
-                  <span className="text-2xl font-black text-cyan-400">₱100.00 GCash</span>
-                  <span className="text-[10px] text-cyan-300 block mt-1">{promoterForm.duration === '1m' ? '✅ Selected Rate' : 'Tap to select'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Interactive Promoter Guide Video (English / Tagalog Audio) */}
-            <PromoterGuideVideoPlayer />
-
-            {/* Shareable Promoter Standalone Link */}
-            <div className="bg-[#181d2a] p-4 rounded-xl border border-[#262f44] space-y-2">
-              <h3 className="text-xs font-bold text-slate-300">Shareable Promoter Upload Link (Standalone Page):</h3>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-[#121622] p-2.5 rounded-xl border border-[#2d374f]">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <input 
-                    type="text" 
-                    readOnly 
-                    value={promoterShareLink} 
-                    className="bg-transparent text-xs text-cyan-300 w-full min-w-0 outline-none"
-                  />
-                </div>
-                <button 
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(promoterShareLink);
-                    showToast('Promoter Upload Link copied to clipboard!', 'success');
-                  }}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-lg text-xs font-bold shrink-0"
-                >
-                  Copy Link
-                </button>
-              </div>
-            </div>
-
-            {/* Promoter Video Upload & Submission Form */}
-            <form onSubmit={handlePromoterSubmit} className="space-y-4 bg-[#181d2a] p-5 rounded-2xl border border-emerald-500/30">
-              <h3 className="text-sm font-black text-white flex items-center gap-2">
-                <Upload className="w-4 h-4 text-emerald-400" />
-                <span>Upload Promotional Video &amp; GCash Details:</span>
-              </h3>
-              
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-300">GCash Full Name *</label>
-                  <input 
-                    type="text"
-                    required
-                    value={promoterForm.promoterName}
-                    onChange={(e) => setPromoterForm(prev => ({ ...prev, promoterName: e.target.value }))}
-                    placeholder="Enter your registered GCash name"
-                    className="w-full bg-[#121622] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-300">GCash Mobile Number *</label>
-                  <input 
-                    type="text"
-                    required
-                    value={promoterForm.gcashNumber}
-                    onChange={(e) => setPromoterForm(prev => ({ ...prev, gcashNumber: e.target.value }))}
-                    placeholder="0917XXXXXXX"
-                    className="w-full bg-[#121622] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
-              {/* Direct Video File Upload Button */}
-              <div className="space-y-3">
-                <label className="text-xs font-bold text-emerald-300 block">
-                  Upload Promotional Video (.mp4 / .mov) *
-                </label>
-                <label className="w-full flex flex-col sm:flex-row items-center justify-center gap-2 bg-emerald-600/20 hover:bg-emerald-600/30 border-2 border-dashed border-emerald-400 rounded-xl p-4 text-xs text-emerald-300 cursor-pointer font-bold transition-all shadow-inner">
-                  <Upload className="w-5 h-5 shrink-0 text-emerald-400" />
-                  <span className="text-center">
-                    {promoterForm.videoFileName
-                      ? `✅ Selected Video: ${promoterForm.videoFileName}`
-                      : '📤 Tap to Upload Promotional Video (.mp4 / .mov)'}
-                  </span>
-                  <input 
-                    type="file"
-                    accept="video/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        const localUrl = URL.createObjectURL(file);
-                        setPromoterForm(prev => ({ ...prev, videoUrl: localUrl, videoFileName: file.name }));
-                      }
-                    }}
-                  />
-                </label>
-
-                {/* Preview of Uploaded Video */}
-                {promoterForm.videoUrl && promoterForm.videoFileName && (
-                  <div className="bg-black rounded-xl overflow-hidden border border-emerald-500/40 p-2 space-y-1">
-                    <span className="text-[10px] text-emerald-400 font-bold block px-1">Video Preview ({promoterForm.videoFileName}):</span>
-                    <video src={promoterForm.videoUrl} controls className="w-full max-h-56 rounded-lg bg-black" />
-                  </div>
-                )}
-              </div>
-
-              <button 
-                type="submit"
-                className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:opacity-95 text-white font-extrabold py-3.5 rounded-xl text-sm shadow-xl shadow-emerald-600/30 transition-all hover:scale-[1.01]"
-              >
-                Submit Promotional Video ({promoterForm.duration === '1m' ? '₱100 GCash' : '₱50 GCash'})
-              </button>
-            </form>
-
-            {/* Promoter's Own Submitted Videos List */}
-            {promoterSubmissions.length > 0 && (
-              <div className="bg-[#181d2a] p-4 rounded-xl border border-[#262f44] space-y-2">
-                <h4 className="text-xs font-bold text-slate-300">Submitted Promo Videos:</h4>
-                <div className="space-y-2">
-                  {promoterSubmissions.map(sub => (
-                    <div key={sub.id} className="bg-[#121622] p-3 rounded-lg border border-[#242c40] flex items-center justify-between gap-2 text-xs">
-                      <div className="min-w-0">
-                        <p className="font-bold text-white truncate">{sub.promoterName} ({sub.gcashNumber}) — {sub.videoFileName || sub.videoUrl}</p>
-                        <span className="text-[10px] text-emerald-400">{sub.duration === '1m' ? '1 Minute (₱100)' : '30 Seconds (₱50)'} • {sub.status}</span>
-                      </div>
-                      <span className="text-[10px] px-2 py-1 rounded bg-amber-500/20 text-amber-300 font-bold shrink-0">{sub.status}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Bottom Back Button */}
-            <div className="pt-2 flex justify-end">
-              <button 
-                onClick={() => {
-                  setIsPromoterPortalOpen(false);
-                  if (typeof window !== 'undefined' && window.location.search.includes('promoter')) {
-                    window.history.replaceState({}, '', window.location.pathname);
-                  }
-                }}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-lg transition-transform hover:scale-105"
-              >
-                <ArrowLeft className="w-4 h-4" /> <span>Back</span>
-              </button>
-            </div>
-
-            </div>
+        <div className="fixed inset-0 z-50 bg-black/92 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="w-full max-w-6xl max-h-[95dvh] overflow-y-auto rounded-2xl">
+            <PromoterPortalWorkspace
+              mode="modal"
+              promoterForm={promoterForm}
+              setPromoterForm={setPromoterForm}
+              handlePromoterSubmit={handlePromoterSubmit}
+              promoterShareLink={promoterShareLink}
+              promoterSubmissions={promoterSubmissions}
+              getPromoterRewardAmount={getPromoterRewardAmount}
+              getPromoterDurationLabel={getPromoterDurationLabel}
+              onCopyShareLink={() => {
+                navigator.clipboard?.writeText(promoterShareLink);
+                showToast('Promoter Upload Link copied to clipboard!', 'success');
+              }}
+              onBack={() => {
+                setIsPromoterPortalOpen(false);
+                if (typeof window !== 'undefined' && window.location.search.includes('promoter')) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
+              }}
+              onClose={() => setIsPromoterPortalOpen(false)}
+            />
           </div>
         </div>
       )}

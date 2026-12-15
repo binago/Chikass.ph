@@ -318,7 +318,7 @@ async function startServer() {
     }
   };
 
-  // Optional REST endpoint to inspect room history
+  // Optional REST endpoint to inspect or post room history
   app.get('/api/live-chat/:roomId', (req, res) => {
     const roomId = normalizeRoomId(req.params.roomId);
     res.json({
@@ -326,6 +326,43 @@ async function startServer() {
       messages: roomMessages.get(roomId) || [],
       activeCount: roomClients.get(roomId)?.size || 0,
     });
+  });
+
+  app.post('/api/live-chat/:roomId', (req, res) => {
+    const roomId = normalizeRoomId(req.params.roomId);
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const rawText = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!rawText) {
+      return res.status(400).json({ error: 'Message text is required.' });
+    }
+    const msgId =
+      typeof body.id === 'string' && body.id.trim()
+        ? body.id.trim().slice(0, 80)
+        : `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const existing = roomMessages.get(roomId) || [];
+    if (!existing.some((m) => m.id === msgId)) {
+      const chatMsg: ChatMessage = {
+        id: msgId,
+        roomId,
+        senderName:
+          typeof body.senderName === 'string' && body.senderName.trim()
+            ? body.senderName.trim().slice(0, 48)
+            : 'Viewer',
+        senderRole: body.senderRole === 'model' ? 'model' : 'user',
+        text: rawText.slice(0, 500),
+        timestamp:
+          typeof body.timestamp === 'string' && body.timestamp.trim()
+            ? body.timestamp.trim().slice(0, 20)
+            : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      roomMessages.set(roomId, [...existing, chatMsg].slice(-MAX_MESSAGES_PER_ROOM));
+      broadcastToRoom(roomId, {
+        type: 'chat:message',
+        roomId,
+        message: chatMsg,
+      });
+    }
+    return res.json({ ok: true });
   });
 
   // Strict HTTPS URL sanitizer for third-party model media/stream fields

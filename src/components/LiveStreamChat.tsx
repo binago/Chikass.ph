@@ -77,9 +77,58 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
     setConnectionState('connecting');
 
     let retryAttempt = 0;
+    let httpPollTimer: number | null = null;
+    let usingHttpFallback = false;
+
+    const fetchHttpHistory = async () => {
+      if (unmountedRef.current) return;
+      try {
+        const res = await fetch(`/api/live-chat/${encodeURIComponent(roomId)}`);
+        const ctype = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.ok && ctype.includes('application/json')) {
+          const data = await res.json();
+          if (Array.isArray(data.messages)) {
+            setMessages((prev) => {
+              const seen = new Set(prev.map((m) => m.id));
+              const merged = [...(data.messages as LiveChatMessage[])];
+              for (const localMsg of prev) {
+                if (!seen.has(localMsg.id) && !merged.some((m) => m.id === localMsg.id)) {
+                  merged.push(localMsg);
+                }
+              }
+              return merged;
+            });
+          }
+          if (typeof data.activeCount === 'number') {
+            setActiveCount(data.activeCount);
+          }
+        }
+      } catch {}
+    };
+
+    const startHttpFallback = () => {
+      if (usingHttpFallback || unmountedRef.current) return;
+      usingHttpFallback = true;
+      setConnectionState('connected');
+      void fetchHttpHistory();
+      if (pendingQueueRef.current.length > 0) {
+        const queued = [...pendingQueueRef.current];
+        pendingQueueRef.current = [];
+        queued.forEach((msg) => {
+          fetch(`/api/live-chat/${encodeURIComponent(roomId)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(msg),
+          }).catch(() => {});
+        });
+      }
+      httpPollTimer = window.setInterval(() => {
+        void fetchHttpHistory();
+      }, 6000);
+    };
 
     const connect = () => {
-      if (unmountedRef.current) return;
+      if (unmountedRef.current || usingHttpFallback) return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${proto}//${window.location.host}/ws/live-chat`;
       const ws = new WebSocket(wsUrl);
@@ -101,7 +150,6 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
           })
         );
 
-        // Flush any buffered messages created while reconnecting
         if (pendingQueueRef.current.length > 0) {
           const queued = [...pendingQueueRef.current];
           pendingQueueRef.current = [];
@@ -142,15 +190,18 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
       };
 
       ws.onclose = () => {
-        if (unmountedRef.current) return;
-        setConnectionState('reconnecting');
-        const delay = Math.min(4000, 800 * Math.pow(1.5, retryAttempt));
+        if (unmountedRef.current || usingHttpFallback) return;
         retryAttempt += 1;
-        reconnectTimerRef.current = window.setTimeout(connect, delay);
+        if (retryAttempt >= 2) {
+          startHttpFallback();
+          return;
+        }
+        setConnectionState('reconnecting');
+        reconnectTimerRef.current = window.setTimeout(connect, 900);
       };
 
       ws.onerror = () => {
-        // onclose handles reconnection
+        // onclose handles fallback
       };
     };
 
@@ -160,6 +211,9 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
       unmountedRef.current = true;
       if (reconnectTimerRef.current !== null) {
         window.clearTimeout(reconnectTimerRef.current);
+      }
+      if (httpPollTimer !== null) {
+        window.clearInterval(httpPollTimer);
       }
       if (wsRef.current) {
         wsRef.current.close();
@@ -183,6 +237,26 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
     }
   }, [effectiveName, currentUserRole, roomId]);
 
+  const sendMessageThroughTransport = (msg: LiveChatMessage) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: 'chat:send',
+          ...msg,
+        })
+      );
+      return;
+    }
+    fetch(`/api/live-chat/${encodeURIComponent(roomId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(msg),
+    }).catch(() => {
+      pendingQueueRef.current.push(msg);
+    });
+  };
+
   // Broadcast token gift announcements into the live chat room
   useEffect(() => {
     if (!latestGiftEvent || latestGiftEvent.id === lastBroadcastGiftIdRef.current) return;
@@ -198,18 +272,7 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
     };
 
     setMessages((prev) => (prev.some((m) => m.id === giftMsg.id) ? prev : [...prev, giftMsg]));
-
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(
-        JSON.stringify({
-          type: 'chat:send',
-          ...giftMsg,
-        })
-      );
-    } else {
-      pendingQueueRef.current.push(giftMsg);
-    }
+    sendMessageThroughTransport(giftMsg);
   }, [latestGiftEvent, roomId]);
 
   useEffect(() => {
@@ -236,21 +299,9 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    // Optimistic append (idempotent)
     setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
     setDraft('');
-
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(
-        JSON.stringify({
-          type: 'chat:send',
-          ...msg,
-        })
-      );
-    } else {
-      pendingQueueRef.current.push(msg);
-    }
+    sendMessageThroughTransport(msg);
   };
 
   if (variant === 'tiktok-overlay') {

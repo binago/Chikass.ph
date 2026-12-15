@@ -765,21 +765,152 @@ export default function App() {
     return stripped.replace(/([a-z])([A-Z])/g, '$1 $2').trim();
   };
 
+  const useDirectExternalApiRef = useRef<boolean>(false);
+
+  const sanitizeClientHttpsUrl = (raw: unknown): string => {
+    if (typeof raw !== 'string' || !raw.trim()) return '';
+    try {
+      const parsed = new URL(raw.trim());
+      if (parsed.protocol === 'https:') return parsed.toString();
+    } catch {}
+    return '';
+  };
+
+  const normalizeUpstreamModelsResponse = (rawData: Record<string, unknown>, countryParam: string) => {
+    const rawModels = Array.isArray(rawData?.models) ? (rawData.models as Array<Record<string, unknown>>) : [];
+    const normalizedAll = rawModels
+      .map((item) => {
+        const idStr = String(item.id ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+        const username = typeof item.username === 'string' ? item.username.trim().slice(0, 64) : '';
+        if (!idStr || !username) return null;
+
+        const status = typeof item.status === 'string' ? item.status.toLowerCase() : 'public';
+        const isPrivate = status !== 'public';
+        const avatarUrl = sanitizeClientHttpsUrl(item.avatarUrl);
+        const snapshotUrl =
+          sanitizeClientHttpsUrl(item.previewUrlThumbBig) ||
+          sanitizeClientHttpsUrl(item.snapshotUrl) ||
+          sanitizeClientHttpsUrl(item.previewUrl) ||
+          avatarUrl;
+
+        const streamObj = (item.stream && typeof item.stream === 'object' ? item.stream : {}) as Record<string, unknown>;
+        const streamUrls = (streamObj.urls && typeof streamObj.urls === 'object' ? streamObj.urls : {}) as Record<string, unknown>;
+        const streamUrl =
+          sanitizeClientHttpsUrl(streamObj.url) ||
+          sanitizeClientHttpsUrl(streamUrls['480p']) ||
+          sanitizeClientHttpsUrl(streamUrls.original) ||
+          sanitizeClientHttpsUrl(streamUrls['240p']);
+
+        const countryCode =
+          typeof item.modelsCountry === 'string' ? item.modelsCountry.trim().toUpperCase().slice(0, 4) : 'INTL';
+        const viewersCount = Number.isFinite(Number(item.viewersCount)) ? Number(item.viewersCount) : 0;
+        const languages = Array.isArray(item.languages)
+          ? item.languages.filter((l): l is string => typeof l === 'string').slice(0, 5)
+          : [];
+        const tags = Array.isArray(item.tags)
+          ? item.tags.filter((t): t is string => typeof t === 'string').slice(0, 10)
+          : [];
+
+        return {
+          id: `ext_${idStr}`,
+          username,
+          avatarUrl,
+          snapshotUrl,
+          streamUrl,
+          countryCode,
+          status,
+          isPrivate,
+          viewersCount,
+          tags,
+          languages,
+        };
+      })
+      .filter((m): m is NonNullable<typeof m> => m !== null);
+
+    const normalizedModels =
+      countryParam && countryParam !== 'all'
+        ? normalizedAll.filter((m) => m.countryCode.toLowerCase() === countryParam.toLowerCase())
+        : normalizedAll;
+
+    return {
+      count: normalizedModels.length,
+      rawCount: rawModels.length,
+      total: Number(rawData?.total) || normalizedModels.length,
+      userIdConfigured: false,
+      models: normalizedModels,
+    };
+  };
+
+  const fetchModelsBatchWithFallback = async (queryString: string, countryParam: string) => {
+    const parseJsonSafe = async (resp: Response) => {
+      const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!ctype.includes('application/json')) return null;
+      try {
+        return await resp.json();
+      } catch {
+        return null;
+      }
+    };
+
+    if (!useDirectExternalApiRef.current) {
+      try {
+        const proxyResp = await fetch(`/api/external-models?${queryString}`);
+        const proxyJson = await parseJsonSafe(proxyResp);
+        if (proxyResp.ok && proxyJson && Array.isArray(proxyJson.models)) {
+          return { ok: true, data: proxyJson };
+        }
+        // If proxy returned HTML (static host) or 404/5xx, switch straight to direct HTTPS API
+        useDirectExternalApiRef.current = true;
+      } catch {
+        useDirectExternalApiRef.current = true;
+      }
+    }
+
+    const directResp = await fetch(`https://go.whitetrafsa.com/api/models?${queryString}`);
+    const directJson = await parseJsonSafe(directResp);
+    if (!directResp.ok || !directJson || typeof directJson !== 'object') {
+      return {
+        ok: false,
+        data: { error: `External live models API returned HTTP ${directResp.status}`, models: [], total: 0 },
+      };
+    }
+
+    return {
+      ok: true,
+      data: normalizeUpstreamModelsResponse(directJson as Record<string, unknown>, countryParam),
+    };
+  };
+
   const fetchExternalDicts = async () => {
+    const applyDictsData = (data: Record<string, unknown>) => {
+      setExternalDicts(prev => ({
+        country: Array.isArray(data.country) && data.country.length > 0 ? (data.country as string[]) : prev.country,
+        language: Array.isArray(data.language) && data.language.length > 0 ? (data.language as string[]) : prev.language,
+        tag: Array.isArray(data.tag) && data.tag.length > 0 ? (data.tag as string[]) : prev.tag,
+        sortBy: Array.isArray(data.sortBy) && data.sortBy.length > 0 ? (data.sortBy as string[]) : prev.sortBy,
+        gender: Array.isArray(data.gender) && data.gender.length > 0 ? (data.gender as string[]) : prev.gender,
+        profileEthnicity: Array.isArray(data.profileEthnicity) && data.profileEthnicity.length > 0 ? (data.profileEthnicity as string[]) : prev.profileEthnicity,
+        profileBodyType: Array.isArray(data.profileBodyType) && data.profileBodyType.length > 0 ? (data.profileBodyType as string[]) : prev.profileBodyType,
+        profileHairColor: Array.isArray(data.profileHairColor) && data.profileHairColor.length > 0 ? (data.profileHairColor as string[]) : prev.profileHairColor
+      }));
+    };
+
     try {
       const res = await fetch('/api/external-dicts');
-      if (!res.ok) return;
-      const data = await res.json();
-      setExternalDicts(prev => ({
-        country: Array.isArray(data.country) && data.country.length > 0 ? data.country : prev.country,
-        language: Array.isArray(data.language) && data.language.length > 0 ? data.language : prev.language,
-        tag: Array.isArray(data.tag) && data.tag.length > 0 ? data.tag : prev.tag,
-        sortBy: Array.isArray(data.sortBy) && data.sortBy.length > 0 ? data.sortBy : prev.sortBy,
-        gender: Array.isArray(data.gender) && data.gender.length > 0 ? data.gender : prev.gender,
-        profileEthnicity: Array.isArray(data.profileEthnicity) && data.profileEthnicity.length > 0 ? data.profileEthnicity : prev.profileEthnicity,
-        profileBodyType: Array.isArray(data.profileBodyType) && data.profileBodyType.length > 0 ? data.profileBodyType : prev.profileBodyType,
-        profileHairColor: Array.isArray(data.profileHairColor) && data.profileHairColor.length > 0 ? data.profileHairColor : prev.profileHairColor
-      }));
+      const ctype = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.ok && ctype.includes('application/json')) {
+        const data = await res.json();
+        applyDictsData(data);
+        return;
+      }
+    } catch {}
+
+    try {
+      const directRes = await fetch('https://go.whitetrafsa.com/api/dicts');
+      if (directRes.ok) {
+        const data = await directRes.json();
+        applyDictsData(data);
+      }
     } catch {}
   };
 
@@ -867,11 +998,12 @@ export default function App() {
       let userIdActive = false;
 
       if (shouldMergePair) {
-        const [countryRes, tagRes] = await Promise.all([
-          fetch(`/api/external-models?${buildParams(cfg.modelsCountry, '', 400)}`),
-          fetch(`/api/external-models?${buildParams('', cfg.tag, 105)}`)
+        const [countryBatch, tagBatch] = await Promise.all([
+          fetchModelsBatchWithFallback(buildParams(cfg.modelsCountry, '', 400), cfg.modelsCountry),
+          fetchModelsBatchWithFallback(buildParams('', cfg.tag, 105), '')
         ]);
-        const [countryData, tagData] = await Promise.all([countryRes.json(), tagRes.json()]);
+        const countryData = countryBatch.data;
+        const tagData = tagBatch.data;
         const mergedRaw = [
           ...(Array.isArray(countryData.models) ? countryData.models : []),
           ...(Array.isArray(tagData.models) ? tagData.models : [])
@@ -885,9 +1017,12 @@ export default function App() {
         totalCount = Math.max(Number(countryData.total) || 0, Number(tagData.total) || 0, mappedModels.length);
         userIdActive = Boolean(countryData.userIdConfigured || tagData.userIdConfigured);
       } else {
-        const res = await fetch(`/api/external-models?${buildParams(cfg.modelsCountry, cfg.tag)}`);
-        const data = await res.json();
-        if (!res.ok || !Array.isArray(data.models)) {
+        const batch = await fetchModelsBatchWithFallback(
+          buildParams(cfg.modelsCountry, cfg.tag),
+          cfg.modelsCountry
+        );
+        const data = batch.data;
+        if (!batch.ok || !Array.isArray(data.models)) {
           setExternalModelsError(data.error || 'Could not load live models feed.');
           return;
         }
@@ -931,7 +1066,7 @@ export default function App() {
     setSyncAllProgress(null);
 
     try {
-      const buildBatchUrl = (offsetVal: number) => {
+      const buildBatchQuery = (offsetVal: number) => {
         const qs = new URLSearchParams();
         qs.set('limit', '400');
         if (offsetVal > 0) qs.set('offset', String(offsetVal));
@@ -947,15 +1082,15 @@ export default function App() {
             if (key && !qs.has(key)) qs.set(key, val);
           });
         }
-        return `/api/external-models?${qs.toString()}`;
+        return qs.toString();
       };
 
       // Wave 0: immediate first 400 models so page displays right away
-      const firstResp = await fetch(buildBatchUrl(0));
-      const firstData = await firstResp.json();
+      const firstBatch = await fetchModelsBatchWithFallback(buildBatchQuery(0), cfg.modelsCountry);
+      const firstData = firstBatch.data;
       if (syncSessionIdRef.current !== mySessionId) return;
 
-      if (!firstResp.ok || !Array.isArray(firstData.models)) {
+      if (!firstBatch.ok || !Array.isArray(firstData.models)) {
         setExternalModelsError(firstData.error || 'Could not sync live models.');
         return;
       }
@@ -997,8 +1132,8 @@ export default function App() {
 
         const waveResults = await Promise.all(
           offsets.map(o =>
-            fetch(buildBatchUrl(o))
-              .then(r => (r.ok ? r.json() : { models: [] }))
+            fetchModelsBatchWithFallback(buildBatchQuery(o), cfg.modelsCountry)
+              .then(res => (res.ok ? res.data : { models: [] }))
               .catch(() => ({ models: [] }))
           )
         );

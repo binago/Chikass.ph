@@ -284,10 +284,47 @@ const INITIAL_MODELS: ModelAccount[] = [
       '/src/assets/images/thumb_vlog_2_1795853149646.jpg'
     ],
     withdrawalRequests: []
+  },
+  {
+    id: 'm7',
+    stageName: 'Chesca Smith',
+    realName: 'Chesca Smith',
+    password: 'password123',
+    gcashNumber: '09176669988',
+    age: 22,
+    balance: 500,
+    tokensReceived: 75,
+    isPrivate: false,
+    isUpgraded: true,
+    isOnline: true,
+    status: 'Active',
+    profilePic: MODEL_ONLINE_PROMO_PIC,
+    album: [
+      '/src/assets/images/thumb_vlog_1_1795853149169.jpg',
+      '/src/assets/images/thumb_vlog_3_1795853150336.jpg'
+    ],
+    withdrawalRequests: []
   }
 ];
 
 const INITIAL_VIDEOS: VideoItem[] = [
+  {
+    id: 'chesca_video_1',
+    title: '🔴 [FREE LIVE] Live Dance & Chat with Chesca Smith • Send Tokens 🪙',
+    creator: 'Chesca Smith',
+    views: '210K',
+    timeAgo: 'Live Now',
+    duration: 'LIVE',
+    category: 'Live Models',
+    thumbnail: '/src/assets/images/thumb_vlog_3_1795853150336.jpg',
+    avatar: MODEL_ONLINE_PROMO_PIC,
+    likes: '32.1K',
+    isVerified: true,
+    isHot: true,
+    isLiveModel: true,
+    isPrivateModel: false,
+    description: 'Chesca Smith is live streaming now for free! Libreng panonood, mag-chat at mag-gift ng tokens (1 Token = ₱5 kay model).'
+  },
   {
     id: '1',
     title: '🔒 [PRIVATE LIVE] 1-on-1 VIP Video Call (15M / ₱150 or Private Solo 1H / ₱500) with Mitz Chesca 🔴',
@@ -663,9 +700,12 @@ export default function App() {
                 profilePic: m.profilePic || JUANNA_MEL_ABUYAN_PIC
               };
             }
-            return m.profilePic === MODEL_ONLINE_PROMO_PIC ? { ...m, profilePic: '' } : m;
+            return {
+              ...m,
+              profilePic: m.profilePic || m.liveScanPic || MODEL_ONLINE_PROMO_PIC
+            };
           });
-          for (const defaultId of ['m4', 'm5', 'm6']) {
+          for (const defaultId of ['m4', 'm5', 'm6', 'm7']) {
             const defaultModel = INITIAL_MODELS.find(im => im.id === defaultId);
             if (defaultModel && !migrated.some((m: ModelAccount) => m.id === defaultId)) {
               migrated.push(defaultModel);
@@ -8830,14 +8870,27 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="relative aspect-video max-h-[55dvh] w-full bg-black flex items-center justify-center">
-                        <HlsLivePlayer
-                          streamUrl={adminWatchModel.streamUrl}
-                          fallbackImage={adminWatchModel.profilePic || MODEL_ONLINE_PROMO_PIC}
-                          alt={adminWatchModel.stageName}
-                          fitMode={adminWatchFit}
-                          className="w-full h-full"
-                        />
+                      <div className="grid grid-cols-1 lg:grid-cols-12 bg-black border-t border-[#242e44]">
+                        <div className="lg:col-span-7 relative aspect-video max-h-[55dvh] w-full bg-black flex items-center justify-center">
+                          <HlsLivePlayer
+                            streamUrl={adminWatchModel.streamUrl}
+                            fallbackImage={adminWatchModel.profilePic || MODEL_ONLINE_PROMO_PIC}
+                            alt={adminWatchModel.stageName}
+                            fitMode={adminWatchFit}
+                            className="w-full h-full"
+                          />
+                        </div>
+                        <div className="lg:col-span-5 p-3 bg-[#0f131c] border-t lg:border-t-0 lg:border-l border-[#242e44]">
+                          <LiveStreamChat
+                            roomName={adminWatchModel.stageName}
+                            currentUserName="Admin Edwin"
+                            currentUserRole="model"
+                            isAuthenticated={true}
+                            title={`Admin Live Chat — ${adminWatchModel.stageName}`}
+                            subtitle="Talk to models & users in real-time chat"
+                            compact
+                          />
+                        </div>
                       </div>
                     </div>
                   )}

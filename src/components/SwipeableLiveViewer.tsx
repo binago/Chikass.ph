@@ -3,11 +3,13 @@ import {
   CheckCircle,
   ChevronDown,
   ChevronUp,
+  Clock,
   Coins,
   Eye,
   EyeOff,
   Gift,
   Heart,
+  Lock,
   Maximize,
   Maximize2,
   MessageSquare,
@@ -71,6 +73,8 @@ interface SwipeableLiveViewerProps {
   chatRole: 'user' | 'model';
   isAuthenticated: boolean;
   latestGiftEvent: { id: string; text: string; senderName: string } | null;
+  freePreviewSecondsLeft?: number | null;
+  onOpenAvailModal?: () => void;
 }
 
 export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
@@ -93,6 +97,8 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
   chatRole,
   isAuthenticated,
   latestGiftEvent,
+  freePreviewSecondsLeft = null,
+  onOpenAvailModal,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -377,6 +383,21 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            {typeof freePreviewSecondsLeft === 'number' && (
+              <button
+                type="button"
+                onClick={onOpenAvailModal}
+                className={`px-2 h-8 rounded-full text-[10px] font-black border flex items-center gap-1 tabular-nums cursor-pointer ${
+                  freePreviewSecondsLeft <= 5
+                    ? 'bg-rose-600 border-rose-300 text-white animate-pulse'
+                    : 'bg-amber-500/90 border-amber-300 text-black'
+                }`}
+                title="15s Free Watch Timer — Mag-avail para matanggal ang oras"
+              >
+                <Clock className="w-3 h-3" />
+                <span>{freePreviewSecondsLeft}s</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleEnlargeScreen}
@@ -562,6 +583,21 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
               </button>
 
               <div className="flex items-center gap-1.5">
+                {typeof freePreviewSecondsLeft === 'number' && (
+                  <button
+                    type="button"
+                    onClick={onOpenAvailModal}
+                    className={`min-h-[44px] px-3 rounded-full text-xs font-black border flex items-center gap-1.5 tabular-nums cursor-pointer shadow-lg ${
+                      freePreviewSecondsLeft <= 5
+                        ? 'bg-rose-600 border-rose-300 text-white animate-pulse'
+                        : 'bg-amber-500 border-amber-300 text-black'
+                    }`}
+                    title="Mag-avail para matanggal ang 15s timer"
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>{freePreviewSecondsLeft}s Free</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setFitMode((m) => (m === 'contain' ? 'cover' : 'contain'))}
@@ -725,6 +761,25 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                     + Buy
                   </span>
                 </button>
+
+                {/* 15s Free Watch Countdown (Removed automatically once user avails) */}
+                {typeof freePreviewSecondsLeft === 'number' && (
+                  <button
+                    type="button"
+                    onClick={onOpenAvailModal}
+                    className={`flex items-center gap-1.5 px-2.5 sm:px-3 h-10 rounded-full text-[11px] sm:text-xs font-black border cursor-pointer shadow-lg transition-colors tabular-nums whitespace-nowrap ${
+                      freePreviewSecondsLeft <= 5
+                        ? 'bg-rose-600/95 hover:bg-rose-500 border-rose-300 text-white animate-pulse'
+                        : 'bg-amber-500/95 hover:bg-amber-400 border-amber-200 text-black'
+                    }`}
+                    title="15s libreng panonood — Mag-avail sa model para matanggal ang oras"
+                  >
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span>{freePreviewSecondsLeft}s</span>
+                    <span className="hidden md:inline font-bold">· Unlock</span>
+                    <Lock className="w-3 h-3 hidden sm:inline shrink-0" />
+                  </button>
+                )}
 
                 {/* Close */}
                 <button

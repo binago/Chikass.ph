@@ -7,7 +7,7 @@ import {
   Globe, PhoneCall, Lock, Unlock, CreditCard, UserPlus, ShieldAlert, Wallet,
   Settings, DollarSign, ArrowUpRight, Check, AlertCircle, KeyRound, Users,
   Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home, Camera, RefreshCw,
-  Coins, Gift, Sparkles, Maximize2, Minimize2
+  Coins, Gift, Sparkles, Maximize2, Minimize2, Clock
 } from 'lucide-react';
 import { PromoterPortalWorkspace } from './components/PromoterPortalWorkspace';
 import { LiveStreamChat } from './components/LiveStreamChat';
@@ -162,6 +162,7 @@ interface MaleUser {
   tokens?: number;
   isRegistered: boolean;
   profilePic: string;
+  hasVipPass?: boolean;
 }
 
 const INITIAL_MODELS: ModelAccount[] = [
@@ -392,9 +393,33 @@ const CATEGORIES = [
   '🎮 Gaming'
 ];
 
+const FREE_WATCH_LIMIT_SECONDS = 15;
+
 export default function App() {
   const [isAgeVerified, setIsAgeVerified] = useState(false);
-  const [hasAvailVideoCall, setHasAvailVideoCall] = useState(false);
+  const [hasAvailVideoCall, setHasAvailVideoCall] = useState<boolean>(() => {
+    try {
+      const isModelSession = Boolean(localStorage.getItem('chikas_logged_in_model_id'));
+      if (isModelSession) return false;
+      return localStorage.getItem('chikas_vip_unlocked') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [freePreviewSecondsLeft, setFreePreviewSecondsLeft] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('chikas_free_preview_seconds');
+      if (saved !== null) {
+        const parsed = parseInt(saved, 10);
+        if (!Number.isNaN(parsed)) {
+          return Math.max(0, Math.min(FREE_WATCH_LIMIT_SECONDS, parsed));
+        }
+      }
+    } catch {}
+    return FREE_WATCH_LIMIT_SECONDS;
+  });
+  const [isPreviewLockedModalOpen, setIsPreviewLockedModalOpen] = useState(false);
+  const [lockedTargetModel, setLockedTargetModel] = useState<ModelAccount | null>(null);
   
   // Male User Account State & Registered Users List (Persisted in localStorage)
   const [maleUser, setMaleUser] = useState<MaleUser>(() => {
@@ -2000,7 +2025,7 @@ export default function App() {
     }
 
     const updatedBalance = maleUser.balanceCredit - 150;
-    const updatedUser: MaleUser = { ...maleUser, balanceCredit: updatedBalance };
+    const updatedUser: MaleUser = { ...maleUser, balanceCredit: updatedBalance, hasVipPass: true };
     const normalized = updatedUser.username.trim().replace(/^@/, '').toLowerCase();
     const nextUsers = registeredUsers.some(u => u.username.trim().replace(/^@/, '').toLowerCase() === normalized)
       ? registeredUsers.map(u => u.username.trim().replace(/^@/, '').toLowerCase() === normalized ? updatedUser : u)
@@ -2011,7 +2036,10 @@ export default function App() {
     try {
       localStorage.setItem('chikas_registered_users', JSON.stringify(nextUsers));
       localStorage.setItem('chikas_active_male_user', JSON.stringify(updatedUser));
+      localStorage.setItem('chikas_vip_unlocked', 'true');
     } catch {}
+    setHasAvailVideoCall(true);
+    setIsPreviewLockedModalOpen(false);
 
     if (randomMatch.modelRef) {
       const targetModelId = randomMatch.modelRef.id;
@@ -2096,6 +2124,94 @@ export default function App() {
       }
     } catch {}
   }, [loggedInModelId]);
+
+  const isTrialLocked = !hasAvailVideoCall && !loggedInModelId && freePreviewSecondsLeft <= 0;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('chikas_free_preview_seconds', String(freePreviewSecondsLeft));
+    } catch {}
+  }, [freePreviewSecondsLeft]);
+
+  useEffect(() => {
+    try {
+      if (hasAvailVideoCall) {
+        localStorage.setItem('chikas_vip_unlocked', 'true');
+      } else {
+        localStorage.removeItem('chikas_vip_unlocked');
+      }
+    } catch {}
+  }, [hasAvailVideoCall]);
+
+  // 15-second free watch countdown: only active while watching a model before availing.
+  // Automatically closes the video at 0s and temporarily locks models until user avails.
+  useEffect(() => {
+    if (!isAgeVerified || hasAvailVideoCall || loggedInModelId || !activeVideo) return;
+
+    if (freePreviewSecondsLeft <= 0) {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+      setActiveVideo(null);
+      setIsGiftDrawerOpen(false);
+      setIsPreviewLockedModalOpen(true);
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      setFreePreviewSecondsLeft((prev) => {
+        const next = Math.max(0, prev - 1);
+        try {
+          localStorage.setItem('chikas_free_preview_seconds', String(next));
+        } catch {}
+        if (next <= 0) {
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+          }
+          setActiveVideo(null);
+          setIsGiftDrawerOpen(false);
+          setIsPreviewLockedModalOpen(true);
+          setToastNotice({
+            text: 'Natapos na ang 15s libreng panonood! Mag-avail sa model para ma-unlock at matanggal ang oras.',
+            type: 'error',
+          });
+        }
+        return next;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [isAgeVerified, hasAvailVideoCall, loggedInModelId, activeVideo, freePreviewSecondsLeft]);
+
+  const openModelStream = (video: VideoItem, preferredModel?: ModelAccount) => {
+    const matchedModel =
+      preferredModel ||
+      modelsList.find(
+        (m) =>
+          m.stageName.toLowerCase() === video.creator.toLowerCase() ||
+          m.realName.toLowerCase() === video.creator.toLowerCase()
+      ) ||
+      externalModelsList.find(
+        (m) => m.stageName.toLowerCase() === video.creator.toLowerCase()
+      );
+
+    if (video.isPrivateModel && !hasAvailVideoCall) {
+      handleAvailVideoCall(matchedModel);
+      return;
+    }
+
+    if (isTrialLocked) {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+      setActiveVideo(null);
+      setLockedTargetModel(matchedModel || null);
+      setIsPreviewLockedModalOpen(true);
+      return;
+    }
+
+    setActiveVideo(video);
+  };
 
   const handleAddVideoAd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -2965,7 +3081,7 @@ export default function App() {
     }
 
     const updatedBalance = maleUser.balanceCredit - cost;
-    const updatedUser: MaleUser = { ...maleUser, balanceCredit: updatedBalance };
+    const updatedUser: MaleUser = { ...maleUser, balanceCredit: updatedBalance, hasVipPass: true };
     const normalized = updatedUser.username.trim().replace(/^@/, '').toLowerCase();
     const nextUsers = registeredUsers.some(u => u.username.trim().replace(/^@/, '').toLowerCase() === normalized)
       ? registeredUsers.map(u => u.username.trim().replace(/^@/, '').toLowerCase() === normalized ? updatedUser : u)
@@ -2976,8 +3092,10 @@ export default function App() {
     try {
       localStorage.setItem('chikas_registered_users', JSON.stringify(nextUsers));
       localStorage.setItem('chikas_active_male_user', JSON.stringify(updatedUser));
+      localStorage.setItem('chikas_vip_unlocked', 'true');
     } catch {}
     setHasAvailVideoCall(true);
+    setIsPreviewLockedModalOpen(false);
     setIsVideoCallModalOpen(false);
     
     setModelsList(prev => prev.map(m => {
@@ -2987,23 +3105,28 @@ export default function App() {
       return m;
     }));
 
-    const matchedLiveVideo = INITIAL_VIDEOS.find(v => v.creator === selectedModel.stageName) || {
-      id: `model_stream_${selectedModel.id}`,
-      title: `🔒 [PRIVATE LIVE] 1-on-1 VIP Video Call (15M / ₱150 or Private Solo 1H / ₱500) with ${selectedModel.stageName} 🔴`,
-      creator: selectedModel.stageName,
-      views: '1.2K',
-      timeAgo: 'Live Now',
-      duration: 'LIVE',
-      category: 'Private Model',
-      thumbnail: selectedModel.profilePic || MODEL_ONLINE_PROMO_PIC,
-      avatar: selectedModel.profilePic || MODEL_ONLINE_PROMO_PIC,
-      likes: '1.8K',
-      isVerified: true,
-      isHot: true,
-      isLiveModel: true,
-      isPrivateModel: true,
-      description: `${selectedModel.stageName} is a Private Model. Unlocked & ready for 1-on-1 clear HD live stream.`
-    };
+    const matchedLiveVideo =
+      videoByCreatorMap.get(selectedModel.stageName.toLowerCase()) ||
+      INITIAL_VIDEOS.find(v => v.creator === selectedModel.stageName) || {
+        id: `model_stream_${selectedModel.id}`,
+        title: selectedModel.isPrivate
+          ? `🔒 [PRIVATE LIVE] 1-on-1 VIP Video Call (15M / ₱150 or Private Solo 1H / ₱500) with ${selectedModel.stageName} 🔴`
+          : `🔴 [LIVE UNLOCKED] Watch ${selectedModel.stageName} Unlimited 🔴`,
+        creator: selectedModel.stageName,
+        views: '1.2K',
+        timeAgo: 'Live Now',
+        duration: 'LIVE',
+        category: selectedModel.isPrivate ? 'Private Model' : 'Live Model',
+        thumbnail: selectedModel.profilePic || MODEL_ONLINE_PROMO_PIC,
+        avatar: selectedModel.profilePic || MODEL_ONLINE_PROMO_PIC,
+        likes: '1.8K',
+        isVerified: true,
+        isHot: true,
+        isLiveModel: true,
+        isPrivateModel: Boolean(selectedModel.isPrivate),
+        streamUrl: selectedModel.streamUrl,
+        description: `${selectedModel.stageName} is now unlocked & ready for unlimited HD live watching.`
+      };
     setActiveVideo(matchedLiveVideo);
 
     showToast(`Paid ₱${cost} (${durationText}) for ${selectedModel.stageName}! Remaining Credit: ₱${updatedBalance}.00.`, 'success');
@@ -3032,7 +3155,8 @@ export default function App() {
       fullName: cleanFullName,
       gcashNumber: cleanGcash,
       balanceCredit: 0,
-      isRegistered: true
+      isRegistered: true,
+      hasVipPass: false
     };
     const nextRegisteredUsers = [
       registeredUser,
@@ -3040,9 +3164,11 @@ export default function App() {
     ];
     setMaleUser(registeredUser);
     setRegisteredUsers(nextRegisteredUsers);
+    setHasAvailVideoCall(false);
     try {
       localStorage.setItem('chikas_registered_users', JSON.stringify(nextRegisteredUsers));
       localStorage.setItem('chikas_active_male_user', JSON.stringify(registeredUser));
+      localStorage.removeItem('chikas_vip_unlocked');
     } catch {}
     stopModelLiveStream();
     setLoggedInModelId(null);
@@ -3101,6 +3227,7 @@ export default function App() {
       localStorage.setItem('chikas_models_list', JSON.stringify(nextModels));
       localStorage.setItem('chikas_logged_in_model_id', newModel.id);
       localStorage.removeItem('chikas_active_male_user');
+      localStorage.removeItem('chikas_vip_unlocked');
     } catch {}
     stopLiveScanCamera();
     setMaleUser({
@@ -3142,7 +3269,9 @@ export default function App() {
       profilePic: ''
     });
     stopModelLiveStream();
+    try { localStorage.removeItem('chikas_vip_unlocked'); } catch {}
     setHasAvailVideoCall(false);
+    setActiveVideo(null);
     setLoggedInModelId(null);
     setIsModelDashboardOpen(false);
     setIsProfileMenuOpen(false);
@@ -3187,8 +3316,17 @@ export default function App() {
       if (foundUser) {
         stopModelLiveStream();
         const activeUser = { ...foundUser, isRegistered: true };
+        const userHasVip = Boolean(activeUser.hasVipPass);
         setMaleUser(activeUser);
         setRegisteredUsers(allUsers);
+        setHasAvailVideoCall(userHasVip);
+        try {
+          if (userHasVip) {
+            localStorage.setItem('chikas_vip_unlocked', 'true');
+          } else {
+            localStorage.removeItem('chikas_vip_unlocked');
+          }
+        } catch {}
         setLoggedInModelId(null);
         setIsModelDashboardOpen(false);
         setIsLoginModalOpen(false);
@@ -3219,6 +3357,7 @@ export default function App() {
           isRegistered: false,
           profilePic: ''
         });
+        try { localStorage.removeItem('chikas_vip_unlocked'); } catch {}
         setHasAvailVideoCall(false);
         setLoggedInModelId(foundModel.id);
         setIsLoginModalOpen(false);
@@ -4074,6 +4213,7 @@ export default function App() {
             const isOwnModelAccount = loggedInModelId === model.id;
             const isBlockedForFellowModel = loggedInModelId !== null && !isOwnModelAccount;
             const isPrivateHidden = Boolean(model.isPrivate && !hasAvailVideoCall && !isOwnModelAccount);
+            const isTrialCardLocked = Boolean(isTrialLocked && !isPrivateHidden && !isOwnModelAccount);
             const matchedVideo =
               videoByCreatorMap.get(model.stageName.toLowerCase()) ||
               videoByCreatorMap.get(model.realName.toLowerCase());
@@ -4096,8 +4236,11 @@ export default function App() {
                   }
                   if (model.isPrivate && !hasAvailVideoCall) {
                     handleAvailVideoCall(model);
+                  } else if (isTrialLocked) {
+                    setLockedTargetModel(model);
+                    setIsPreviewLockedModalOpen(true);
                   } else if (matchedVideo) {
-                    setActiveVideo(matchedVideo);
+                    openModelStream(matchedVideo, model);
                   } else {
                     handleAvailVideoCall(model);
                   }
@@ -4105,9 +4248,11 @@ export default function App() {
                 className={`group bg-[#131722] rounded-xl overflow-hidden border transition-all shadow-lg flex flex-col ${
                   isBlockedForFellowModel
                     ? 'border-[#232c3f] opacity-80 cursor-not-allowed'
-                    : model.isPrivate
-                      ? 'hover:bg-[#1a1829] border-purple-500/35 hover:border-pink-500 cursor-pointer'
-                      : 'hover:bg-[#1a2133] border-emerald-500/30 hover:border-emerald-400 cursor-pointer'
+                    : isTrialCardLocked
+                      ? 'hover:bg-[#1a1829] border-amber-500/40 hover:border-pink-500 cursor-pointer'
+                      : model.isPrivate
+                        ? 'hover:bg-[#1a1829] border-purple-500/35 hover:border-pink-500 cursor-pointer'
+                        : 'hover:bg-[#1a2133] border-emerald-500/30 hover:border-emerald-400 cursor-pointer'
                 }`}
               >
                 <div className="relative aspect-video bg-[#0b0e17] overflow-hidden flex items-center justify-center">
@@ -4120,14 +4265,27 @@ export default function App() {
                       <span className="text-[9px] text-pink-300 font-semibold mt-0.5 leading-tight">Hidden • Avail VIP to Watch</span>
                     </div>
                   ) : model.profilePic ? (
-                    <img
-                      src={model.profilePic}
-                      alt={model.stageName}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                      referrerPolicy="no-referrer"
-                    />
+                    <>
+                      <img
+                        src={model.profilePic}
+                        alt={model.stageName}
+                        loading="lazy"
+                        decoding="async"
+                        className={`w-full h-full object-cover transition-transform ${
+                          isTrialCardLocked ? 'blur-sm brightness-50 scale-105' : 'group-hover:scale-105'
+                        }`}
+                        referrerPolicy="no-referrer"
+                      />
+                      {isTrialCardLocked && (
+                        <div className="absolute inset-0 bg-black/65 backdrop-blur-[2px] flex flex-col items-center justify-center p-2 text-center z-10">
+                          <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 to-pink-600 text-white flex items-center justify-center shadow-lg mb-1">
+                            <Lock className="w-4 h-4" />
+                          </div>
+                          <span className="text-[10px] font-black text-white leading-tight">🔒 Temporary Lock</span>
+                          <span className="text-[9px] text-amber-300 font-semibold mt-0.5 leading-tight">15s Free Watch Ended • Avail</span>
+                        </div>
+                      )}
+                    </>
                   ) : (
                     <div className="flex flex-col items-center justify-center text-slate-400 p-2 text-center">
                       <User className="w-8 h-8 text-pink-400 mb-1" />
@@ -4146,9 +4304,11 @@ export default function App() {
                   <span className={`absolute top-1.5 right-1.5 text-[8px] font-extrabold px-1.5 py-0.5 rounded shadow z-20 ${
                     model.isPrivate 
                       ? 'bg-purple-900/95 text-purple-200 border border-purple-500/50' 
-                      : 'bg-emerald-900/95 text-emerald-200 border border-emerald-500/50'
+                      : isTrialCardLocked
+                        ? 'bg-amber-900/95 text-amber-200 border border-amber-400/50'
+                        : 'bg-emerald-900/95 text-emerald-200 border border-emerald-500/50'
                   }`}>
-                    {model.isPrivate ? '🔒 Private' : '🪙 Free Live'}
+                    {model.isPrivate ? '🔒 Private' : isTrialCardLocked ? '🔒 Locked' : '🪙 Free Live'}
                   </span>
 
                   {/* Country Badge (for live API feeds) */}
@@ -4170,7 +4330,11 @@ export default function App() {
                       {isPrivateHidden ? `VIP • ${model.stageName}` : model.stageName}
                     </h4>
                     <span className="text-[10px] text-pink-400 block truncate">
-                      {model.isPrivate ? '🔒 15M/₱150 • 1H/₱500' : '🔴 FREE • Gift Tokens 🪙'}
+                      {model.isPrivate
+                        ? '🔒 15M/₱150 • 1H/₱500'
+                        : isTrialCardLocked
+                          ? '🔒 Avail to Unlock Watching'
+                          : '🔴 FREE • Gift Tokens 🪙'}
                     </span>
                   </div>
                   {isOwnModelAccount ? (
@@ -4184,6 +4348,11 @@ export default function App() {
                   ) : model.isPrivate ? (
                     <button className={`px-2 py-1 rounded text-[10px] font-bold shrink-0 shadow text-white ${hasAvailVideoCall ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-pink-600 hover:bg-pink-500'}`}>
                       {hasAvailVideoCall ? 'Watch VIP' : 'Avail VIP'}
+                    </button>
+                  ) : isTrialCardLocked ? (
+                    <button className="bg-gradient-to-r from-amber-500 to-pink-600 hover:opacity-95 text-white px-2 py-1 rounded text-[10px] font-bold shrink-0 shadow flex items-center gap-1">
+                      <Lock className="w-2.5 h-2.5" />
+                      <span>Unlock</span>
                     </button>
                   ) : (
                     <button className="bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-1 rounded text-[10px] font-bold shrink-0 shadow flex items-center gap-1">
@@ -4204,6 +4373,28 @@ export default function App() {
                     <span className="text-[11px] sm:text-xs text-emerald-400 font-bold bg-emerald-500/10 px-2.5 sm:px-3 py-1 rounded-full border border-emerald-500/30 truncate tabular-nums">
                       {(externalModelsTotal > 0 ? externalModelsTotal : simulatedLiveCount).toLocaleString()} Models Broadcasting Live
                     </span>
+                    {!loggedInModelId && (
+                      hasAvailVideoCall ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2.5 py-1 rounded-full">
+                          <Unlock className="w-3 h-3" />
+                          <span>Unlimited Watching Unlocked</span>
+                        </span>
+                      ) : isTrialLocked ? (
+                        <button
+                          type="button"
+                          onClick={() => setIsPreviewLockedModalOpen(true)}
+                          className="inline-flex items-center gap-1 text-[11px] font-black bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 px-2.5 py-1 rounded-full cursor-pointer transition-colors"
+                        >
+                          <Lock className="w-3 h-3" />
+                          <span>Temporarily Locked · Avail to Watch</span>
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-black bg-amber-500/15 border border-amber-500/40 text-amber-300 px-2.5 py-1 rounded-full tabular-nums">
+                          <Clock className="w-3 h-3" />
+                          <span>Free Watch Timer: {freePreviewSecondsLeft}s</span>
+                        </span>
+                      )
+                    )}
                     {isSyncingAllModels && syncAllProgress ? (
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 px-2.5 py-1 rounded-full tabular-nums">
                         <RefreshCw className="w-3 h-3 animate-spin" />
@@ -4372,12 +4563,20 @@ export default function App() {
               {showFreeLiveSection && (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-black">
-                        🔴 Live Models (Free to Watch)
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`px-2.5 py-1 rounded-lg border text-xs font-black ${
+                        isTrialLocked
+                          ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                          : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      }`}>
+                        {isTrialLocked ? '🔒 Live Models (Temporarily Locked)' : '🔴 Live Models (Free 15s Preview)'}
                       </span>
                       <span className="text-[11px] text-slate-400">
-                        Libre panoorin full-screen • Mag-chat at mag-gift ng Tokens (₱10 buy / ₱5 model value)
+                        {hasAvailVideoCall
+                          ? '✅ Unlocked! Walang oras at malayang makapanood • Mag-chat at mag-gift ng Tokens'
+                          : isTrialLocked
+                            ? 'Natapos na ang 15s libreng panonood. Mag-avail sa model para ma-unlock at matanggal ang oras.'
+                            : `Libre pang panoorin sa unang bukas (${freePreviewSecondsLeft}s natitira) — Mag-avail para matanggal ang oras.`}
                       </span>
                     </div>
                     <span className="text-[11px] font-bold text-emerald-400 tabular-nums">
@@ -4488,7 +4687,11 @@ export default function App() {
             <div className="min-w-0">
               <h2 className="text-lg sm:text-xl lg:text-2xl font-extrabold text-white">Featured Videos & Streams</h2>
               <p className="text-xs text-slate-400">
-                {hasAvailVideoCall ? 'VIP Unlocked: Full HD Clear Previews' : '🔒 Private Models are hidden until availed • Free Live Models are clear & open'}
+                {hasAvailVideoCall
+                  ? 'VIP Unlocked: Unlimited HD Clear Watching (Timer Removed)'
+                  : isTrialLocked
+                    ? '🔒 Temporarily Locked after 15s Free Watch — Avail to Unlock All Models'
+                    : `⏱️ ${freePreviewSecondsLeft}s Free Watch on First Open • Mag-avail para matanggal ang oras`}
               </p>
             </div>
           </div>
@@ -4516,19 +4719,14 @@ export default function App() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
               {filteredVideos.slice(0, visibleFeaturedCount).map(video => {
                 const isBlurred = Boolean(video.isPrivateModel && !hasAvailVideoCall);
+                const isTrialStreamLocked = Boolean(isTrialLocked && !video.isPrivateModel);
                 const matchingModel = modelsList.find(m => m.stageName === video.creator);
                 const isModelOnline = matchingModel ? matchingModel.isOnline : true;
 
                 return (
                   <div 
                     key={video.id}
-                    onClick={() => {
-                      if (isBlurred) {
-                        handleAvailVideoCall(matchingModel);
-                      } else {
-                        setActiveVideo(video);
-                      }
-                    }}
+                    onClick={() => openModelStream(video, matchingModel)}
                     className="group bg-[#131722] hover:bg-[#181d2a] rounded-2xl overflow-hidden border border-[#222a3d] hover:border-[#ff007f]/50 transition-all duration-300 shadow-lg cursor-pointer flex flex-col relative"
                   >
                     {/* Thumbnail Container: Private Models hidden completely when unpaid */}
@@ -4539,9 +4737,33 @@ export default function App() {
                           alt={video.title} 
                           loading="lazy"
                           decoding="async"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          className={`w-full h-full object-cover transition-transform duration-500 ${
+                            isTrialStreamLocked ? 'blur-sm brightness-50 scale-105' : 'group-hover:scale-105'
+                          }`}
                           referrerPolicy="no-referrer"
                         />
+                      )}
+
+                      {isTrialStreamLocked && (
+                        <div className="absolute inset-0 bg-black/65 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center z-10 gap-2">
+                          <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-amber-500 to-pink-600 text-white flex items-center justify-center shadow-lg">
+                            <Lock className="w-5 h-5" />
+                          </div>
+                          <span className="text-xs font-black text-white">🔒 Temporary Lock • 15s Ended</span>
+                          <p className="text-[10px] text-amber-200 max-w-[220px] leading-tight">
+                            Mag-avail sa model para matanggal ang oras at malayang makapanood.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openModelStream(video, matchingModel);
+                            }}
+                            className="mt-0.5 px-3 py-1.5 bg-gradient-to-r from-amber-500 to-pink-600 text-white text-[11px] font-extrabold rounded-lg shadow hover:opacity-95 cursor-pointer"
+                          >
+                            Avail to Unlock 🔓
+                          </button>
+                        </div>
                       )}
 
                       {/* Opaque VIP Veil for unpaid Private Models */}
@@ -4632,7 +4854,7 @@ export default function App() {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setActiveVideo(video);
+                              openModelStream(video, matchingModel);
                             }}
                             className="text-[11px] font-bold px-2.5 py-1 rounded bg-[#1e2638] hover:bg-[#28334b] border border-cyan-500/40 text-cyan-300 flex items-center gap-1 cursor-pointer"
                           >
@@ -4643,12 +4865,7 @@ export default function App() {
                             <button 
                               onClick={(e) => { 
                                 e.stopPropagation(); 
-                                if (hasAvailVideoCall) {
-                                  setActiveVideo(video);
-                                } else {
-                                  if (matchingModel) setSelectedModel(matchingModel);
-                                  handleAvailVideoCall(); 
-                                }
+                                openModelStream(video, matchingModel);
                               }}
                               className={`text-[11px] font-bold px-2.5 py-1 rounded text-white hover:opacity-95 shadow cursor-pointer ${
                                 hasAvailVideoCall
@@ -4662,12 +4879,25 @@ export default function App() {
                             <button 
                               onClick={(e) => { 
                                 e.stopPropagation(); 
-                                setActiveVideo(video);
+                                openModelStream(video, matchingModel);
                               }}
-                              className="text-[11px] font-bold px-2.5 py-1 rounded bg-gradient-to-r from-amber-500 to-yellow-500 text-black hover:opacity-95 shadow cursor-pointer flex items-center gap-1"
+                              className={`text-[11px] font-bold px-2.5 py-1 rounded hover:opacity-95 shadow cursor-pointer flex items-center gap-1 ${
+                                isTrialStreamLocked
+                                  ? 'bg-gradient-to-r from-amber-500 to-pink-600 text-white'
+                                  : 'bg-gradient-to-r from-amber-500 to-yellow-500 text-black'
+                              }`}
                             >
-                              <Coins className="w-3 h-3" />
-                              <span>Gift Token</span>
+                              {isTrialStreamLocked ? (
+                                <>
+                                  <Lock className="w-3 h-3" />
+                                  <span>Unlock</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Coins className="w-3 h-3" />
+                                  <span>Gift Token</span>
+                                </>
+                              )}
                             </button>
                           )}
                         </div>
@@ -4894,15 +5124,20 @@ export default function App() {
 
             <div className="space-y-4">
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">Choose Private Model (VIP Paid Only)</label>
+                <label className="text-xs font-bold text-slate-300">Choose Model to Avail & Unlock All Streams</label>
                 <select 
                   value={selectedModel.stageName}
                   onChange={(e) => {
-                    const m = modelsList.find(item => item.stageName === e.target.value);
+                    const m = [...modelsList, ...externalModelsList].find(item => item.stageName === e.target.value);
                     if (m) setSelectedModel(m);
                   }}
                   className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white focus:outline-none focus:border-pink-500"
                 >
+                  {!selectedModel.isPrivate && (
+                    <option value={selectedModel.stageName}>
+                      🔴 {selectedModel.stageName} (Live Model · Unlock Unlimited)
+                    </option>
+                  )}
                   {[...modelsList]
                     .filter(m => Boolean(m.isPrivate))
                     .sort((a, b) => Number(b.isOnline) - Number(a.isOnline))
@@ -8217,7 +8452,7 @@ export default function App() {
           <SwipeableLiveViewer
             activeVideo={activeVideo}
             streams={swipeStreams}
-            onSelectVideo={(nextVideo) => setActiveVideo(nextVideo as VideoItem)}
+            onSelectVideo={(nextVideo) => openModelStream(nextVideo as VideoItem)}
             onClose={() => setActiveVideo(null)}
             matchingModelTokens={matchingModel?.tokensReceived ?? 0}
             userTokens={maleUser.tokens ?? 0}
@@ -8237,6 +8472,14 @@ export default function App() {
             chatRole={chatRole}
             isAuthenticated={isAuthed}
             latestGiftEvent={latestGiftEvent}
+            freePreviewSecondsLeft={!hasAvailVideoCall && !loggedInModelId ? freePreviewSecondsLeft : null}
+            onOpenAvailModal={() => {
+              if (document.fullscreenElement) {
+                document.exitFullscreen().catch(() => {});
+              }
+              setActiveVideo(null);
+              handleAvailVideoCall(matchingModel);
+            }}
           />
         );
       })()}
@@ -8574,6 +8817,97 @@ export default function App() {
             </div>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* TEMPORARY LOCK MODAL AFTER 15-SECOND FREE WATCH EXPIRES */}
+      {isPreviewLockedModalOpen && !hasAvailVideoCall && (
+        <div className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#121620] border-2 border-pink-500/50 rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
+            <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#0f131c] shrink-0">
+              <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                <Lock className="w-4 h-4 text-pink-400" />
+                <span>Temporary Lock · 15s Preview Ended</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsPreviewLockedModalOpen(false)}
+                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 sm:p-6 space-y-5 text-center overflow-y-auto">
+              <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-pink-600 via-rose-600 to-amber-500 mx-auto flex items-center justify-center shadow-xl shadow-pink-600/30">
+                <Lock className="w-8 h-8 text-white" />
+              </div>
+
+              <div className="space-y-2">
+                <h2 className="text-xl font-black text-white">
+                  Natapos na ang 15 Seconds Libreng Panonood
+                </h2>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Naka-lock muna pansamantala ang mga model hanggang hindi ka pa nag-aavail. Mag-avail na sa model para <strong className="text-emerald-400">matanggal ang oras</strong> at malayang makapanood nang walang limit!
+                </p>
+              </div>
+
+              {lockedTargetModel && (
+                <div className="flex items-center gap-3 bg-[#181f2e] border border-[#2a344b] rounded-xl p-3 text-left">
+                  {lockedTargetModel.profilePic ? (
+                    <img
+                      src={lockedTargetModel.profilePic}
+                      alt={lockedTargetModel.stageName}
+                      className="w-11 h-11 rounded-full object-cover border border-pink-500/50 shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="w-11 h-11 rounded-full bg-pink-600/20 flex items-center justify-center shrink-0">
+                      <User className="w-5 h-5 text-pink-400" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-black text-white truncate">{lockedTargetModel.stageName}</p>
+                    <p className="text-[11px] text-slate-400">Mag-avail para ma-unlock lahat ng models</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5 text-left">
+                <div className="bg-[#181d2a] border border-pink-500/30 rounded-xl p-3">
+                  <span className="text-[11px] font-bold text-slate-300 block">15 Minutes Call</span>
+                  <span className="text-base font-black text-pink-400">₱150</span>
+                </div>
+                <div className="bg-[#181d2a] border border-cyan-500/30 rounded-xl p-3">
+                  <span className="text-[11px] font-bold text-slate-300 block">Private Solo 1 Hour</span>
+                  <span className="text-base font-black text-cyan-400">₱500</span>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = lockedTargetModel || undefined;
+                    setIsPreviewLockedModalOpen(false);
+                    handleAvailVideoCall(target);
+                  }}
+                  className="w-full min-h-[46px] bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-95 text-white font-black py-3 rounded-xl text-xs sm:text-sm shadow-xl shadow-pink-600/30 cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <Unlock className="w-4 h-4" />
+                  <span>Avail sa Model para Ma-unlock</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPreviewLockedModalOpen(false)}
+                  className="w-full min-h-[42px] bg-[#1b2230] hover:bg-[#252f44] text-slate-300 font-bold py-2.5 rounded-xl text-xs cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

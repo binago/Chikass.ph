@@ -144,6 +144,7 @@ interface ModelAccount {
   isOnline: boolean;
   status: 'Active' | 'Pending Upgrade';
   profilePic: string;
+  avatarUrl?: string;
   liveScanPic?: string;
   album: string[];
   withdrawalRequests: { id: string; amount: number; status: 'Pending' | 'Paid'; date: string }[];
@@ -968,6 +969,7 @@ export default function App() {
       isOnline: true,
       status: 'Active',
       profilePic: item.snapshotUrl || item.avatarUrl || '',
+      avatarUrl: item.avatarUrl || item.snapshotUrl || '',
       album: [],
       withdrawalRequests: [],
       streamUrl: item.streamUrl || '',

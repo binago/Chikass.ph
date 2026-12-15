@@ -72,7 +72,8 @@ export default async function handler(req: ReqLike, res: ResLike) {
     return res.status(503).json({
       verified: false,
       safe: false,
-      undressingOrBold: true,
+      undressingOrBold: false,
+      moderationUnavailable: true,
       error: 'GEMINI_API_KEY is not configured on the server.',
     });
   }

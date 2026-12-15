@@ -82,7 +82,7 @@ export const PromoterPortalWorkspace: React.FC<PromoterPortalWorkspaceProps> = (
       {/* Studio Top Bar (Clean 3-zone header: Title — Official Link — Back/Close) */}
       <header className="flex items-center justify-between gap-4 px-5 sm:px-7 py-4 bg-gradient-to-r from-[#1B1E25] via-[#20242C] to-[#191C22] border-b border-[#323741]">
         <div className="flex items-center gap-3 min-w-0">
-          {mode === 'modal' && onBack && (
+          {onBack && (
             <button
               type="button"
               onClick={onBack}

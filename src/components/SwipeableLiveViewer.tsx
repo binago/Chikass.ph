@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCircle,
   ChevronDown,
   ChevronUp,
@@ -372,14 +373,29 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
 
         {/* Mini Top Controls */}
         <div className="relative z-20 flex items-center justify-between gap-1 p-2">
-          <div className="min-w-0 flex items-center gap-1.5 bg-black/60 backdrop-blur-md rounded-full pl-1 pr-2 py-0.5 border border-white/15">
-            <img
-              src={activeVideo.avatar}
-              alt={activeVideo.creator}
-              className="w-5 h-5 rounded-full object-cover shrink-0"
-              referrerPolicy="no-referrer"
-            />
-            <span className="text-[11px] font-bold text-white truncate">{activeVideo.creator}</span>
+          <div className="min-w-0 flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                onCloseGiftDrawer();
+                onClose();
+              }}
+              className="h-7 px-2 rounded-full bg-black/70 hover:bg-black/90 text-white border border-white/25 flex items-center gap-1 text-[10px] font-bold shrink-0 cursor-pointer transition-colors"
+              title="Back"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-3 h-3 text-cyan-300" />
+              <span>Back</span>
+            </button>
+            <div className="min-w-0 flex items-center gap-1.5 bg-black/60 backdrop-blur-md rounded-full pl-1 pr-2 py-0.5 border border-white/15">
+              <img
+                src={activeVideo.avatar}
+                alt={activeVideo.creator}
+                className="w-5 h-5 rounded-full object-cover shrink-0"
+                referrerPolicy="no-referrer"
+              />
+              <span className="text-[11px] font-bold text-white truncate">{activeVideo.creator}</span>
+            </div>
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
@@ -573,14 +589,27 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
         {isCleanView ? (
           <>
             <div className="relative z-30 flex items-center justify-between gap-2 p-3 sm:p-4">
-              <button
-                type="button"
-                onClick={() => setIsCleanView(false)}
-                className="min-h-[44px] px-3.5 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-md border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg"
-              >
-                <Eye className="w-4 h-4 text-cyan-300" />
-                <span>Show Controls</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseGiftDrawer();
+                    onClose();
+                  }}
+                  className="min-h-[44px] px-3.5 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-md border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg"
+                >
+                  <ArrowLeft className="w-4 h-4 text-cyan-300" />
+                  <span>Back</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCleanView(false)}
+                  className="min-h-[44px] px-3.5 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-md border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg"
+                >
+                  <Eye className="w-4 h-4 text-cyan-300" />
+                  <span>Show Controls</span>
+                </button>
+              </div>
 
               <div className="flex items-center gap-1.5">
                 {typeof freePreviewSecondsLeft === 'number' && (
@@ -667,16 +696,30 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
           </>
         ) : (
           <>
-            {/* TOP BAR: Host Info + Screen Size Controls (Liitan / Lakihan / Fullscreen / Close) */}
+            {/* TOP BAR: Back + Host Info + Screen Size Controls (Liitan / Lakihan / Fullscreen / Close) */}
             <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 pt-3 sm:pt-4">
-              {/* Left: Host Info */}
-              <div className="flex items-center gap-2.5 bg-black/50 backdrop-blur-xl border border-white/15 rounded-full p-1 pr-3.5 shadow-lg max-w-[58%] sm:max-w-xs">
-                <img
-                  src={activeVideo.avatar}
-                  alt={activeVideo.creator}
-                  className="w-9 h-9 rounded-full object-cover border-2 border-[#ff007f] shrink-0"
-                  referrerPolicy="no-referrer"
-                />
+              {/* Left: Back + Host Info */}
+              <div className="flex items-center gap-2 min-w-0 max-w-[65%] sm:max-w-md">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseGiftDrawer();
+                    onClose();
+                  }}
+                  className="h-10 px-3 rounded-full bg-black/60 hover:bg-black/85 backdrop-blur-xl border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer shadow-lg transition-colors"
+                  title="Back"
+                  aria-label="Back"
+                >
+                  <ArrowLeft className="w-4 h-4 text-cyan-300" />
+                  <span>Back</span>
+                </button>
+                <div className="flex items-center gap-2.5 bg-black/50 backdrop-blur-xl border border-white/15 rounded-full p-1 pr-3.5 shadow-lg min-w-0">
+                  <img
+                    src={activeVideo.avatar}
+                    alt={activeVideo.creator}
+                    className="w-9 h-9 rounded-full object-cover border-2 border-[#ff007f] shrink-0"
+                    referrerPolicy="no-referrer"
+                  />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1">
                     <span className="text-xs sm:text-sm font-black text-white truncate">
@@ -698,6 +741,7 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                         </span>
                       </>
                     )}
+                  </div>
                   </div>
                 </div>
               </div>

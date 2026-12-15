@@ -641,7 +641,18 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
       {/* STICKY HEADER — 3 ZONES, SINGLE LINE */}
       <header className="sticky top-0 z-40 bg-yellow-400 border-b-2 border-yellow-500/80 shadow-sm px-3 sm:px-5 lg:px-8 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
         {/* Brand Zone */}
-        <div className="flex items-center gap-2.5 shrink-0 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 min-w-0">
+          {onBackToAdminOrMain && (
+            <button
+              type="button"
+              onClick={onBackToAdminOrMain}
+              className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs font-black flex items-center gap-1 shrink-0 shadow cursor-pointer"
+              title={isPreviewModeFromAdmin ? 'Back to Admin Dashboard' : 'Back'}
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="hidden xs:inline">Back</span>
+            </button>
+          )}
           <div className="w-10 h-10 rounded-2xl bg-zinc-950 text-yellow-400 flex items-center justify-center shadow-md shrink-0">
             <Heart className="w-5 h-5 fill-yellow-400" />
           </div>
@@ -881,6 +892,20 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5">
+            {(activeFilter !== 'ALL' || searchTerm.trim() !== '') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveFilter('ALL');
+                  setSearchTerm('');
+                  setVisibleCount(48);
+                }}
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to All</span>
+              </button>
+            )}
             {[
               { id: 'ALL' as const, label: 'All Live Hosts' },
               { id: 'PH' as const, label: '🇵🇭 Pinay Chat' },
@@ -1294,7 +1319,22 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
           >
             {/* Room Top Bar */}
             <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-3 bg-yellow-400 text-zinc-950 border-b border-yellow-500 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (document.fullscreenElement) {
+                      document.exitFullscreen().catch(() => {});
+                    }
+                    setIsRoomFullscreen(false);
+                    setActiveRoomModel(null);
+                  }}
+                  className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                  aria-label="Back to Models"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
+                </button>
                 <img
                   src={activeRoomModel.profilePic || activeRoomModel.avatarUrl || ''}
                   alt={activeRoomModel.stageName}
@@ -1520,17 +1560,25 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
       {isTermsOpen && (
         <div className="fixed inset-0 z-[80] bg-zinc-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white border-2 border-yellow-400 rounded-3xl w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="flex items-center justify-between px-5 py-4 bg-yellow-400 border-b border-yellow-500 shrink-0">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-zinc-950" />
-                <h2 className="text-base font-black text-zinc-950">
+            <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-4 bg-yellow-400 border-b border-yellow-500 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setIsTermsOpen(false)}
+                  className="min-h-[36px] px-2.5 py-1 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
+                </button>
+                <ShieldCheck className="w-5 h-5 text-zinc-950 shrink-0 hidden sm:block" />
+                <h2 className="text-sm sm:text-base font-black text-zinc-950 truncate">
                   chikas.ph.com — Terms of Service &amp; Privacy Policy
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setIsTermsOpen(false)}
-                className="min-w-[36px] min-h-[36px] rounded-xl bg-zinc-950 text-yellow-300 flex items-center justify-center cursor-pointer"
+                className="min-w-[36px] min-h-[36px] rounded-xl bg-zinc-950 text-yellow-300 flex items-center justify-center cursor-pointer shrink-0"
                 aria-label="Close Terms and Privacy"
               >
                 <X className="w-4 h-4" />

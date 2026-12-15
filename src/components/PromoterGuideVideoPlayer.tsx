@@ -7,7 +7,6 @@ import {
   Maximize2,
   Play,
   Share2,
-  Sparkles,
   Video,
   Wallet
 } from 'lucide-react';
@@ -161,7 +160,7 @@ export const PromoterGuideVideoPlayer: React.FC = () => {
 
   const renderStepIcon = (idx: number, active: boolean) => {
     const cls = active ? 'w-4 h-4 text-[#E5C158] shrink-0' : 'w-4 h-4 text-[#9CA3AF] shrink-0';
-    if (idx === 0) return <Sparkles className={cls} />;
+    if (idx === 0) return <Globe className={cls} />;
     if (idx === 1) return <Video className={cls} />;
     if (idx === 2) return <CheckCircle className={cls} />;
     if (idx === 3) return <Share2 className={cls} />;

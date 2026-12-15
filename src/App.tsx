@@ -7,7 +7,7 @@ import {
   Globe, PhoneCall, Lock, Unlock, CreditCard, UserPlus, ShieldAlert, Wallet,
   Settings, DollarSign, ArrowUpRight, Check, AlertCircle, KeyRound, Users,
   Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home, Camera, RefreshCw,
-  Coins, Gift, Sparkles, Maximize2, Minimize2, Clock
+  Coins, Gift, Maximize2, Minimize2, Clock, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { PromoterPortalWorkspace } from './components/PromoterPortalWorkspace';
 import { LiveStreamChat } from './components/LiveStreamChat';
@@ -52,6 +52,7 @@ interface AdminNotificationItem {
 
 type AdminTab =
   | 'notifications'
+  | 'admin_live_panel'
   | 'users'
   | 'models'
   | 'model_withdrawals'
@@ -577,11 +578,22 @@ export default function App() {
   const [logoClicks, setLogoClicks] = useState(0);
   const [isAdminLoginModalOpen, setIsAdminLoginModalOpen] = useState(false);
   const [adminPasswordInput, setAdminPasswordInput] = useState('');
-  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
+  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('chikas_admin_logged_in') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [isAdminDashboardOpen, setIsAdminDashboardOpen] = useState(false);
   const [adminActiveTab, setAdminActiveTab] = useState<AdminTab>('notifications');
   const [adminUserSearch, setAdminUserSearch] = useState('');
   const [adminModelSearch, setAdminModelSearch] = useState('');
+  const [adminLiveSearch, setAdminLiveSearch] = useState('');
+  const [adminLiveFilter, setAdminLiveFilter] = useState<'ALL' | 'LIVE' | 'PRIVATE' | 'PINAY'>('ALL');
+  const [adminWatchModel, setAdminWatchModel] = useState<ModelAccount | null>(null);
+  const [adminWatchFit, setAdminWatchFit] = useState<'contain' | 'cover'>('contain');
+  const [adminVisibleLiveCount, setAdminVisibleLiveCount] = useState(60);
   const [adminPreviewImage, setAdminPreviewImage] = useState<{ src: string; title: string } | null>(null);
 
   // Admin Notifications Feed (Model Registration Live Scan, Model Withdrawals, Cash-In, Promoters)
@@ -1262,10 +1274,10 @@ export default function App() {
       return { modelsCountry: cCode, tag: cCode ? '' : 'girls/latina', profileEthnicity: cCode ? '' : 'ethnicityLatino', label: `💃 ${q.charAt(0).toUpperCase() + q.slice(1)} Live Models` };
     }
     if (['ebony', 'black'].includes(q)) {
-      return { modelsCountry: '', tag: '', profileEthnicity: 'ethnicityEbony', label: '✨ Ebony Live Models' };
+      return { modelsCountry: '', tag: '', profileEthnicity: 'ethnicityEbony', label: 'Ebony Live Models' };
     }
     if (['white', 'european', 'russian'].includes(q)) {
-      return { modelsCountry: q === 'russian' ? 'ru' : '', tag: '', profileEthnicity: q === 'russian' ? '' : 'ethnicityWhite', label: '✨ European / White Live Models' };
+      return { modelsCountry: q === 'russian' ? 'ru' : '', tag: '', profileEthnicity: q === 'russian' ? '' : 'ethnicityWhite', label: 'European / White Live Models' };
     }
     if (['indian', 'india', 'in'].includes(q)) {
       return { modelsCountry: 'in', tag: '', profileEthnicity: 'ethnicityIndian', label: '🇮🇳 Indian Live Models' };
@@ -2153,7 +2165,7 @@ export default function App() {
     } catch {}
   }, [loggedInModelId]);
 
-  const isTrialLocked = !hasAvailVideoCall && !loggedInModelId && freePreviewSecondsLeft <= 0;
+  const isTrialLocked = !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn && freePreviewSecondsLeft <= 0;
 
   useEffect(() => {
     try {
@@ -2203,7 +2215,7 @@ export default function App() {
   // 15-second free watch countdown: only active while watching a model before availing.
   // Automatically closes the video at 0s and temporarily locks models until user avails.
   useEffect(() => {
-    if (!isAgeVerified || hasAvailVideoCall || loggedInModelId || !activeVideo) return;
+    if (!isAgeVerified || hasAvailVideoCall || loggedInModelId || isAdminLoggedIn || !activeVideo) return;
 
     if (freePreviewSecondsLeft <= 0) {
       if (document.fullscreenElement) {
@@ -2238,7 +2250,7 @@ export default function App() {
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [isAgeVerified, hasAvailVideoCall, loggedInModelId, activeVideo, freePreviewSecondsLeft]);
+  }, [isAgeVerified, hasAvailVideoCall, loggedInModelId, isAdminLoggedIn, activeVideo, freePreviewSecondsLeft]);
 
   const openModelStream = (video: VideoItem, preferredModel?: ModelAccount) => {
     const matchedModel =
@@ -2252,7 +2264,7 @@ export default function App() {
         (m) => m.stageName.toLowerCase() === video.creator.toLowerCase()
       );
 
-    if (video.isPrivateModel && !hasAvailVideoCall && !loggedInModelId) {
+    if (video.isPrivateModel && !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn) {
       handleAvailVideoCall(matchedModel);
       return;
     }
@@ -2512,7 +2524,12 @@ export default function App() {
     if (nextClicks >= 5) {
       setLogoClicks(0);
       setAuthError('');
-      setIsAdminLoginModalOpen(true);
+      if (isAdminLoggedIn) {
+        setIsAdminDashboardOpen(true);
+        showToast('Welcome back, Admin Edwin!', 'success');
+      } else {
+        setIsAdminLoginModalOpen(true);
+      }
     }
   };
 
@@ -2521,13 +2538,28 @@ export default function App() {
     setAuthError('');
     if (adminPasswordInput === '122792Edwin') {
       setIsAdminLoggedIn(true);
+      try {
+        localStorage.setItem('chikas_admin_logged_in', 'true');
+      } catch {}
       setIsAdminLoginModalOpen(false);
       setIsAdminDashboardOpen(true);
       setAdminPasswordInput('');
-      showToast('Admin Login Successful! Welcome to CHIKAS.PH Admin Manage System.', 'success');
+      showToast('Admin Login Successful! Libreng panonood ng lahat ng synced models ay naka-activate.', 'success');
     } else {
       setAuthError('Incorrect Admin Password!');
     }
+  };
+
+  const handleAdminLogout = () => {
+    setIsAdminLoggedIn(false);
+    setIsAdminDashboardOpen(false);
+    setAdminWatchModel(null);
+    setAdminPasswordInput('');
+    setAuthError('');
+    try {
+      localStorage.removeItem('chikas_admin_logged_in');
+    } catch {}
+    showToast('Admin Logged Out successfully!', 'success');
   };
 
   const applyPaymentNotificationCredit = (targetUsername: string, amount: number, modelName: string, notifId: string, refNo?: string, receiptUrl?: string) => {
@@ -3695,6 +3727,11 @@ export default function App() {
           promoterSubmissions={promoterSubmissions}
           getPromoterRewardAmount={getPromoterRewardAmount}
           getPromoterDurationLabel={getPromoterDurationLabel}
+          onBack={() => {
+            if (typeof window !== 'undefined') {
+              window.location.href = window.location.pathname;
+            }
+          }}
           onCopyShareLink={() => {
             navigator.clipboard?.writeText(promoterShareLink);
             showToast('Promoter Upload Link copied to clipboard!', 'success');
@@ -3739,9 +3776,13 @@ export default function App() {
           hasAvailVideoCall={hasAvailVideoCall}
           isPreviewModeFromAdmin={isChikasDatingOpen && !isChikasDatingStandalone}
           onBackToAdminOrMain={() => {
-            setIsChikasDatingOpen(false);
-            setIsAdminDashboardOpen(true);
-            setAdminActiveTab('chikas_dating');
+            if (isChikasDatingOpen && !isChikasDatingStandalone) {
+              setIsChikasDatingOpen(false);
+              setIsAdminDashboardOpen(true);
+              setAdminActiveTab('chikas_dating');
+            } else if (typeof window !== 'undefined') {
+              window.location.href = window.location.pathname;
+            }
           }}
           onOpenCashIn={(preset) => handleOpenGcashTopUp(preset)}
           onOpenBuyTokens={() => setIsBuyTokensModalOpen(true)}
@@ -3884,7 +3925,7 @@ export default function App() {
                   { label: '🇻🇳 Vietnam', query: 'vietnam' },
                   { label: '🌸 Asian', query: 'asian' },
                   { label: '💃 Latina', query: 'latina' },
-                  { label: '✨ HD Live', query: 'hd' }
+                  { label: '📺 HD Live', query: 'hd' }
                 ].map(preset => (
                   <button
                     key={preset.query}
@@ -4024,6 +4065,33 @@ export default function App() {
               <span>Register as Model</span>
             </button>
           ) : null}
+
+          {/* ADMIN QUICK PANEL & LOG OUT (When Admin is Logged In) */}
+          {isAdminLoggedIn && (
+            <div className="hidden md:flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminActiveTab('admin_live_panel');
+                  setIsAdminDashboardOpen(true);
+                }}
+                className="flex items-center gap-1.5 bg-gradient-to-r from-pink-600/30 to-rose-600/30 hover:from-pink-600/45 hover:to-rose-600/45 border border-pink-400/50 text-pink-200 px-3 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl font-bold text-xs shadow transition-all whitespace-nowrap cursor-pointer"
+                title="Open Admin Synced Models Live Panel (Free Watch)"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-pink-300" />
+                <span>Admin Panel</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleAdminLogout}
+                className="flex items-center gap-1 bg-[#1e1520] hover:bg-red-600/30 border border-red-500/40 text-red-300 px-2.5 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl font-bold text-xs transition-all whitespace-nowrap cursor-pointer"
+                title="Admin Log Out"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Admin Out</span>
+              </button>
+            </div>
+          )}
 
           {/* Profile / Settings Dropdown Trigger */}
           <div className="relative">
@@ -4211,6 +4279,34 @@ export default function App() {
                           </>
                         )}
 
+                        {isAdminLoggedIn && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsProfileMenuOpen(false);
+                                setAdminActiveTab('admin_live_panel');
+                                setIsAdminDashboardOpen(true);
+                              }}
+                              className="w-full px-4 py-2.5 text-left text-xs font-semibold flex items-center gap-3 hover:bg-[#1f283d] text-pink-300 transition-colors"
+                            >
+                              <ShieldCheck className="w-4 h-4 text-pink-400" />
+                              <span>Admin Synced Models Panel</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsProfileMenuOpen(false);
+                                handleAdminLogout();
+                              }}
+                              className="w-full px-4 py-2.5 text-left text-xs font-semibold flex items-center gap-3 hover:bg-[#1f283d] text-red-400 transition-colors"
+                            >
+                              <LogOut className="w-4 h-4 text-red-400" />
+                              <span>Admin Log Out</span>
+                            </button>
+                          </>
+                        )}
+
                         <button 
                           onClick={() => { setIsProfileMenuOpen(false); setIsAppModalOpen(true); }}
                           className="w-full px-4 py-2.5 text-left text-xs font-semibold flex items-center gap-3 hover:bg-[#1f283d] text-cyan-400 transition-colors"
@@ -4297,6 +4393,19 @@ export default function App() {
 
       {/* CATEGORIES / FILTER PILLS BAR */}
       <div className="bg-[#0f1219] border-b border-[#212635] px-3 sm:px-4 lg:px-8 py-2.5 overflow-x-auto whitespace-nowrap scrollbar-none flex items-center gap-2">
+        {(selectedCategory !== 'All' || searchQuery.trim() !== '' || activeSmartSearchLabel) && (
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategory('All');
+              applySmartSearchOrFilter('');
+            }}
+            className="px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-extrabold bg-[#1c2334] hover:bg-[#27314a] border border-cyan-500/40 text-cyan-300 flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to All</span>
+          </button>
+        )}
         {CATEGORIES.map(category => (
           <button
             key={category}
@@ -4353,8 +4462,9 @@ export default function App() {
 
           const renderModelCard = (model: ModelAccount) => {
             const isOwnModelAccount = loggedInModelId === model.id;
-            const isPrivateHidden = Boolean(model.isPrivate && !hasAvailVideoCall && !loggedInModelId);
-            const isTrialCardLocked = Boolean(isTrialLocked && !isPrivateHidden && !loggedInModelId);
+            const hasFullFreeAccess = Boolean(loggedInModelId || isAdminLoggedIn);
+            const isPrivateHidden = Boolean(model.isPrivate && !hasAvailVideoCall && !hasFullFreeAccess);
+            const isTrialCardLocked = Boolean(isTrialLocked && !isPrivateHidden && !hasFullFreeAccess);
             const matchedVideo =
               videoByCreatorMap.get(model.stageName.toLowerCase()) ||
               videoByCreatorMap.get(model.realName.toLowerCase());
@@ -4371,7 +4481,7 @@ export default function App() {
                     handleOpenModelDashboard();
                     return;
                   }
-                  if (loggedInModelId) {
+                  if (hasFullFreeAccess) {
                     if (matchedVideo) {
                       openModelStream(matchedVideo, model);
                     } else {
@@ -4393,7 +4503,9 @@ export default function App() {
                         isLiveModel: true,
                         isPrivateModel: Boolean(model.isPrivate),
                         streamUrl: model.streamUrl,
-                        description: `${model.stageName} is live and open for fellow Models.`
+                        description: isAdminLoggedIn
+                          ? `${model.stageName} — Admin Free Watch Access (No Timer, No Paywall).`
+                          : `${model.stageName} is live and open for fellow Models.`
                       });
                     }
                     return;
@@ -4483,18 +4595,20 @@ export default function App() {
                         ? '🔒 15M/₱150 • 1H/₱500 + 1D Free Live'
                         : isTrialCardLocked
                           ? '🔒 Avail for 1-Day Free Live'
-                          : hasAvailVideoCall && !loggedInModelId
-                            ? '✅ 1-Day Free Live Active'
-                            : '🔴 FREE 15s • Gift Tokens 🪙'}
+                          : isAdminLoggedIn
+                            ? '👑 Admin Free Live Access'
+                            : hasAvailVideoCall && !loggedInModelId
+                              ? '✅ 1-Day Free Live Active'
+                              : '🔴 FREE 15s • Gift Tokens 🪙'}
                     </span>
                   </div>
                   {isOwnModelAccount ? (
                     <button className="bg-amber-500 hover:bg-amber-400 text-black px-2 py-1 rounded text-[10px] font-bold shrink-0">
                       My Account
                     </button>
-                  ) : loggedInModelId ? (
+                  ) : hasFullFreeAccess ? (
                     <button className="bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-1 rounded text-[10px] font-bold shrink-0 shadow">
-                      {model.isPrivate ? 'Watch VIP' : 'Watch Live'}
+                      {isAdminLoggedIn ? 'Watch Free' : model.isPrivate ? 'Watch VIP' : 'Watch Live'}
                     </button>
                   ) : model.isPrivate ? (
                     <button className={`px-2 py-1 rounded text-[10px] font-bold shrink-0 shadow text-white ${hasAvailVideoCall ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-pink-600 hover:bg-pink-500'}`}>
@@ -4524,7 +4638,12 @@ export default function App() {
                     <span className="text-[11px] sm:text-xs text-emerald-400 font-bold bg-emerald-500/10 px-2.5 sm:px-3 py-1 rounded-full border border-emerald-500/30 truncate tabular-nums">
                       {(externalModelsTotal > 0 ? externalModelsTotal : simulatedLiveCount).toLocaleString()} Models Broadcasting Live
                     </span>
-                    {loggedInModelId ? (
+                    {isAdminLoggedIn ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-pink-500/20 border border-pink-400/50 text-pink-200 px-2.5 py-1 rounded-full">
+                        <Unlock className="w-3 h-3 text-emerald-300" />
+                        <span>Admin Free Access · Libre Panoorin Lahat ng Models</span>
+                      </span>
+                    ) : loggedInModelId ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-pink-500/15 border border-pink-500/40 text-pink-200 px-2.5 py-1 rounded-full">
                         <Unlock className="w-3 h-3 text-emerald-300" />
                         <span>Model Access · Kita Lahat ng Kapwa Models (Walang Oras)</span>
@@ -4657,7 +4776,7 @@ export default function App() {
                     value={externalApiConfig.profileEthnicity}
                     onChange={(e) => {
                       const nextEth = e.target.value;
-                      setActiveSmartSearchLabel(nextEth ? `✨ ${formatDictTokenLabel(nextEth, 'ethnicity')}` : '');
+                      setActiveSmartSearchLabel(nextEth ? `${formatDictTokenLabel(nextEth, 'ethnicity')}` : '');
                       const nextCfg = { ...externalApiConfig, profileEthnicity: nextEth, tag: '' };
                       setExternalApiConfig(nextCfg);
                       try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(nextCfg)); } catch {}
@@ -4666,7 +4785,7 @@ export default function App() {
                     className="bg-[#151a27] border border-[#273044] text-slate-200 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg focus:outline-none focus:border-pink-500"
                     title="Filter by Ethnicity"
                   >
-                    <option value="">✨ Ethnicity: All</option>
+                    <option value="">Ethnicity: All</option>
                     {externalDicts.profileEthnicity.map(eth => (
                       <option key={eth} value={eth}>
                         {formatDictTokenLabel(eth, 'ethnicity')}
@@ -4726,20 +4845,24 @@ export default function App() {
                           ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
                           : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
                       }`}>
-                        {loggedInModelId
-                          ? '🔴 Live Models (Model Open View)'
-                          : isTrialLocked
-                            ? '🔒 Live Models (Temporarily Locked)'
-                            : '🔴 Live Models (Free 15s Preview)'}
+                        {isAdminLoggedIn
+                          ? '👑 Live Models (Admin Free Watch)'
+                          : loggedInModelId
+                            ? '🔴 Live Models (Model Open View)'
+                            : isTrialLocked
+                              ? '🔒 Live Models (Temporarily Locked)'
+                              : '🔴 Live Models (Free 15s Preview)'}
                       </span>
                       <span className="text-[11px] text-slate-400">
-                        {loggedInModelId
-                          ? '✅ Naka-log in bilang Model — Walang lock, walang 15s timer, at kita lahat ng kapwa models.'
-                          : hasAvailVideoCall
-                            ? '✅ 1-Day Free Live Unlocked! Malayang makapanood • Mag-chat at mag-gift ng Tokens'
-                            : isTrialLocked
-                              ? 'Kita pa rin ang mga picture, pero naka-lock ang live stream. Mag-avail para sa 1-Day Free Live.'
-                              : `Libre ang 15s live view sa unang bukas (${freePreviewSecondsLeft}s natitira) — Mag-avail para sa 1-Day Free Live.`}
+                        {isAdminLoggedIn
+                          ? '✅ Naka-log in bilang Admin — Libreng panoorin lahat ng synced models nang walang bayad at walang oras.'
+                          : loggedInModelId
+                            ? '✅ Naka-log in bilang Model — Walang lock, walang 15s timer, at kita lahat ng kapwa models.'
+                            : hasAvailVideoCall
+                              ? '✅ 1-Day Free Live Unlocked! Malayang makapanood • Mag-chat at mag-gift ng Tokens'
+                              : isTrialLocked
+                                ? 'Kita pa rin ang mga picture, pero naka-lock ang live stream. Mag-avail para sa 1-Day Free Live.'
+                                : `Libre ang 15s live view sa unang bukas (${freePreviewSecondsLeft}s natitira) — Mag-avail para sa 1-Day Free Live.`}
                       </span>
                     </div>
                     <span className="text-[11px] font-bold text-emerald-400 tabular-nums">
@@ -4796,11 +4919,13 @@ export default function App() {
                         🔒 Private Models (VIP Paid Only)
                       </span>
                       <span className="text-[11px] text-slate-400">
-                        {loggedInModelId
-                          ? '✅ Naka-log in bilang Model — Kita at bukas din ang mga kapwa Private Models (walang lock).'
-                          : hasAvailVideoCall
-                            ? '✅ 1-Day Free Live Unlocked! Bukas na lahat ng Private Models.'
-                            : 'Kita ang mga picture, pero naka-lock ang live stream hanggang hindi pa naka-avail (15M ₱150 / 1H ₱500 + 1-Day Free Live).'}
+                        {isAdminLoggedIn
+                          ? '✅ Admin Free Access — Bukas at libre panoorin lahat ng Private Models.'
+                          : loggedInModelId
+                            ? '✅ Naka-log in bilang Model — Kita at bukas din ang mga kapwa Private Models (walang lock).'
+                            : hasAvailVideoCall
+                              ? '✅ 1-Day Free Live Unlocked! Bukas na lahat ng Private Models.'
+                              : 'Kita ang mga picture, pero naka-lock ang live stream hanggang hindi pa naka-avail (15M ₱150 / 1H ₱500 + 1-Day Free Live).'}
                       </span>
                     </div>
                     <span className="text-[11px] font-bold text-pink-400">{privateVipModels.length} Private Models</span>
@@ -4852,13 +4977,15 @@ export default function App() {
             <div className="min-w-0">
               <h2 className="text-lg sm:text-xl lg:text-2xl font-extrabold text-white">Featured Videos & Streams</h2>
               <p className="text-xs text-slate-400">
-                {loggedInModelId
-                  ? '✅ Model View: Kita lahat ng kapwa models nang walang lock at walang oras'
-                  : hasAvailVideoCall
-                    ? '✅ 1-Day Free Live Unlocked (Timer Removed)'
-                    : isTrialLocked
-                      ? '🔒 Live Locked after 15s Free View (All Pictures Visible) — Avail for 1-Day Free Live'
-                      : `⏱️ ${freePreviewSecondsLeft}s Free Live View on First Open • Avail for 1-Day Free Live`}
+                {isAdminLoggedIn
+                  ? '✅ Admin View: Libreng panoorin lahat ng live at private models nang walang oras'
+                  : loggedInModelId
+                    ? '✅ Model View: Kita lahat ng kapwa models nang walang lock at walang oras'
+                    : hasAvailVideoCall
+                      ? '✅ 1-Day Free Live Unlocked (Timer Removed)'
+                      : isTrialLocked
+                        ? '🔒 Live Locked after 15s Free View (All Pictures Visible) — Avail for 1-Day Free Live'
+                        : `⏱️ ${freePreviewSecondsLeft}s Free Live View on First Open • Avail for 1-Day Free Live`}
               </p>
             </div>
           </div>
@@ -4885,8 +5012,8 @@ export default function App() {
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
               {filteredVideos.slice(0, visibleFeaturedCount).map(video => {
-                const isBlurred = Boolean(video.isPrivateModel && !hasAvailVideoCall && !loggedInModelId);
-                const isTrialStreamLocked = Boolean(isTrialLocked && !video.isPrivateModel && !loggedInModelId);
+                const isBlurred = Boolean(video.isPrivateModel && !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn);
+                const isTrialStreamLocked = Boolean(isTrialLocked && !video.isPrivateModel && !loggedInModelId && !isAdminLoggedIn);
                 const matchingModel = modelsList.find(m => m.stageName === video.creator);
                 const isModelOnline = matchingModel ? matchingModel.isOnline : true;
 
@@ -4988,12 +5115,12 @@ export default function App() {
                                 openModelStream(video, matchingModel);
                               }}
                               className={`text-[11px] font-bold px-2.5 py-1 rounded text-white hover:opacity-95 shadow cursor-pointer ${
-                                (hasAvailVideoCall || Boolean(loggedInModelId))
+                                (hasAvailVideoCall || Boolean(loggedInModelId) || isAdminLoggedIn)
                                   ? 'bg-gradient-to-r from-emerald-600 to-teal-600'
                                   : 'bg-gradient-to-r from-pink-600 to-rose-600'
                               }`}
                             >
-                              {(hasAvailVideoCall || Boolean(loggedInModelId)) ? 'Watch Clear' : 'Avail Call'}
+                              {(hasAvailVideoCall || Boolean(loggedInModelId) || isAdminLoggedIn) ? 'Watch Clear' : 'Avail Call'}
                             </button>
                           ) : (
                             <button 
@@ -5542,7 +5669,7 @@ export default function App() {
                 {/* Token System Rule Information */}
                 <div className="bg-[#141a27] border border-slate-700/60 rounded-xl p-3.5 text-[11px] text-slate-300 space-y-1.5 leading-relaxed">
                   <div className="flex items-center gap-1.5 font-bold text-amber-400">
-                    <Sparkles className="w-3.5 h-3.5" />
+                    <Coins className="w-3.5 h-3.5" />
                     <span>Patakaran at Halaga ng Tokens (Token Economics):</span>
                   </div>
                   <ul className="list-disc pl-4 space-y-1 text-slate-300">
@@ -5894,11 +6021,11 @@ export default function App() {
             <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 shrink-0">
               <button
                 onClick={handleCloseRandomCall}
-                className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl bg-[#141b2b] hover:bg-[#1f2940] border border-[#273550] text-slate-200 text-xs font-bold transition-all shrink-0"
+                className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl bg-[#141b2b] hover:bg-[#1f2940] border border-[#273550] text-slate-200 text-xs font-bold transition-all shrink-0 cursor-pointer"
                 title="Back to portal"
               >
                 <ArrowLeft className="w-4 h-4 text-cyan-400" />
-                <span className="hidden sm:inline">Back</span>
+                <span>Back</span>
               </button>
               <div className="hidden xs:flex w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-500 via-blue-600 to-pink-500 items-center justify-center shadow-md shadow-cyan-500/20 shrink-0">
                 <Shuffle className="w-4 h-4 text-white" />
@@ -7018,6 +7145,17 @@ export default function App() {
         const waitingCashInCount = pendingGcashPayments.filter(p => p.status === 'Waiting Payment').length;
         const pendingPromoterCount = promoterSubmissions.filter(s => s.status !== 'Paid').length;
 
+        const allAdminSyncedModels: ModelAccount[] = (() => {
+          const merged = [...modelsList, ...externalModelsList, ...chikasPinayModels];
+          const seen = new Set<string>();
+          return merged.filter(m => {
+            const key = m.id || m.stageName.toLowerCase();
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+        })();
+
         const categoryButtons: {
           id: AdminTab;
           label: string;
@@ -7026,6 +7164,14 @@ export default function App() {
           badgeClass: string;
           icon: React.ReactNode;
         }[] = [
+          {
+            id: 'admin_live_panel',
+            label: 'All Synced Models (Free Live)',
+            badge: allAdminSyncedModels.length,
+            activeClass: 'bg-rose-600/25 border-rose-400 text-white',
+            badgeClass: 'bg-rose-600 text-white',
+            icon: <Video className="w-4 h-4 text-rose-400" />
+          },
           {
             id: 'notifications',
             label: 'Notifications',
@@ -7101,7 +7247,7 @@ export default function App() {
                 <button 
                   type="button"
                   onClick={() => setIsAdminDashboardOpen(false)}
-                  className="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold shadow shrink-0"
+                  className="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold shadow shrink-0 cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" /> <span className="hidden xs:inline">Back to Website</span><span className="xs:hidden">Back</span>
                 </button>
@@ -7111,26 +7257,36 @@ export default function App() {
                   </div>
                   <div className="min-w-0">
                     <h2 className="text-sm sm:text-lg lg:text-xl font-black text-white truncate">Admin Manage System Dashboard</h2>
-                    <p className="hidden sm:block text-[11px] text-slate-400 truncate">Separate categories for Notifications, Model Withdrawals, Cash-In Receipts, Models, Ads & Promoters</p>
+                    <p className="hidden sm:block text-[11px] text-slate-400 truncate">Separate categories for Synced Live Models (Free Watch), Notifications, Withdrawals, Cash-In, Models, Ads &amp; Promoters</p>
                   </div>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
                 <button
+                  type="button"
                   onClick={() => handleSelectAdminTab('notifications')}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#181d2a] border border-pink-500/40 text-xs font-bold text-white flex items-center gap-1.5 hover:bg-[#202739]"
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#181d2a] border border-pink-500/40 text-xs font-bold text-white flex items-center gap-1.5 hover:bg-[#202739] cursor-pointer"
                 >
                   <Bell className={`w-4 h-4 ${unreadNotifCount > 0 ? 'text-red-400 animate-pulse' : 'text-slate-400'}`} />
                   <span>{unreadNotifCount} <span className="hidden sm:inline">New Notif</span></span>
                 </button>
                 <span className="text-xs bg-emerald-500/20 text-emerald-400 px-3 py-1.5 rounded-xl font-bold hidden md:inline">
-                  Admin: Edwin
+                  Admin: Edwin (Free Watch)
                 </span>
+                <button
+                  type="button"
+                  onClick={handleAdminLogout}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600/25 hover:bg-red-600/40 border border-red-500/50 text-red-200 hover:text-white text-xs font-extrabold cursor-pointer"
+                  title="Log Out Admin Session"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Log Out</span>
+                </button>
                 <button 
                   type="button"
                   onClick={() => setIsAdminDashboardOpen(false)}
-                  className="p-2 rounded-xl bg-[#1b2230] text-white hover:bg-[#28324a]"
+                  className="p-2 rounded-xl bg-[#1b2230] text-white hover:bg-[#28324a] cursor-pointer"
                   aria-label="Close"
                 >
                   <X className="w-4 h-4" />
@@ -8339,11 +8495,407 @@ export default function App() {
               </div>
             )}
 
-            {/* Bottom Back Button */}
-            <div className="pt-2 flex justify-end border-t border-[#212635]">
+            {/* BOX 10: ADMIN DEDICATED ALL-SYNCED MODELS LIVE PANEL (100% FREE WATCH) */}
+            {adminActiveTab === 'admin_live_panel' && (() => {
+              const q = adminLiveSearch.trim().toLowerCase();
+              const filteredAdminModels = allAdminSyncedModels.filter(m => {
+                if (adminLiveFilter === 'LIVE' && m.isPrivate) return false;
+                if (adminLiveFilter === 'PRIVATE' && !m.isPrivate) return false;
+                if (
+                  adminLiveFilter === 'PINAY' &&
+                  (m.countryCode || '').toUpperCase() !== 'PH' &&
+                  !(m.country || '').toLowerCase().includes('philippines') &&
+                  !(m.tags || []).some(t => t.toLowerCase().includes('pinay') || t.toLowerCase().includes('filipina'))
+                ) {
+                  return false;
+                }
+                if (!q) return true;
+                return (
+                  m.stageName.toLowerCase().includes(q) ||
+                  m.realName.toLowerCase().includes(q) ||
+                  (m.country || '').toLowerCase().includes(q) ||
+                  (m.countryCode || '').toLowerCase().includes(q) ||
+                  (m.tags || []).some(t => t.toLowerCase().includes(q))
+                );
+              });
+
+              const sortedAdminModels = [...filteredAdminModels].sort(
+                (a, b) => Number(b.isOnline) - Number(a.isOnline)
+              );
+              const visibleAdminModels = sortedAdminModels.slice(0, adminVisibleLiveCount);
+              const activeWatchIdx = adminWatchModel
+                ? sortedAdminModels.findIndex(m => m.id === adminWatchModel.id)
+                : -1;
+
+              const stepAdminWatch = (dir: -1 | 1) => {
+                if (sortedAdminModels.length === 0) return;
+                const nextIdx =
+                  activeWatchIdx < 0
+                    ? 0
+                    : (activeWatchIdx + dir + sortedAdminModels.length) % sortedAdminModels.length;
+                setAdminWatchModel(sortedAdminModels[nextIdx]);
+              };
+
+              const openModelInFullViewer = (model: ModelAccount) => {
+                const matched =
+                  videoByCreatorMap.get(model.stageName.toLowerCase()) ||
+                  videoByCreatorMap.get(model.realName.toLowerCase());
+                setIsAdminDashboardOpen(false);
+                if (matched) {
+                  openModelStream(matched, model);
+                } else {
+                  setActiveVideo({
+                    id: model.isExternalApi ? model.id : `model_stream_${model.id}`,
+                    title: model.isPrivate
+                      ? `🔒 [PRIVATE LIVE] ${model.stageName} 🔴`
+                      : `🔴 [FREE LIVE] ${model.stageName} (Admin Free Watch)`,
+                    creator: model.stageName,
+                    views: typeof model.viewersCount === 'number' && model.viewersCount > 0 ? model.viewersCount.toLocaleString() : '1.2K',
+                    timeAgo: model.isOnline ? 'Live Now' : 'Offline',
+                    duration: model.isOnline ? 'LIVE' : 'OFFLINE',
+                    category: model.isPrivate ? 'Private Model' : 'Live Model',
+                    thumbnail: model.profilePic || MODEL_ONLINE_PROMO_PIC,
+                    avatar: model.profilePic || MODEL_ONLINE_PROMO_PIC,
+                    likes: '1.8K',
+                    isVerified: true,
+                    isHot: true,
+                    isLiveModel: true,
+                    isPrivateModel: Boolean(model.isPrivate),
+                    streamUrl: model.streamUrl,
+                    description: `${model.stageName} — Admin Free Watch Access (No Timer, No Paywall).`
+                  });
+                }
+              };
+
+              return (
+                <div className="bg-[#181d2a] p-4 sm:p-5 rounded-2xl border border-rose-500/40 space-y-4">
+                  {/* Panel Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#252e44] pb-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="p-2 rounded-xl bg-rose-500/20 text-rose-400 shrink-0">
+                        <Video className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm sm:text-base font-black text-white flex flex-wrap items-center gap-2">
+                          <span>Admin All-Synced Models Live Panel</span>
+                          <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full font-black">
+                            100% FREE WATCH · WALANG ORAS
+                          </span>
+                        </h3>
+                        <p className="text-xs text-slate-300">
+                          Lahat ng synced models ({allAdminSyncedModels.length.toLocaleString()} total: Registered + External Live API + Pinay) ay nandito at libreng panoorin ng Admin.
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void syncAllExternalModels()}
+                      disabled={isSyncingAllModels}
+                      className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:opacity-95 text-white text-xs font-black flex items-center gap-1.5 shadow disabled:opacity-60 cursor-pointer shrink-0"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAllModels ? 'animate-spin' : ''}`} />
+                      <span>
+                        {isSyncingAllModels && syncAllProgress
+                          ? `Syncing (${syncAllProgress.synced.toLocaleString()}/${syncAllProgress.total.toLocaleString()})`
+                          : 'Sync All Models'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Built-in Free Admin Live Theater Player */}
+                  {adminWatchModel && (
+                    <div className="bg-[#0d111a] border-2 border-pink-500/50 rounded-2xl overflow-hidden shadow-2xl">
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-[#121724] border-b border-[#242e44]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setAdminWatchModel(null)}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#1d2538] hover:bg-[#2a3550] text-white text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                          >
+                            <ArrowLeft className="w-3.5 h-3.5 text-cyan-300" />
+                            <span>Back to Synced Grid</span>
+                          </button>
+                          <img
+                            src={adminWatchModel.profilePic || MODEL_ONLINE_PROMO_PIC}
+                            alt={adminWatchModel.stageName}
+                            className="w-8 h-8 rounded-full object-cover border border-pink-500 shrink-0"
+                            referrerPolicy="no-referrer"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs sm:text-sm font-black text-white truncate">{adminWatchModel.stageName}</span>
+                              <span className="text-[9px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.5 rounded font-black shrink-0">
+                                ADMIN FREE
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-slate-400 block truncate">
+                              {adminWatchModel.isPrivate ? '🔒 Private Room (Unlocked Free for Admin)' : '🔴 Free Live Stream'}
+                              {adminWatchModel.countryCode ? ` · ${adminWatchModel.countryCode.toUpperCase()}` : ''}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => stepAdminWatch(-1)}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#1c2334] hover:bg-[#28334b] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            title="Previous Model"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Prev</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => stepAdminWatch(1)}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#1c2334] hover:bg-[#28334b] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            title="Next Model"
+                          >
+                            <span className="hidden sm:inline">Next</span>
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAdminWatchFit(f => (f === 'contain' ? 'cover' : 'contain'))}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#1c2334] hover:bg-[#28334b] text-cyan-300 text-xs font-bold cursor-pointer"
+                          >
+                            {adminWatchFit === 'contain' ? 'Fit' : 'Fill'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openModelInFullViewer(adminWatchModel)}
+                            className="px-2.5 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Maximize2 className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Full Screen</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAdminWatchModel(null)}
+                            className="p-1.5 rounded-lg bg-[#1c2334] hover:bg-red-600/40 text-white cursor-pointer"
+                            aria-label="Close Player"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="relative aspect-video max-h-[55dvh] w-full bg-black flex items-center justify-center">
+                        <HlsLivePlayer
+                          streamUrl={adminWatchModel.streamUrl}
+                          fallbackImage={adminWatchModel.profilePic || MODEL_ONLINE_PROMO_PIC}
+                          alt={adminWatchModel.stageName}
+                          fitMode={adminWatchFit}
+                          className="w-full h-full"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Search & Filter Row */}
+                  <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={adminLiveSearch}
+                        onChange={(e) => {
+                          setAdminLiveSearch(e.target.value);
+                          setAdminVisibleLiveCount(60);
+                        }}
+                        placeholder="Search any synced model by name, country (ph, jp), or tag..."
+                        className="w-full bg-[#121620] border border-[#28334d] rounded-xl pl-9 pr-8 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-pink-400"
+                      />
+                      {adminLiveSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setAdminLiveSearch('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                          aria-label="Clear search"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+                      {(adminLiveFilter !== 'ALL' || adminLiveSearch.trim() !== '') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdminLiveFilter('ALL');
+                            setAdminLiveSearch('');
+                            setAdminVisibleLiveCount(60);
+                          }}
+                          className="px-3 py-2 rounded-xl bg-[#1b2234] hover:bg-[#263048] border border-cyan-500/40 text-cyan-300 text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>Back to All</span>
+                        </button>
+                      )}
+                      {[
+                        { id: 'ALL' as const, label: 'All Synced' },
+                        { id: 'LIVE' as const, label: '🔴 Free Live' },
+                        { id: 'PRIVATE' as const, label: '🔒 Private VIP' },
+                        { id: 'PINAY' as const, label: '🇵🇭 Pinay' }
+                      ].map(tab => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            setAdminLiveFilter(tab.id);
+                            setAdminVisibleLiveCount(60);
+                          }}
+                          className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                            adminLiveFilter === tab.id
+                              ? 'bg-pink-600 text-white shadow'
+                              : 'bg-[#121620] border border-[#28334d] text-slate-300 hover:bg-[#1e2638]'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>
+                      Showing <strong className="text-white">{visibleAdminModels.length.toLocaleString()}</strong> of{' '}
+                      <strong className="text-pink-300">{sortedAdminModels.length.toLocaleString()}</strong> synced models
+                    </span>
+                    <span className="text-emerald-400 font-bold">Tap any model to watch FREE inside Admin Panel</span>
+                  </div>
+
+                  {/* Synced Models Grid */}
+                  {sortedAdminModels.length === 0 ? (
+                    <div className="bg-[#121620] border border-[#262f44] rounded-xl p-8 text-center space-y-2">
+                      <p className="text-xs text-slate-300">No synced models matched your search.</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdminLiveFilter('ALL');
+                          setAdminLiveSearch('');
+                        }}
+                        className="px-4 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Reset Search &amp; Filters
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                        {visibleAdminModels.map(model => {
+                          const isWatching = adminWatchModel?.id === model.id;
+                          return (
+                            <div
+                              key={model.id}
+                              onClick={() => setAdminWatchModel(model)}
+                              className={`bg-[#121620] rounded-xl overflow-hidden border transition-all flex flex-col cursor-pointer ${
+                                isWatching
+                                  ? 'border-pink-400 ring-2 ring-pink-500/40'
+                                  : 'border-[#262f44] hover:border-emerald-400'
+                              }`}
+                            >
+                              <div className="relative aspect-video bg-black overflow-hidden">
+                                {model.profilePic ? (
+                                  <img
+                                    src={model.profilePic}
+                                    alt={model.stageName}
+                                    loading="lazy"
+                                    className="w-full h-full object-cover"
+                                    referrerPolicy="no-referrer"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center text-slate-500">
+                                    <User className="w-7 h-7" />
+                                  </div>
+                                )}
+                                <span className={`absolute top-1.5 left-1.5 text-[9px] font-black px-1.5 py-0.5 rounded text-white ${
+                                  model.isOnline ? 'bg-red-600' : 'bg-slate-700'
+                                }`}>
+                                  {model.isOnline ? 'LIVE' : 'OFFLINE'}
+                                </span>
+                                <span className={`absolute top-1.5 right-1.5 text-[9px] font-black px-1.5 py-0.5 rounded ${
+                                  model.isPrivate
+                                    ? 'bg-purple-900/90 text-purple-200 border border-purple-400/50'
+                                    : 'bg-emerald-900/90 text-emerald-200 border border-emerald-400/50'
+                                }`}>
+                                  {model.isPrivate ? 'VIP Free' : 'Free'}
+                                </span>
+                                {model.countryCode && (
+                                  <span className="absolute bottom-1.5 left-1.5 bg-black/75 text-white text-[9px] font-bold px-1.5 py-0.5 rounded uppercase">
+                                    {model.countryCode}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="p-2.5 flex flex-col gap-2">
+                                <div className="min-w-0">
+                                  <h4 className="text-xs font-black text-white truncate">{model.stageName}</h4>
+                                  <span className="text-[10px] text-slate-400 truncate block">
+                                    {model.isExternalApi ? 'Synced Live Feed' : 'Registered Model'} · {model.tokensReceived ?? 0} 🪙
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setAdminWatchModel(model);
+                                    }}
+                                    className="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black cursor-pointer"
+                                  >
+                                    {isWatching ? 'Watching' : 'Watch Free'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openModelInFullViewer(model);
+                                    }}
+                                    className="px-2 py-1.5 rounded-lg bg-[#1d2538] hover:bg-[#2a3550] text-cyan-300 text-[10px] font-bold cursor-pointer"
+                                    title="Open in Full Screen Live Viewer"
+                                  >
+                                    Full
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {visibleAdminModels.length < sortedAdminModels.length && (
+                        <div className="flex justify-center pt-2">
+                          <button
+                            type="button"
+                            onClick={() => setAdminVisibleLiveCount(c => c + 60)}
+                            className="px-5 py-2.5 rounded-xl bg-[#121620] hover:bg-[#1e2638] border border-pink-500/40 text-pink-200 text-xs font-extrabold cursor-pointer"
+                          >
+                            Load More Synced Models ({visibleAdminModels.length.toLocaleString()} / {sortedAdminModels.length.toLocaleString()})
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Bottom Back & Admin Log Out Bar */}
+            <div className="pt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#212635]">
+              <button
+                type="button"
+                onClick={handleAdminLogout}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-600/20 hover:bg-red-600/35 border border-red-500/45 text-red-200 hover:text-white text-xs font-extrabold cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" /> <span>Log Out Admin</span>
+              </button>
               <button 
+                type="button"
                 onClick={() => setIsAdminDashboardOpen(false)}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-extrabold shadow-lg"
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-extrabold shadow-lg cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" /> <span>Back to Website</span>
               </button>
@@ -8365,11 +8917,21 @@ export default function App() {
             className="bg-[#121620] border border-[#2d374f] rounded-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl"
           >
             <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-[#212635] bg-[#0f131c]">
-              <h3 className="text-xs sm:text-sm font-black text-white truncate">{adminPreviewImage.title}</h3>
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setAdminPreviewImage(null)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
+                </button>
+                <h3 className="text-xs sm:text-sm font-black text-white truncate">{adminPreviewImage.title}</h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setAdminPreviewImage(null)}
-                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] shrink-0"
+                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] shrink-0 cursor-pointer"
                 aria-label="Close Preview"
               >
                 <X className="w-4 h-4" />
@@ -8590,7 +9152,7 @@ export default function App() {
             chatRole={chatRole}
             isAuthenticated={isAuthed}
             latestGiftEvent={latestGiftEvent}
-            freePreviewSecondsLeft={!hasAvailVideoCall && !loggedInModelId ? freePreviewSecondsLeft : null}
+            freePreviewSecondsLeft={!hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn ? freePreviewSecondsLeft : null}
             onOpenAvailModal={() => {
               if (document.fullscreenElement) {
                 document.exitFullscreen().catch(() => {});
@@ -8650,7 +9212,7 @@ export default function App() {
                     <span className="hidden sm:inline">Lakihan</span>
                   </button>
                 </div>
-                {(hasAvailVideoCall || Boolean(loggedInModelId)) && (
+                {(hasAvailVideoCall || Boolean(loggedInModelId) || isAdminLoggedIn) && (
                   <button
                     type="button"
                     onClick={() => setPrivatePlayerFit(f => (f === 'contain' ? 'cover' : 'contain'))}
@@ -8676,7 +9238,7 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-12 bg-black border-b border-[#212635]">
               {/* Left: Video Player Area */}
               <div className={`${privatePlayerSize === 'full' ? 'lg:col-span-8' : 'lg:col-span-7'} relative aspect-video bg-[#0b0e17] flex items-center justify-center group`}>
-                {!(activeVideo.isPrivateModel && !hasAvailVideoCall && !loggedInModelId) && (
+                {!(activeVideo.isPrivateModel && !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn) && (
                   activeVideo.streamUrl ? (
                     <HlsLivePlayer
                       streamUrl={activeVideo.streamUrl}
@@ -8695,7 +9257,7 @@ export default function App() {
                   )
                 )}
 
-                {!hasAvailVideoCall && !loggedInModelId && activeVideo.isPrivateModel ? (
+                {!hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn && activeVideo.isPrivateModel ? (
                   <div className="absolute inset-0 bg-gradient-to-br from-[#161224] via-[#0b0d16] to-[#1a1025] flex flex-col items-center justify-center p-6 text-center gap-3 z-20">
                     <Lock className="w-12 h-12 text-pink-500 animate-bounce" />
                     <h3 className="text-lg font-black text-white">Private Model Hidden • VIP Pass Required 🔒</h3>
@@ -8861,7 +9423,7 @@ export default function App() {
               {/* Creator Card */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#181d2a] p-4 rounded-xl border border-[#262f44]">
                 <div className="flex items-center gap-3 min-w-0">
-                  {activeVideo.isPrivateModel && !hasAvailVideoCall && !loggedInModelId ? (
+                  {activeVideo.isPrivateModel && !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn ? (
                     <div className="w-12 h-12 rounded-full bg-purple-900/60 border-2 border-pink-500 flex items-center justify-center shrink-0">
                       <Lock className="w-5 h-5 text-pink-400" />
                     </div>
@@ -8940,18 +9502,26 @@ export default function App() {
       )}
 
       {/* TEMPORARY LOCK MODAL AFTER 15-SECOND FREE WATCH EXPIRES */}
-      {isPreviewLockedModalOpen && !hasAvailVideoCall && !loggedInModelId && (
+      {isPreviewLockedModalOpen && !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn && (
         <div className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
           <div className="bg-[#121620] border-2 border-pink-500/50 rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
-            <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#0f131c] shrink-0">
-              <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
-                <Lock className="w-4 h-4 text-pink-400" />
-                <span>Temporary Lock · 15s Preview Ended</span>
+            <div className="flex items-center justify-between gap-2 border-b border-[#212635] px-4 sm:px-5 py-3.5 bg-[#0f131c] shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsPreviewLockedModalOpen(false)}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-bold shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-cyan-300" />
+                <span>Back</span>
+              </button>
+              <span className="text-xs font-black text-amber-300 flex items-center gap-1.5 truncate">
+                <Lock className="w-3.5 h-3.5 text-pink-400 shrink-0" />
+                <span className="truncate">Temporary Lock · 15s Preview</span>
               </span>
               <button
                 type="button"
                 onClick={() => setIsPreviewLockedModalOpen(false)}
-                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] cursor-pointer"
+                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] cursor-pointer shrink-0"
                 aria-label="Close"
               >
                 <X className="w-4 h-4" />
@@ -9020,9 +9590,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIsPreviewLockedModalOpen(false)}
-                  className="w-full min-h-[42px] bg-[#1b2230] hover:bg-[#252f44] text-slate-300 font-bold py-2.5 rounded-xl text-xs cursor-pointer"
+                  className="w-full min-h-[42px] bg-[#1b2230] hover:bg-[#252f44] text-slate-200 font-bold py-2.5 rounded-xl text-xs cursor-pointer flex items-center justify-center gap-1.5"
                 >
-                  Close
+                  <ArrowLeft className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>Back</span>
                 </button>
               </div>
             </div>

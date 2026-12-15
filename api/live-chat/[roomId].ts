@@ -1,4 +1,14 @@
-import { firstQueryString, VercelApiRequest, VercelApiResponse } from '../_shared/whitetrafsa';
+interface ReqLike {
+  method?: string;
+  query?: Record<string, string | string[] | undefined>;
+  body?: unknown;
+}
+
+interface ResLike {
+  status: (code: number) => ResLike;
+  json: (data: unknown) => void;
+  setHeader: (name: string, value: string) => void;
+}
 
 interface ChatMessage {
   id: string;
@@ -11,14 +21,19 @@ interface ChatMessage {
 
 const roomMessages = new Map<string, ChatMessage[]>();
 
+function firstParam(val: string | string[] | undefined): string {
+  if (Array.isArray(val)) return typeof val[0] === 'string' ? val[0] : '';
+  return typeof val === 'string' ? val : '';
+}
+
 function normalizeRoomId(raw: unknown): string {
   if (typeof raw !== 'string') return 'general';
   const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
   return cleaned || 'general';
 }
 
-export default function handler(req: VercelApiRequest, res: VercelApiResponse) {
-  const roomId = normalizeRoomId(firstQueryString(req.query.roomId));
+export default function handler(req: ReqLike, res: ResLike) {
+  const roomId = normalizeRoomId(firstParam(req.query?.roomId));
 
   if (req.method === 'GET') {
     return res.status(200).json({

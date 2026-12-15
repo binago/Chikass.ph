@@ -1,4 +1,13 @@
-import { firstQueryString, VercelApiRequest, VercelApiResponse } from './_shared/whitetrafsa';
+interface ReqLike {
+  method?: string;
+  query?: Record<string, string | string[] | undefined>;
+}
+
+interface ResLike {
+  status: (code: number) => ResLike;
+  json: (data: unknown) => void;
+  setHeader: (name: string, value: string) => void;
+}
 
 let externalDictsCache: {
   fetchedAt: number;
@@ -21,7 +30,12 @@ let externalDictsCache: {
 
 const DICTS_CACHE_TTL_MS = 15 * 60 * 1000;
 
-export default async function handler(req: VercelApiRequest, res: VercelApiResponse) {
+function firstParam(val: string | string[] | undefined): string {
+  if (Array.isArray(val)) return typeof val[0] === 'string' ? val[0] : '';
+  return typeof val === 'string' ? val : '';
+}
+
+export default async function handler(req: ReqLike, res: ResLike) {
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
     return res.status(405).json({ error: 'Method not allowed' });
@@ -31,7 +45,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
     const now = Date.now();
     if (!externalDictsCache || now - externalDictsCache.fetchedAt > DICTS_CACHE_TTL_MS) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10000);
+      const timeout = setTimeout(() => controller.abort(), 9000);
       const upstreamResp = await fetch('https://go.whitetrafsa.com/api/dicts', {
         method: 'GET',
         headers: { Accept: 'application/json' },
@@ -71,7 +85,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       };
     }
 
-    const tagSearch = firstQueryString(req.query.q).trim().toLowerCase();
+    const tagSearch = firstParam(req.query?.q).trim().toLowerCase();
     const cached = externalDictsCache.data;
     const filteredTags = tagSearch
       ? cached.tag.filter((t) => t.toLowerCase().includes(tagSearch)).slice(0, 60)

@@ -1,9 +1,13 @@
-import {
-  firstQueryString,
-  normalizeExternalModelsPayload,
-  VercelApiRequest,
-  VercelApiResponse,
-} from './_shared/whitetrafsa';
+interface ReqLike {
+  method?: string;
+  query?: Record<string, string | string[] | undefined>;
+}
+
+interface ResLike {
+  status: (code: number) => ResLike;
+  json: (data: unknown) => void;
+  setHeader: (name: string, value: string) => void;
+}
 
 const externalModelsBatchCache = new Map<string, { fetchedAt: number; payload: unknown }>();
 const MODELS_CACHE_TTL_MS = 60 * 1000;
@@ -24,12 +28,29 @@ const ALLOWED_GENDERS = new Set([
   'maleTrans',
 ]);
 
-export default async function handler(req: VercelApiRequest, res: VercelApiResponse) {
+function firstParam(val: string | string[] | undefined): string {
+  if (Array.isArray(val)) return typeof val[0] === 'string' ? val[0] : '';
+  return typeof val === 'string' ? val : '';
+}
+
+function sanitizeHttpsUrl(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {}
+  return '';
+}
+
+export default async function handler(req: ReqLike, res: ResLike) {
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  const query = req.query || {};
   const upstreamUrl = new URL('https://go.whitetrafsa.com/api/models');
 
   const defaultParamsRaw = process.env.WHITETRAFSA_DEFAULT_PARAMS?.trim();
@@ -42,11 +63,11 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
     });
   }
 
-  const limitRaw = Number(firstQueryString(req.query.limit) || 400);
+  const limitRaw = Number(firstParam(query.limit) || 400);
   const limit = Number.isFinite(limitRaw) ? Math.min(400, Math.max(1, Math.floor(limitRaw))) : 400;
   upstreamUrl.searchParams.set('limit', String(limit));
 
-  const offsetQuery = firstQueryString(req.query.offset);
+  const offsetQuery = firstParam(query.offset);
   if (offsetQuery) {
     const offsetRaw = Number(offsetQuery);
     if (Number.isFinite(offsetRaw) && offsetRaw >= 0 && offsetRaw <= 25000) {
@@ -54,22 +75,22 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
     }
   }
 
-  const genderParam = firstQueryString(req.query.gender).trim() || 'female';
+  const genderParam = firstParam(query.gender).trim() || 'female';
   if (genderParam && genderParam !== 'all' && ALLOWED_GENDERS.has(genderParam)) {
     upstreamUrl.searchParams.set('gender', genderParam);
   }
 
-  const countryParam = firstQueryString(req.query.modelsCountry).trim().toLowerCase();
+  const countryParam = firstParam(query.modelsCountry).trim().toLowerCase();
   if (countryParam && countryParam !== 'all' && /^[a-z]{2}$/.test(countryParam)) {
     upstreamUrl.searchParams.set('modelsCountry', countryParam);
   }
 
-  const tagParam = firstQueryString(req.query.tag).trim();
+  const tagParam = firstParam(query.tag).trim();
   if (tagParam && /^[a-zA-Z0-9/_-]{1,80}$/.test(tagParam)) {
     upstreamUrl.searchParams.set('tag', tagParam);
   }
 
-  const queryUserId = firstQueryString(req.query.userId).trim();
+  const queryUserId = firstParam(query.userId).trim();
   const envUserId = process.env.WHITETRAFSA_USER_ID?.trim() || '';
   const rawUserId = queryUserId || envUserId;
   const sanitizedUserId = rawUserId.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 64);
@@ -77,9 +98,9 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
     upstreamUrl.searchParams.set('userId', sanitizedUserId);
   }
 
-  for (const [k, rawV] of Object.entries(req.query)) {
+  for (const [k, rawV] of Object.entries(query)) {
     if (['limit', 'offset', 'gender', 'modelsCountry', 'tag', 'userId'].includes(k)) continue;
-    const v = firstQueryString(rawV).trim();
+    const v = firstParam(rawV).trim();
     if (/^[a-zA-Z0-9_.-]{1,32}$/.test(k) && v && v.length <= 80) {
       upstreamUrl.searchParams.set(k, v);
     }
@@ -94,7 +115,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
+    const timeout = setTimeout(() => controller.abort(), 9000);
     const upstreamResp = await fetch(cacheKey, {
       method: 'GET',
       headers: { Accept: 'application/json' },
@@ -117,11 +138,68 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
     };
 
     const rawModels = Array.isArray(data?.models) ? data.models : [];
-    const normalizedModels = normalizeExternalModelsPayload(rawModels, countryParam);
+    const normalizedAll = rawModels
+      .map((item) => {
+        const idStr = String(item.id ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+        const username = typeof item.username === 'string' ? item.username.trim().slice(0, 64) : '';
+        if (!idStr || !username) return null;
+
+        const status = typeof item.status === 'string' ? item.status.toLowerCase() : 'public';
+        const isPrivate = status !== 'public';
+        const avatarUrl = sanitizeHttpsUrl(item.avatarUrl);
+        const snapshotUrl =
+          sanitizeHttpsUrl(item.previewUrlThumbBig) ||
+          sanitizeHttpsUrl(item.snapshotUrl) ||
+          sanitizeHttpsUrl(item.previewUrl) ||
+          avatarUrl;
+
+        const streamObj = (item.stream && typeof item.stream === 'object' ? item.stream : {}) as Record<string, unknown>;
+        const streamUrls = (streamObj.urls && typeof streamObj.urls === 'object' ? streamObj.urls : {}) as Record<string, unknown>;
+        const streamUrl =
+          sanitizeHttpsUrl(streamObj.url) ||
+          sanitizeHttpsUrl(streamUrls['480p']) ||
+          sanitizeHttpsUrl(streamUrls.original) ||
+          sanitizeHttpsUrl(streamUrls['240p']);
+
+        const countryCode =
+          typeof item.modelsCountry === 'string' ? item.modelsCountry.trim().toUpperCase().slice(0, 4) : 'INTL';
+        const viewersCount = Number.isFinite(Number(item.viewersCount)) ? Number(item.viewersCount) : 0;
+        const favoritedCount = Number.isFinite(Number(item.favoritedCount)) ? Number(item.favoritedCount) : 0;
+        const languages = Array.isArray(item.languages)
+          ? item.languages.filter((l): l is string => typeof l === 'string').slice(0, 5)
+          : [];
+        const tags = Array.isArray(item.tags)
+          ? item.tags.filter((t): t is string => typeof t === 'string').slice(0, 10)
+          : [];
+
+        return {
+          id: `ext_${idStr}`,
+          externalId: idStr,
+          username,
+          avatarUrl,
+          snapshotUrl,
+          streamUrl,
+          countryCode,
+          gender: typeof item.gender === 'string' ? item.gender : 'female',
+          status,
+          isPrivate,
+          viewersCount,
+          favoritedCount,
+          broadcastHD: Boolean(item.broadcastHD),
+          languages,
+          tags,
+        };
+      })
+      .filter((m): m is NonNullable<typeof m> => m !== null);
+
+    const normalizedModels =
+      countryParam && countryParam !== 'all'
+        ? normalizedAll.filter((m) => m.countryCode.toLowerCase() === countryParam)
+        : normalizedAll;
 
     const responsePayload = {
       count: normalizedModels.length,
-      rawCount: rawModels.length,
+      rawCount: normalizedAll.length,
       total: Number(data?.total) || normalizedModels.length,
       userIdConfigured: Boolean(sanitizedUserId),
       models: normalizedModels,

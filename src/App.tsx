@@ -843,42 +843,67 @@ export default function App() {
 
   const fetchModelsBatchWithFallback = async (queryString: string, countryParam: string) => {
     const parseJsonSafe = async (resp: Response) => {
-      const ctype = (resp.headers.get('content-type') || '').toLowerCase();
-      if (!ctype.includes('application/json')) return null;
       try {
-        return await resp.json();
+        const rawText = await resp.text();
+        const trimmed = rawText.trim();
+        if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
+        return JSON.parse(trimmed);
       } catch {
         return null;
       }
     };
 
+    let proxyStatusInfo = '';
     if (!useDirectExternalApiRef.current) {
       try {
-        const proxyResp = await fetch(`/api/external-models?${queryString}`);
+        const proxyResp = await fetch(`/api/external-models?${queryString}`, {
+          headers: { Accept: 'application/json' },
+        });
         const proxyJson = await parseJsonSafe(proxyResp);
         if (proxyResp.ok && proxyJson && Array.isArray(proxyJson.models)) {
           return { ok: true, data: proxyJson };
         }
-        // If proxy returned HTML (static host) or 404/5xx, switch straight to direct HTTPS API
-        useDirectExternalApiRef.current = true;
+        proxyStatusInfo = `proxy:${proxyResp.status}`;
+        // Permanently bypass proxy only when host serves HTML (static deploy) or 404
+        const ctype = (proxyResp.headers.get('content-type') || '').toLowerCase();
+        if (proxyResp.status === 404 || ctype.includes('text/html')) {
+          useDirectExternalApiRef.current = true;
+        }
       } catch {
-        useDirectExternalApiRef.current = true;
+        proxyStatusInfo = 'proxy:network';
       }
     }
 
-    const directResp = await fetch(`https://go.whitetrafsa.com/api/models?${queryString}`);
-    const directJson = await parseJsonSafe(directResp);
-    if (!directResp.ok || !directJson || typeof directJson !== 'object') {
+    try {
+      const directResp = await fetch(`https://go.whitetrafsa.com/api/models?${queryString}`, {
+        headers: { Accept: 'application/json' },
+      });
+      const directJson = await parseJsonSafe(directResp);
+      if (!directResp.ok || !directJson || typeof directJson !== 'object') {
+        return {
+          ok: false,
+          data: {
+            error: `Live models API unavailable (${proxyStatusInfo || 'direct'}:${directResp.status}).`,
+            models: [],
+            total: 0,
+          },
+        };
+      }
+
+      return {
+        ok: true,
+        data: normalizeUpstreamModelsResponse(directJson as Record<string, unknown>, countryParam),
+      };
+    } catch {
       return {
         ok: false,
-        data: { error: `External live models API returned HTTP ${directResp.status}`, models: [], total: 0 },
+        data: {
+          error: `Could not reach live models API (${proxyStatusInfo || 'network'}). Tap Retry Sync to try again.`,
+          models: [],
+          total: 0,
+        },
       };
     }
-
-    return {
-      ok: true,
-      data: normalizeUpstreamModelsResponse(directJson as Record<string, unknown>, countryParam),
-    };
   };
 
   const fetchExternalDicts = async () => {
@@ -896,20 +921,21 @@ export default function App() {
     };
 
     try {
-      const res = await fetch('/api/external-dicts');
-      const ctype = (res.headers.get('content-type') || '').toLowerCase();
-      if (res.ok && ctype.includes('application/json')) {
-        const data = await res.json();
-        applyDictsData(data);
+      const res = await fetch('/api/external-dicts', { headers: { Accept: 'application/json' } });
+      const text = await res.text();
+      if (res.ok && text.trim().startsWith('{')) {
+        applyDictsData(JSON.parse(text));
         return;
       }
     } catch {}
 
     try {
-      const directRes = await fetch('https://go.whitetrafsa.com/api/dicts');
-      if (directRes.ok) {
-        const data = await directRes.json();
-        applyDictsData(data);
+      const directRes = await fetch('https://go.whitetrafsa.com/api/dicts', {
+        headers: { Accept: 'application/json' },
+      });
+      const text = await directRes.text();
+      if (directRes.ok && text.trim().startsWith('{')) {
+        applyDictsData(JSON.parse(text));
       }
     } catch {}
   };

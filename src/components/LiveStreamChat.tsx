@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MessageSquare, Send, ShieldCheck, User, Users } from 'lucide-react';
+import { MessageSquare, Send, ShieldCheck, User, Users, Pencil } from 'lucide-react';
 
 export interface LiveChatMessage {
   id: string;
@@ -19,6 +19,9 @@ interface LiveStreamChatProps {
   title?: string;
   subtitle?: string;
   compact?: boolean;
+  variant?: 'default' | 'tiktok-overlay';
+  latestGiftEvent?: { id: string; text: string; senderName: string } | null;
+  actionBarExtra?: React.ReactNode;
 }
 
 function normalizeRoomId(raw: string): string {
@@ -35,17 +38,25 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
   title,
   subtitle,
   compact = false,
+  variant = 'default',
+  latestGiftEvent = null,
+  actionBarExtra,
 }) => {
   const roomId = normalizeRoomId(roomName);
   const [messages, setMessages] = useState<LiveChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [guestName, setGuestName] = useState(() => {
     try {
-      return localStorage.getItem('chikas_guest_chat_name') || '';
+      const saved = localStorage.getItem('chikas_guest_chat_name');
+      if (saved && saved.trim()) return saved;
+      const generated = `Viewer_${Math.floor(1000 + Math.random() * 9000)}`;
+      localStorage.setItem('chikas_guest_chat_name', generated);
+      return generated;
     } catch {
-      return '';
+      return 'Viewer';
     }
   });
+  const [isEditingGuestName, setIsEditingGuestName] = useState(false);
   const [activeCount, setActiveCount] = useState(0);
   const [connectionState, setConnectionState] = useState<'connecting' | 'connected' | 'reconnecting'>('connecting');
 
@@ -54,10 +65,11 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const unmountedRef = useRef(false);
+  const lastBroadcastGiftIdRef = useRef<string | null>(null);
 
   const effectiveName = isAuthenticated
     ? currentUserName
-    : guestName.trim() || 'Guest Viewer';
+    : guestName.trim() || 'Male Viewer';
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -171,6 +183,35 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
     }
   }, [effectiveName, currentUserRole, roomId]);
 
+  // Broadcast token gift announcements into the live chat room
+  useEffect(() => {
+    if (!latestGiftEvent || latestGiftEvent.id === lastBroadcastGiftIdRef.current) return;
+    lastBroadcastGiftIdRef.current = latestGiftEvent.id;
+
+    const giftMsg: LiveChatMessage = {
+      id: latestGiftEvent.id,
+      roomId,
+      senderName: latestGiftEvent.senderName,
+      senderRole: 'user',
+      text: latestGiftEvent.text,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+
+    setMessages((prev) => (prev.some((m) => m.id === giftMsg.id) ? prev : [...prev, giftMsg]));
+
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: 'chat:send',
+          ...giftMsg,
+        })
+      );
+    } else {
+      pendingQueueRef.current.push(giftMsg);
+    }
+  }, [latestGiftEvent, roomId]);
+
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [messages.length]);
@@ -211,6 +252,121 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
       pendingQueueRef.current.push(msg);
     }
   };
+
+  if (variant === 'tiktok-overlay') {
+    return (
+      <div className="flex flex-col justify-end w-full h-full pointer-events-none">
+        {/* Floating Transparent TikTok-style Live Chat Feed */}
+        <div className="w-full max-w-md max-h-[34vh] sm:max-h-[40vh] overflow-y-auto px-3 sm:px-5 pb-2 space-y-1.5 pointer-events-auto scrollbar-none flex flex-col">
+          {messages.length === 0 ? (
+            <div className="inline-flex items-center gap-2 self-start bg-black/40 backdrop-blur-md border border-white/10 rounded-full px-3.5 py-1.5 text-[11px] text-white/85">
+              <MessageSquare className="w-3.5 h-3.5 text-pink-400 shrink-0" />
+              <span>Welcome to {roomName}'s Live! Mag-chat na sa ibaba 💬</span>
+            </div>
+          ) : (
+            messages.map((m) => {
+              const isModel = m.senderRole === 'model';
+              const isGift = m.text.startsWith('🎁');
+              return (
+                <div
+                  key={m.id}
+                  className={`self-start max-w-[92%] rounded-2xl px-3 py-1.5 text-xs backdrop-blur-md shadow-sm transition-all ${
+                    isGift
+                      ? 'bg-gradient-to-r from-amber-500/80 to-pink-600/80 border border-amber-300/60 text-white font-bold'
+                      : isModel
+                      ? 'bg-pink-600/55 border border-pink-400/50 text-white'
+                      : 'bg-black/45 border border-white/10 text-white'
+                  }`}
+                >
+                  <span
+                    className={`font-extrabold mr-1.5 ${
+                      isGift
+                        ? 'text-yellow-200'
+                        : isModel
+                        ? 'text-pink-200'
+                        : 'text-cyan-300'
+                    }`}
+                  >
+                    {isModel ? `${m.senderName} 👑` : m.senderName}
+                  </span>
+                  <span className="text-white/95 break-words leading-snug">{m.text}</span>
+                </div>
+              );
+            })
+          )}
+          <div ref={listEndRef} />
+        </div>
+
+        {/* Clean Guest Name Bar (Only shown if not signed in & tapped to edit) */}
+        {!isAuthenticated && (
+          <div className="px-3 sm:px-5 pb-1.5 pointer-events-auto flex items-center gap-2 flex-wrap">
+            {isEditingGuestName ? (
+              <div className="inline-flex items-center gap-1.5 bg-black/70 backdrop-blur-md border border-white/20 rounded-full px-3 py-1">
+                <span className="text-[10px] text-slate-300">Name:</span>
+                <input
+                  type="text"
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  onBlur={() => setIsEditingGuestName(false)}
+                  onKeyDown={(e) => e.key === 'Enter' && setIsEditingGuestName(false)}
+                  autoFocus
+                  maxLength={24}
+                  className="w-28 bg-transparent text-[11px] text-white font-bold focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setIsEditingGuestName(false)}
+                  className="text-[10px] text-emerald-400 font-bold"
+                >
+                  OK
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsEditingGuestName(true)}
+                className="inline-flex items-center gap-1 bg-black/45 hover:bg-black/65 backdrop-blur-md border border-white/15 rounded-full px-2.5 py-0.5 text-[10px] text-slate-200 transition-colors cursor-pointer"
+              >
+                <span>Chatting as <strong className="text-cyan-300">{effectiveName}</strong></span>
+                <Pencil className="w-2.5 h-2.5 text-slate-400" />
+              </button>
+            )}
+            <span className="text-[10px] text-emerald-300/90 font-semibold">
+              • {activeCount || 1} online
+            </span>
+          </div>
+        )}
+
+        {/* Bottom Clean TikTok Composer + Extra Action Buttons Row */}
+        <div className="px-3 sm:px-5 pb-3 sm:pb-5 pt-1 flex items-center gap-2 pointer-events-auto">
+          <form onSubmit={handleSend} className="flex-1 min-w-0 flex items-center gap-1.5 bg-black/55 backdrop-blur-xl border border-white/20 rounded-full pl-4 pr-1.5 py-1.5 shadow-xl">
+            <input
+              type="text"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={
+                currentUserRole === 'model'
+                  ? 'Reply live to viewers...'
+                  : `Mag-chat kay ${roomName}...`
+              }
+              maxLength={500}
+              className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-white placeholder-white/60 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!draft.trim()}
+              className="w-8 h-8 rounded-full bg-gradient-to-r from-[#ff007f] to-[#ff3399] hover:opacity-95 disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer transition-opacity shadow"
+              aria-label="Send message"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </form>
+
+          {actionBarExtra}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col bg-[#141822] border border-[#283148] rounded-2xl overflow-hidden shadow-xl h-full">

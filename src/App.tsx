@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   Play, Download, Heart, Share2, Search, Smartphone, Laptop, Tablet, 
   Flame, TrendingUp, User, Video, ShieldCheck, MessageSquare, 
@@ -6,12 +6,16 @@ import {
   DownloadCloud, QrCode, Star, Upload, ThumbsDown, Bookmark,
   Globe, PhoneCall, Lock, Unlock, CreditCard, UserPlus, ShieldAlert, Wallet,
   Settings, DollarSign, ArrowUpRight, Check, AlertCircle, KeyRound, Users,
-  Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home, Camera, RefreshCw
+  Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home, Camera, RefreshCw,
+  Coins, Gift, Sparkles, Maximize2, Minimize2
 } from 'lucide-react';
 import { PromoterPortalWorkspace } from './components/PromoterPortalWorkspace';
 import { LiveStreamChat } from './components/LiveStreamChat';
+import { HlsLivePlayer } from './components/HlsLivePlayer';
+import { SwipeableLiveViewer } from './components/SwipeableLiveViewer';
 
 const GCASH_QR_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-11-28-09963c17-b835-465c-8d57-3ec6ebbb5a1c.jpg';
+const CHIKAS_SYSTEM_LOGO_URL = 'https://cdn.phototourl.com/anon/2026-11-30-dd5b7d28-41cd-4b77-80da-de67dcbc0adc.jpg';
 
 
 const MODEL_ONLINE_PROMO_PIC = 'https://cdn.phototourl.com/anon/2026-11-28-b14074ef-b1e3-4b19-b51c-93d4e6fd0700.jpg';
@@ -113,6 +117,13 @@ interface VideoItem {
   isTrending?: boolean;
   description: string;
   isLiveModel?: boolean;
+  isPrivateModel?: boolean;
+  streamUrl?: string;
+  countryCode?: string;
+  viewersCount?: number;
+  isExternalApi?: boolean;
+  tags?: string[];
+  languages?: string[];
 }
 
 interface ModelAccount {
@@ -124,7 +135,10 @@ interface ModelAccount {
   age: number;
   idNumber?: string;
   country?: string;
+  countryCode?: string;
   balance: number;
+  tokensReceived?: number;
+  isPrivate?: boolean;
   isUpgraded: boolean;
   isOnline: boolean;
   status: 'Active' | 'Pending Upgrade';
@@ -132,6 +146,11 @@ interface ModelAccount {
   liveScanPic?: string;
   album: string[];
   withdrawalRequests: { id: string; amount: number; status: 'Pending' | 'Paid'; date: string }[];
+  streamUrl?: string;
+  viewersCount?: number;
+  isExternalApi?: boolean;
+  tags?: string[];
+  languages?: string[];
 }
 
 interface MaleUser {
@@ -140,6 +159,7 @@ interface MaleUser {
   password: string;
   gcashNumber: string;
   balanceCredit: number;
+  tokens?: number;
   isRegistered: boolean;
   profilePic: string;
 }
@@ -153,6 +173,8 @@ const INITIAL_MODELS: ModelAccount[] = [
     gcashNumber: '09171234567',
     age: 22,
     balance: 450,
+    tokensReceived: 30,
+    isPrivate: true,
     isUpgraded: true,
     isOnline: true,
     status: 'Active',
@@ -171,6 +193,8 @@ const INITIAL_MODELS: ModelAccount[] = [
     gcashNumber: '09189876543',
     age: 24,
     balance: 150,
+    tokensReceived: 54,
+    isPrivate: false,
     isUpgraded: true,
     isOnline: true,
     status: 'Active',
@@ -188,6 +212,8 @@ const INITIAL_MODELS: ModelAccount[] = [
     gcashNumber: '09195551234',
     age: 21,
     balance: 600,
+    tokensReceived: 88,
+    isPrivate: false,
     isUpgraded: true,
     isOnline: true,
     status: 'Active',
@@ -205,6 +231,8 @@ const INITIAL_MODELS: ModelAccount[] = [
     gcashNumber: '09178884455',
     age: 23,
     balance: 300,
+    tokensReceived: 20,
+    isPrivate: true,
     isUpgraded: true,
     isOnline: true,
     status: 'Active',
@@ -222,6 +250,8 @@ const INITIAL_MODELS: ModelAccount[] = [
     gcashNumber: '09179991122',
     age: 22,
     balance: 200,
+    tokensReceived: 42,
+    isPrivate: true,
     isUpgraded: true,
     isOnline: true,
     status: 'Active',
@@ -239,6 +269,8 @@ const INITIAL_MODELS: ModelAccount[] = [
     gcashNumber: '09177773344',
     age: 23,
     balance: 250,
+    tokensReceived: 65,
+    isPrivate: false,
     isUpgraded: true,
     isOnline: true,
     status: 'Active',
@@ -253,23 +285,24 @@ const INITIAL_MODELS: ModelAccount[] = [
 const INITIAL_VIDEOS: VideoItem[] = [
   {
     id: '1',
-    title: 'LIVE 1-on-1 VIP Video Call (15M / ₱150 or Private Solo 1H / ₱500) with Mitz Chesca 🔴',
+    title: '🔒 [PRIVATE LIVE] 1-on-1 VIP Video Call (15M / ₱150 or Private Solo 1H / ₱500) with Mitz Chesca 🔴',
     creator: 'Mitz Chesca',
     views: '342K',
     timeAgo: 'Live Now',
     duration: 'LIVE',
-    category: 'Live Models',
+    category: 'Private Models',
     thumbnail: '/src/assets/images/thumb_vlog_1_1795853149169.jpg',
     avatar: MODEL_ONLINE_PROMO_PIC,
     likes: '45.2K',
     isVerified: true,
     isHot: true,
     isLiveModel: true,
-    description: 'Mitz Chesca is online & live. Avail 15 mins for ₱150 or Private Solo 1 Hour for ₱500.'
+    isPrivateModel: true,
+    description: 'Mitz Chesca is a Private Model. Avail 15 mins for ₱150 or Private Solo 1 Hour for ₱500 to unlock and watch clear live HD video call.'
   },
   {
     id: '2',
-    title: 'Private Live Hangout & Video Chat with Dina bay 🔥',
+    title: '🔴 [FREE LIVE] Hangout & Live Chat with Dina bay • Send Tokens 🪙',
     creator: 'Dina bay',
     views: '189K',
     timeAgo: 'Live Now',
@@ -280,11 +313,12 @@ const INITIAL_VIDEOS: VideoItem[] = [
     likes: '28.9K',
     isVerified: true,
     isLiveModel: true,
-    description: 'Connect live with Dina bay. Choose 15 mins (₱150) or Private Solo 1 Hour (₱500).'
+    isPrivateModel: false,
+    description: 'Connect live with Dina bay for FREE! Libreng panonood, mag-chat at mag-gift ng tokens (1 Token = ₱5 kay model).'
   },
   {
     id: '3',
-    title: 'Neon Nightclub Vibes: Live Dance & Chat with Lorenza Punzalan 💃',
+    title: '🔴 [FREE LIVE] Neon Nightclub Vibes & Live Dance with Lorenza Punzalan 💃 • Send Tokens 🪙',
     creator: 'Lorenza Punzalan',
     views: '512K',
     timeAgo: 'Live Now',
@@ -295,41 +329,44 @@ const INITIAL_VIDEOS: VideoItem[] = [
     likes: '89.4K',
     isVerified: true,
     isLiveModel: true,
-    description: 'High energy dance routine and backstage live access with Lorenza Punzalan.'
+    isPrivateModel: false,
+    description: 'High energy dance routine and backstage live access with Lorenza Punzalan. Free live streaming for all users!'
   },
   {
     id: '4',
-    title: 'Exclusive Live 1-on-1 Video Chat with JENNA MENDOZA 🔴',
+    title: '🔒 [PRIVATE LIVE] Exclusive 1-on-1 VIP Video Chat with JENNA MENDOZA 🔴',
     creator: 'JENNA MENDOZA',
     views: '275K',
     timeAgo: 'Live Now',
     duration: 'LIVE',
-    category: 'Live Models',
+    category: 'Private Models',
     thumbnail: '/src/assets/images/thumb_vlog_4_1795853149943.jpg',
     avatar: JENNA_MENDOZA_PIC,
     likes: '61.5K',
     isVerified: true,
     isLiveModel: true,
-    description: 'JENNA MENDOZA is online & live. Avail 15 mins for ₱150 or Private Solo 1 Hour for ₱500.'
+    isPrivateModel: true,
+    description: 'JENNA MENDOZA is a Private Model. Avail 15 mins for ₱150 or Private Solo 1 Hour for ₱500 to unlock live stream.'
   },
   {
     id: '5',
-    title: 'VIP Live Room & Private Video Call with MIYA MAEDA 🔴',
+    title: '🔒 [PRIVATE LIVE] VIP Live Room & Private Video Call with MIYA MAEDA 🔴',
     creator: 'MIYA MAEDA',
     views: '310K',
     timeAgo: 'Live Now',
     duration: 'LIVE',
-    category: 'Live Models',
+    category: 'Private Models',
     thumbnail: '/src/assets/images/thumb_vlog_1_1795853149169.jpg',
     avatar: MIYA_MAEDA_PIC,
     likes: '74.2K',
     isVerified: true,
     isLiveModel: true,
-    description: 'MIYA MAEDA is online & live. Avail 15 mins for ₱150 or Private Solo 1 Hour for ₱500.'
+    isPrivateModel: true,
+    description: 'MIYA MAEDA is a Private Model. Avail 15 mins for ₱150 or Private Solo 1 Hour for ₱500 to unlock live video call.'
   },
   {
     id: '6',
-    title: 'Private Live Lounge & 1-on-1 Call with Juanna Mel D. abuyan 🔥',
+    title: '🔴 [FREE LIVE] Live Chika & Chill Evening with Juanna Mel D. abuyan 🔥 • Send Tokens 🪙',
     creator: 'Juanna Mel D. abuyan',
     views: '298K',
     timeAgo: 'Live Now',
@@ -340,13 +377,15 @@ const INITIAL_VIDEOS: VideoItem[] = [
     likes: '68.1K',
     isVerified: true,
     isLiveModel: true,
-    description: 'Juanna Mel D. abuyan is online & live. Avail 15 mins for ₱150 or Private Solo 1 Hour for ₱500.'
+    isPrivateModel: false,
+    description: 'Juanna Mel D. abuyan is online & broadcasting live for FREE! Send tokens to show support.'
   }
 ];
 
 const CATEGORIES = [
   'All',
-  '🔴 Live Models',
+  '🔴 Live Model',
+  '🔒 Private Model',
   '🔥 Trending',
   '🎬 Pinay Vlogs',
   '💃 Dance & Music',
@@ -369,6 +408,7 @@ export default function App() {
       password: '',
       gcashNumber: '',
       balanceCredit: 0,
+      tokens: 0,
       isRegistered: false,
       profilePic: ''
     };
@@ -414,6 +454,13 @@ export default function App() {
   const [isUserRegisterModalOpen, setIsUserRegisterModalOpen] = useState(false);
   const [isModelRegisterModalOpen, setIsModelRegisterModalOpen] = useState(false);
   const [isModelDashboardOpen, setIsModelDashboardOpen] = useState(false);
+  const [isBuyTokensModalOpen, setIsBuyTokensModalOpen] = useState(false);
+  const [isGiftDrawerOpen, setIsGiftDrawerOpen] = useState(false);
+  const [privatePlayerSize, setPrivatePlayerSize] = useState<'small' | 'medium' | 'full'>('medium');
+  const [privatePlayerFit, setPrivatePlayerFit] = useState<'contain' | 'cover'>('contain');
+  const [latestGiftEvent, setLatestGiftEvent] = useState<{ id: string; text: string; senderName: string } | null>(null);
+  const [selectedTokenPackage, setSelectedTokenPackage] = useState<number>(10);
+  const [customTokenAmount, setCustomTokenAmount] = useState<string>('');
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [loginRole, setLoginRole] = useState<'user' | 'model'>('user');
   const [loginIdentifier, setLoginIdentifier] = useState('');
@@ -432,6 +479,42 @@ export default function App() {
     return [];
   });
   const processedNotifIdsRef = useRef<Set<string>>(new Set());
+
+  // Server-Side Payment Gateway State (Checks /api/payments/* without exposing secrets)
+  const [gatewayStatus, setGatewayStatus] = useState<{
+    loading: boolean;
+    configured: boolean;
+    provider: string | null;
+    envVarName: string | null;
+    mode: string;
+    supportedMethods: string[];
+    message: string;
+  }>({
+    loading: false,
+    configured: false,
+    provider: null,
+    envVarName: null,
+    mode: 'unknown',
+    supportedMethods: [],
+    message: 'Checking server payment gateway status...'
+  });
+  const [gatewayTestResult, setGatewayTestResult] = useState<{
+    loading: boolean;
+    ok?: boolean;
+    readyForCashIn?: boolean;
+    message?: string;
+    httpStatus?: number;
+  }>({ loading: false });
+  const [gatewayCheckout, setGatewayCheckout] = useState<{
+    loading: boolean;
+    verifying: boolean;
+    sessionId?: string;
+    orderRef?: string;
+    checkoutUrl?: string;
+    provider?: string;
+    amount?: number;
+    error?: string;
+  }>({ loading: false, verifying: false });
 
   // Call duration option: 15 mins (₱150) or Private Solo 1 Hour (₱500)
   const [callPackage, setCallPackage] = useState<'15min' | '1hour'>('15min');
@@ -581,6 +664,540 @@ export default function App() {
   // Simulated Live Models Count (starts at 1,000, rises every minute up to 4,000)
   const [simulatedLiveCount, setSimulatedLiveCount] = useState<number>(1000);
 
+  // External Live Models API & Dicts Config (https://go.whitetrafsa.com/api/models & /api/dicts)
+  const [externalApiConfig, setExternalApiConfig] = useState<{
+    userId: string;
+    gender: string;
+    modelsCountry: string;
+    tag: string;
+    profileEthnicity: string;
+    sortBy: string;
+    limit: number;
+    extraParams: string;
+  }>(() => {
+    try {
+      const saved = localStorage.getItem('chikas_whitetrafsa_config');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          userId: typeof parsed.userId === 'string' ? parsed.userId : '',
+          gender: typeof parsed.gender === 'string' ? parsed.gender : 'female',
+          modelsCountry: typeof parsed.modelsCountry === 'string' ? parsed.modelsCountry : '',
+          tag: typeof parsed.tag === 'string' ? parsed.tag : '',
+          profileEthnicity: typeof parsed.profileEthnicity === 'string' ? parsed.profileEthnicity : '',
+          sortBy: typeof parsed.sortBy === 'string' ? parsed.sortBy : '',
+          limit: typeof parsed.limit === 'number' && parsed.limit >= 1 ? Math.min(400, parsed.limit) : 400,
+          extraParams: typeof parsed.extraParams === 'string' ? parsed.extraParams : ''
+        };
+      }
+    } catch {}
+    return {
+      userId: '',
+      gender: 'female',
+      modelsCountry: '',
+      tag: '',
+      profileEthnicity: '',
+      sortBy: '',
+      limit: 400,
+      extraParams: ''
+    };
+  });
+  const [externalDicts, setExternalDicts] = useState<{
+    country: string[];
+    language: string[];
+    tag: string[];
+    sortBy: string[];
+    gender: string[];
+    profileEthnicity: string[];
+    profileBodyType: string[];
+    profileHairColor: string[];
+  }>({
+    country: ['ph', 'jp', 'kr', 'th', 'vn', 'id', 'us', 'co', 'ro', 'ru', 'ua', 'br', 'es', 'gb'],
+    language: ['en', 'ja', 'ko', 'th', 'vi', 'es'],
+    tag: ['girls/pinay', 'girls/japanese', 'girls/korean', 'girls/thai', 'girls/asian', 'girls/hd', 'girls/latina'],
+    sortBy: ['viewersCount', 'favoritedCount', 'ratingTrending'],
+    gender: ['female', 'maleFemale', 'male', 'trans', 'couple'],
+    profileEthnicity: ['ethnicityAsian', 'ethnicityLatino', 'ethnicityEbony', 'ethnicityWhite', 'ethnicityMixed', 'ethnicityIndian'],
+    profileBodyType: ['bodyTypeThin', 'bodyTypeAverage', 'bodyTypeAthletic', 'bodyTypeCurvy'],
+    profileHairColor: ['hairColorBlack', 'hairColorBlonde', 'hairColorRed']
+  });
+  const [externalModelsList, setExternalModelsList] = useState<ModelAccount[]>([]);
+  const [externalModelsTotal, setExternalModelsTotal] = useState<number>(0);
+  const [externalModelsOffset, setExternalModelsOffset] = useState<number>(0);
+  const [externalUserIdConfigured, setExternalUserIdConfigured] = useState<boolean>(false);
+  const [isLoadingExternalModels, setIsLoadingExternalModels] = useState<boolean>(false);
+  const [isSyncingAllModels, setIsSyncingAllModels] = useState<boolean>(false);
+  const [syncAllProgress, setSyncAllProgress] = useState<{ synced: number; total: number } | null>(null);
+  const syncSessionIdRef = useRef<number>(0);
+  const [visibleLiveCount, setVisibleLiveCount] = useState<number>(96);
+  const [visibleFeaturedCount, setVisibleFeaturedCount] = useState<number>(48);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [externalModelsError, setExternalModelsError] = useState<string>('');
+  const [activeSmartSearchLabel, setActiveSmartSearchLabel] = useState<string>('');
+  const [isSearchSuggestionsOpen, setIsSearchSuggestionsOpen] = useState<boolean>(false);
+
+  const countryDisplayNames = useRef<Intl.DisplayNames | null>(null);
+  if (!countryDisplayNames.current && typeof Intl !== 'undefined' && 'DisplayNames' in Intl) {
+    try {
+      countryDisplayNames.current = new Intl.DisplayNames(['en'], { type: 'region' });
+    } catch {}
+  }
+
+  const getCountryFlag = (code: string) => {
+    const clean = code.trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(clean)) return '🌍';
+    return String.fromCodePoint(...[...clean].map(c => 127397 + c.charCodeAt(0)));
+  };
+
+  const formatCountryLabel = (code: string) => {
+    const clean = code.trim().toUpperCase();
+    if (!clean) return 'All Countries';
+    const flag = getCountryFlag(clean);
+    let name = clean;
+    try {
+      name = countryDisplayNames.current?.of(clean) || clean;
+    } catch {}
+    return `${flag} ${name} (${clean})`;
+  };
+
+  const formatDictTokenLabel = (raw: string, prefixToStrip: string) => {
+    const stripped = raw.startsWith(prefixToStrip) ? raw.slice(prefixToStrip.length) : raw;
+    return stripped.replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+  };
+
+  const fetchExternalDicts = async () => {
+    try {
+      const res = await fetch('/api/external-dicts');
+      if (!res.ok) return;
+      const data = await res.json();
+      setExternalDicts(prev => ({
+        country: Array.isArray(data.country) && data.country.length > 0 ? data.country : prev.country,
+        language: Array.isArray(data.language) && data.language.length > 0 ? data.language : prev.language,
+        tag: Array.isArray(data.tag) && data.tag.length > 0 ? data.tag : prev.tag,
+        sortBy: Array.isArray(data.sortBy) && data.sortBy.length > 0 ? data.sortBy : prev.sortBy,
+        gender: Array.isArray(data.gender) && data.gender.length > 0 ? data.gender : prev.gender,
+        profileEthnicity: Array.isArray(data.profileEthnicity) && data.profileEthnicity.length > 0 ? data.profileEthnicity : prev.profileEthnicity,
+        profileBodyType: Array.isArray(data.profileBodyType) && data.profileBodyType.length > 0 ? data.profileBodyType : prev.profileBodyType,
+        profileHairColor: Array.isArray(data.profileHairColor) && data.profileHairColor.length > 0 ? data.profileHairColor : prev.profileHairColor
+      }));
+    } catch {}
+  };
+
+  const mapApiModelItem = (item: {
+    id: string;
+    username: string;
+    avatarUrl?: string;
+    snapshotUrl?: string;
+    streamUrl?: string;
+    countryCode?: string;
+    status?: string;
+    isPrivate?: boolean;
+    viewersCount?: number;
+    tags?: string[];
+    languages?: string[];
+  }): ModelAccount => {
+    const isPriv = Boolean(item.isPrivate || (item.status && item.status !== 'public'));
+    return {
+      id: item.id,
+      stageName: item.username,
+      realName: item.username,
+      password: '',
+      gcashNumber: '',
+      age: 21,
+      country: item.countryCode ? item.countryCode.toUpperCase() : 'LIVE',
+      countryCode: item.countryCode || '',
+      balance: 0,
+      tokensReceived: 0,
+      isPrivate: isPriv,
+      isUpgraded: true,
+      isOnline: true,
+      status: 'Active',
+      profilePic: item.snapshotUrl || item.avatarUrl || '',
+      album: [],
+      withdrawalRequests: [],
+      streamUrl: item.streamUrl || '',
+      viewersCount: typeof item.viewersCount === 'number' ? item.viewersCount : 0,
+      isExternalApi: true,
+      tags: Array.isArray(item.tags) ? item.tags : [],
+      languages: Array.isArray(item.languages) ? item.languages : []
+    };
+  };
+
+  const fetchExternalLiveModels = async (
+    override?: Partial<typeof externalApiConfig>,
+    options?: { append?: boolean; offsetOverride?: number; mergeCountryAndTag?: boolean }
+  ) => {
+    const mySessionId = ++syncSessionIdRef.current;
+    setIsSyncingAllModels(false);
+    setSyncAllProgress(null);
+
+    const cfg = { ...externalApiConfig, ...override };
+    const nextOffset = options?.offsetOverride ?? 0;
+    const isAppend = Boolean(options?.append);
+    if (!isAppend) setVisibleLiveCount(96);
+
+    setIsLoadingExternalModels(true);
+    setExternalModelsError('');
+    try {
+      const buildParams = (countryVal: string, tagVal: string, customLimit?: number) => {
+        const qs = new URLSearchParams();
+        const lim = customLimit ?? (tagVal && !countryVal ? 110 : Math.min(400, Math.max(1, Number(cfg.limit) || 400)));
+        qs.set('limit', String(lim));
+        if (nextOffset > 0) qs.set('offset', String(nextOffset));
+        if (cfg.gender && cfg.gender !== 'all') qs.set('gender', cfg.gender.trim());
+        if (countryVal.trim()) qs.set('modelsCountry', countryVal.trim().toLowerCase());
+        if (tagVal.trim()) qs.set('tag', tagVal.trim());
+        if (cfg.profileEthnicity.trim()) qs.set('profileEthnicity', cfg.profileEthnicity.trim());
+        if (cfg.sortBy.trim()) qs.set('sortBy', cfg.sortBy.trim());
+        if (cfg.userId.trim()) qs.set('userId', cfg.userId.trim());
+
+        if (cfg.extraParams.trim()) {
+          const extra = new URLSearchParams(cfg.extraParams.trim().replace(/^\?/, ''));
+          extra.forEach((val, key) => {
+            if (key && !qs.has(key)) qs.set(key, val);
+          });
+        }
+        return qs.toString();
+      };
+
+      const shouldMergePair = Boolean(options?.mergeCountryAndTag && cfg.modelsCountry.trim() && cfg.tag.trim() && !isAppend);
+
+      let mappedModels: ModelAccount[] = [];
+      let totalCount = 0;
+      let userIdActive = false;
+
+      if (shouldMergePair) {
+        const [countryRes, tagRes] = await Promise.all([
+          fetch(`/api/external-models?${buildParams(cfg.modelsCountry, '', 400)}`),
+          fetch(`/api/external-models?${buildParams('', cfg.tag, 105)}`)
+        ]);
+        const [countryData, tagData] = await Promise.all([countryRes.json(), tagRes.json()]);
+        const mergedRaw = [
+          ...(Array.isArray(countryData.models) ? countryData.models : []),
+          ...(Array.isArray(tagData.models) ? tagData.models : [])
+        ];
+        const seenIds = new Set<string>();
+        for (const item of mergedRaw) {
+          if (!item?.id || seenIds.has(item.id)) continue;
+          seenIds.add(item.id);
+          mappedModels.push(mapApiModelItem(item));
+        }
+        totalCount = Math.max(Number(countryData.total) || 0, Number(tagData.total) || 0, mappedModels.length);
+        userIdActive = Boolean(countryData.userIdConfigured || tagData.userIdConfigured);
+      } else {
+        const res = await fetch(`/api/external-models?${buildParams(cfg.modelsCountry, cfg.tag)}`);
+        const data = await res.json();
+        if (!res.ok || !Array.isArray(data.models)) {
+          setExternalModelsError(data.error || 'Could not load live models feed.');
+          return;
+        }
+        mappedModels = data.models.map(mapApiModelItem);
+        totalCount = typeof data.total === 'number' ? data.total : mappedModels.length;
+        userIdActive = Boolean(data.userIdConfigured);
+      }
+
+      if (syncSessionIdRef.current !== mySessionId) return;
+
+      setExternalModelsTotal(totalCount);
+      setExternalUserIdConfigured(userIdActive);
+      setExternalModelsOffset(nextOffset);
+
+      if (isAppend) {
+        setExternalModelsList(prev => {
+          const existingIds = new Set(prev.map(m => m.id));
+          const additions = mappedModels.filter(m => !existingIds.has(m.id));
+          return [...prev, ...additions];
+        });
+      } else {
+        setExternalModelsList(mappedModels);
+      }
+    } catch {
+      setExternalModelsError('Network error while connecting to live models feed.');
+    } finally {
+      if (syncSessionIdRef.current === mySessionId) {
+        setIsLoadingExternalModels(false);
+      }
+    }
+  };
+
+  // Sync ALL live models progressively into the site so users can scroll & search anyone
+  const syncAllExternalModels = async (override?: Partial<typeof externalApiConfig>) => {
+    const mySessionId = ++syncSessionIdRef.current;
+    const cfg = { ...externalApiConfig, ...override };
+    setVisibleLiveCount(96);
+    setIsLoadingExternalModels(true);
+    setIsSyncingAllModels(true);
+    setExternalModelsError('');
+    setSyncAllProgress(null);
+
+    try {
+      const buildBatchUrl = (offsetVal: number) => {
+        const qs = new URLSearchParams();
+        qs.set('limit', '400');
+        if (offsetVal > 0) qs.set('offset', String(offsetVal));
+        if (cfg.gender && cfg.gender !== 'all') qs.set('gender', cfg.gender.trim());
+        if (cfg.modelsCountry.trim()) qs.set('modelsCountry', cfg.modelsCountry.trim().toLowerCase());
+        if (cfg.tag.trim()) qs.set('tag', cfg.tag.trim());
+        if (cfg.profileEthnicity.trim()) qs.set('profileEthnicity', cfg.profileEthnicity.trim());
+        if (cfg.sortBy.trim()) qs.set('sortBy', cfg.sortBy.trim());
+        if (cfg.userId.trim()) qs.set('userId', cfg.userId.trim());
+        if (cfg.extraParams.trim()) {
+          const extra = new URLSearchParams(cfg.extraParams.trim().replace(/^\?/, ''));
+          extra.forEach((val, key) => {
+            if (key && !qs.has(key)) qs.set(key, val);
+          });
+        }
+        return `/api/external-models?${qs.toString()}`;
+      };
+
+      // Wave 0: immediate first 400 models so page displays right away
+      const firstResp = await fetch(buildBatchUrl(0));
+      const firstData = await firstResp.json();
+      if (syncSessionIdRef.current !== mySessionId) return;
+
+      if (!firstResp.ok || !Array.isArray(firstData.models)) {
+        setExternalModelsError(firstData.error || 'Could not sync live models.');
+        return;
+      }
+
+      const seenMap = new Map<string, ModelAccount>();
+      for (const raw of firstData.models) {
+        const m = mapApiModelItem(raw);
+        if (!seenMap.has(m.id)) seenMap.set(m.id, m);
+      }
+
+      const totalAvailable = Number(firstData.total) || seenMap.size;
+      setExternalModelsTotal(totalAvailable);
+      setExternalUserIdConfigured(Boolean(firstData.userIdConfigured));
+      setExternalModelsList(Array.from(seenMap.values()));
+      setIsLoadingExternalModels(false);
+      setSyncAllProgress({ synced: seenMap.size, total: totalAvailable });
+
+      // If strict country filter returned < 400 raw or no more results, stop early
+      const isStrictCountry = Boolean(cfg.modelsCountry.trim());
+      if (isStrictCountry && (firstData.rawCount ?? firstData.models.length) < 400) {
+        setIsSyncingAllModels(false);
+        return;
+      }
+
+      // Progressive waves of 4 x 400 batches until all models are synced
+      const WAVE_SIZE = 4;
+      const BATCH_SIZE = 400;
+      const maxOffset = Math.min(totalAvailable + BATCH_SIZE, 14000);
+
+      for (let offset = BATCH_SIZE; offset < maxOffset; offset += WAVE_SIZE * BATCH_SIZE) {
+        if (syncSessionIdRef.current !== mySessionId) return;
+
+        const offsets: number[] = [];
+        for (let i = 0; i < WAVE_SIZE; i++) {
+          const o = offset + i * BATCH_SIZE;
+          if (o < maxOffset) offsets.push(o);
+        }
+        if (offsets.length === 0) break;
+
+        const waveResults = await Promise.all(
+          offsets.map(o =>
+            fetch(buildBatchUrl(o))
+              .then(r => (r.ok ? r.json() : { models: [] }))
+              .catch(() => ({ models: [] }))
+          )
+        );
+        if (syncSessionIdRef.current !== mySessionId) return;
+
+        let addedInWave = 0;
+        let lastBatchEmpty = false;
+        for (const page of waveResults) {
+          const arr = Array.isArray(page?.models) ? page.models : [];
+          if (arr.length === 0) {
+            lastBatchEmpty = true;
+          }
+          for (const raw of arr) {
+            const m = mapApiModelItem(raw);
+            if (!seenMap.has(m.id)) {
+              seenMap.set(m.id, m);
+              addedInWave++;
+            }
+          }
+        }
+
+        const snapshot = Array.from(seenMap.values());
+        setExternalModelsList(snapshot);
+        setSyncAllProgress({ synced: snapshot.length, total: Math.max(totalAvailable, snapshot.length) });
+
+        if (addedInWave === 0 || (isStrictCountry && lastBatchEmpty)) {
+          break;
+        }
+      }
+    } catch {
+      if (syncSessionIdRef.current === mySessionId) {
+        setExternalModelsError('Network error while syncing all live models.');
+      }
+    } finally {
+      if (syncSessionIdRef.current === mySessionId) {
+        setIsLoadingExternalModels(false);
+        setIsSyncingAllModels(false);
+      }
+    }
+  };
+
+  // Auto-load more cards smoothly as the user scrolls near the bottom of the Live Models grid
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(e => e.isIntersecting)) {
+          setVisibleLiveCount(prev => prev + 96);
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [externalModelsList.length, searchQuery, selectedCategory]);
+
+  // Smart Search Resolver: maps natural terms like "pinay", "japanese", "korean", country names, or dict tags to live API params
+  const resolveSmartSearchFilter = (rawInput: string): {
+    modelsCountry: string;
+    tag: string;
+    profileEthnicity: string;
+    label: string;
+    mergeCountryAndTag?: boolean;
+  } | null => {
+    const q = rawInput.trim().toLowerCase();
+    if (!q) return null;
+
+    if (['pinay', 'filipina', 'filipino', 'pilipina', 'philippines', 'ph', 'pinoy'].includes(q)) {
+      return { modelsCountry: 'ph', tag: 'girls/pinay', profileEthnicity: '', label: '🇵🇭 Pinay / Philippines Live', mergeCountryAndTag: true };
+    }
+    if (['japanese', 'japan', 'jp', 'jav', 'nippon', 'hapon'].includes(q)) {
+      return { modelsCountry: 'jp', tag: 'girls/japanese', profileEthnicity: '', label: '🇯🇵 Japanese Live Models', mergeCountryAndTag: true };
+    }
+    if (['korean', 'korea', 'kr', 'kpop', 'koreana'].includes(q)) {
+      return { modelsCountry: 'kr', tag: 'girls/korean', profileEthnicity: '', label: '🇰🇷 Korean Live Models', mergeCountryAndTag: true };
+    }
+    if (['thai', 'thailand', 'th'].includes(q)) {
+      return { modelsCountry: 'th', tag: 'girls/thai', profileEthnicity: '', label: '🇹🇭 Thai Live Models', mergeCountryAndTag: true };
+    }
+    if (['vietnam', 'vietnamese', 'vn'].includes(q)) {
+      return { modelsCountry: 'vn', tag: '', profileEthnicity: '', label: '🇻🇳 Vietnamese Live Models' };
+    }
+    if (['indonesia', 'indonesian', 'indo', 'id'].includes(q)) {
+      return { modelsCountry: 'id', tag: '', profileEthnicity: '', label: '🇮🇩 Indonesian Live Models' };
+    }
+    if (['china', 'chinese', 'cn', 'taiwan', 'tw', 'hongkong', 'hk'].includes(q)) {
+      const code = q === 'taiwan' || q === 'tw' ? 'tw' : q === 'hongkong' || q === 'hk' ? 'hk' : 'cn';
+      return { modelsCountry: code, tag: '', profileEthnicity: '', label: `${getCountryFlag(code)} ${code.toUpperCase()} Live Models` };
+    }
+    if (['usa', 'american', 'us'].includes(q)) {
+      return { modelsCountry: 'us', tag: 'girls/american', profileEthnicity: '', label: '🇺🇸 American Live Models', mergeCountryAndTag: true };
+    }
+    if (['asian', 'asiana'].includes(q)) {
+      return { modelsCountry: '', tag: 'girls/asian', profileEthnicity: 'ethnicityAsian', label: '🌸 Asian Live Models' };
+    }
+    if (['latina', 'latin', 'colombian', 'brazilian', 'mexican'].includes(q)) {
+      const countryMap: Record<string, string> = { colombian: 'co', brazilian: 'br', mexican: 'mx' };
+      const cCode = countryMap[q] || '';
+      return { modelsCountry: cCode, tag: cCode ? '' : 'girls/latina', profileEthnicity: cCode ? '' : 'ethnicityLatino', label: `💃 ${q.charAt(0).toUpperCase() + q.slice(1)} Live Models` };
+    }
+    if (['ebony', 'black'].includes(q)) {
+      return { modelsCountry: '', tag: '', profileEthnicity: 'ethnicityEbony', label: '✨ Ebony Live Models' };
+    }
+    if (['white', 'european', 'russian'].includes(q)) {
+      return { modelsCountry: q === 'russian' ? 'ru' : '', tag: '', profileEthnicity: q === 'russian' ? '' : 'ethnicityWhite', label: '✨ European / White Live Models' };
+    }
+    if (['indian', 'india', 'in'].includes(q)) {
+      return { modelsCountry: 'in', tag: '', profileEthnicity: 'ethnicityIndian', label: '🇮🇳 Indian Live Models' };
+    }
+
+    // Match exact 2-letter country code from /api/dicts
+    if (/^[a-z]{2}$/.test(q) && externalDicts.country.includes(q)) {
+      return { modelsCountry: q, tag: '', profileEthnicity: '', label: formatCountryLabel(q) };
+    }
+
+    // Match full country name from /api/dicts via Intl.DisplayNames
+    if (q.length >= 4 && countryDisplayNames.current) {
+      const matchedCountryCode = externalDicts.country.find(code => {
+        try {
+          const name = countryDisplayNames.current?.of(code.toUpperCase())?.toLowerCase() || '';
+          return name === q || name.startsWith(q);
+        } catch {
+          return false;
+        }
+      });
+      if (matchedCountryCode) {
+        return { modelsCountry: matchedCountryCode, tag: '', profileEthnicity: '', label: formatCountryLabel(matchedCountryCode) };
+      }
+    }
+
+    // Match dictionary tag (exact or `girls/<term>`)
+    const exactTag = externalDicts.tag.find(t => t.toLowerCase() === q || t.toLowerCase() === `girls/${q}`);
+    if (exactTag) {
+      return { modelsCountry: '', tag: exactTag, profileEthnicity: '', label: `🏷️ ${exactTag}` };
+    }
+
+    return null;
+  };
+
+  const lastAutoSearchRef = useRef<string>('');
+
+  const applySmartSearchOrFilter = (queryValue: string) => {
+    lastAutoSearchRef.current = queryValue.trim().toLowerCase();
+    setSearchQuery(queryValue);
+    setIsSearchSuggestionsOpen(false);
+    const trimmed = queryValue.trim();
+
+    if (!trimmed) {
+      setActiveSmartSearchLabel('');
+      const resetCfg = { ...externalApiConfig, modelsCountry: '', tag: '', profileEthnicity: '' };
+      setExternalApiConfig(resetCfg);
+      try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(resetCfg)); } catch {}
+      void fetchExternalLiveModels(resetCfg, { offsetOverride: 0 });
+      return;
+    }
+
+    const resolved = resolveSmartSearchFilter(trimmed);
+    if (resolved) {
+      setActiveSmartSearchLabel(resolved.label);
+      const nextCfg = {
+        ...externalApiConfig,
+        modelsCountry: resolved.modelsCountry,
+        tag: resolved.tag,
+        profileEthnicity: resolved.profileEthnicity
+      };
+      setExternalApiConfig(nextCfg);
+      try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(nextCfg)); } catch {}
+      void fetchExternalLiveModels(nextCfg, {
+        offsetOverride: 0,
+        mergeCountryAndTag: resolved.mergeCountryAndTag
+      });
+    } else {
+      // Clear API nationality/tag override if user searches a specific model username
+      if (activeSmartSearchLabel) {
+        setActiveSmartSearchLabel('');
+        const resetCfg = { ...externalApiConfig, modelsCountry: '', tag: '', profileEthnicity: '' };
+        setExternalApiConfig(resetCfg);
+        void fetchExternalLiveModels(resetCfg, { offsetOverride: 0 });
+      }
+    }
+  };
+
+  // Auto-trigger live API search when user types a recognized nationality/country/tag (e.g. "pinay", "japanese")
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    const norm = trimmed.toLowerCase();
+    if (!trimmed || norm === lastAutoSearchRef.current) return;
+    const resolved = resolveSmartSearchFilter(trimmed);
+    if (!resolved) return;
+    const timer = setTimeout(() => {
+      if (norm !== lastAutoSearchRef.current) {
+        applySmartSearchOrFilter(trimmed);
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery]);
+
   useEffect(() => {
     const interval = setInterval(() => {
       setSimulatedLiveCount(prev => {
@@ -605,7 +1222,8 @@ export default function App() {
     country: 'Philippines',
     profilePic: '',
     liveScanPic: '',
-    email: ''
+    email: '',
+    modelType: 'private' as 'private' | 'live'
   });
 
   const [newAlbumPhotoUrl, setNewAlbumPhotoUrl] = useState('');
@@ -1366,7 +1984,7 @@ export default function App() {
     } catch {}
   }, [promoterSubmissions]);
 
-  // Auto-open GCash Cash-In (?cashin=gcash) or Model Registration (?register=model)
+  // Auto-open GCash Cash-In (?cashin=gcash), Model Registration (?register=model), or Verify Gateway Return (?payment_status=success)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -1380,7 +1998,32 @@ export default function App() {
         setIsAgeVerified(true);
         setIsModelRegisterModalOpen(true);
       }
+      const payStatus = params.get('payment_status');
+      const returnRef = params.get('session_id') || params.get('order_ref');
+      if (payStatus === 'success' && returnRef) {
+        setIsAgeVerified(true);
+        void handleVerifyGatewaySession(returnRef);
+        params.delete('payment_status');
+        params.delete('provider');
+        params.delete('order_ref');
+        params.delete('session_id');
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      } else if (payStatus === 'cancelled') {
+        setIsAgeVerified(true);
+        showToast('Online payment was cancelled before completion.', 'error');
+        params.delete('payment_status');
+        params.delete('provider');
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
     }
+    void refreshGatewayStatus();
+    void fetchExternalDicts();
+    void syncAllExternalModels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const [promoterForm, setPromoterForm] = useState({
@@ -1643,6 +2286,156 @@ export default function App() {
     }
   };
 
+  const refreshGatewayStatus = async () => {
+    setGatewayStatus(prev => ({ ...prev, loading: true }));
+    try {
+      const resp = await fetch('/api/payments/gateway-status');
+      const data = await resp.json();
+      setGatewayStatus({
+        loading: false,
+        configured: Boolean(data.configured),
+        provider: data.provider || null,
+        envVarName: data.envVarName || null,
+        mode: data.mode || 'unknown',
+        supportedMethods: Array.isArray(data.supportedMethods) ? data.supportedMethods : [],
+        message: data.message || ''
+      });
+    } catch {
+      setGatewayStatus(prev => ({
+        ...prev,
+        loading: false,
+        configured: false,
+        message: 'Could not reach server payment gateway endpoint.'
+      }));
+    }
+  };
+
+  const handleTestGatewayConnection = async () => {
+    setGatewayTestResult({ loading: true });
+    try {
+      const resp = await fetch('/api/payments/test-connection', { method: 'POST' });
+      const data = await resp.json();
+      setGatewayTestResult({
+        loading: false,
+        ok: Boolean(data.ok),
+        readyForCashIn: Boolean(data.readyForCashIn),
+        httpStatus: data.httpStatus,
+        message: data.message || 'Check complete.'
+      });
+      await refreshGatewayStatus();
+      showToast(data.message || 'Gateway check finished.', data.readyForCashIn ? 'success' : 'error');
+    } catch {
+      setGatewayTestResult({
+        loading: false,
+        ok: false,
+        readyForCashIn: false,
+        message: 'Failed to contact server payment diagnostic endpoint.'
+      });
+      showToast('Failed to verify payment gateway connection.', 'error');
+    }
+  };
+
+  const handleCreateGatewayCheckout = async () => {
+    const amount = parseInt(gcashTopUpAmount, 10);
+    if (!amount || amount < 50) {
+      setGcashPayError('Minimum Cash-In is ₱50.');
+      return;
+    }
+    if (!maleUser.isRegistered || !maleUser.username.trim()) {
+      setIsGcashSyncModalOpen(false);
+      setIsUserRegisterModalOpen(true);
+      return;
+    }
+    setGcashPayError('');
+    setGatewayCheckout({ loading: true, verifying: false });
+    try {
+      const resp = await fetch('/api/payments/create-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount,
+          username: maleUser.username,
+          modelName: selectedModel.stageName,
+          returnUrl: typeof window !== 'undefined' ? window.location.origin : ''
+        })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.checkoutUrl) {
+        const errMsg = data.error || 'Could not create online payment checkout link.';
+        setGatewayCheckout({ loading: false, verifying: false, error: errMsg });
+        setGcashPayError(errMsg);
+        return;
+      }
+      setGatewayCheckout({
+        loading: false,
+        verifying: false,
+        sessionId: data.sessionId,
+        orderRef: data.orderRef,
+        checkoutUrl: data.checkoutUrl,
+        provider: data.provider,
+        amount: data.amount
+      });
+      showToast(`Checkout link ready (${String(data.provider).toUpperCase()}). Tap "Open Checkout Page" to pay ₱${amount}!`, 'success');
+    } catch {
+      setGatewayCheckout({
+        loading: false,
+        verifying: false,
+        error: 'Network error while connecting to payment gateway.'
+      });
+      setGcashPayError('Network error while connecting to payment gateway.');
+    }
+  };
+
+  const handleVerifyGatewaySession = async (sessionOrRef?: string) => {
+    const targetId = sessionOrRef || gatewayCheckout.sessionId || gatewayCheckout.orderRef;
+    if (!targetId) return;
+    setGatewayCheckout(prev => ({ ...prev, verifying: true, error: undefined }));
+    try {
+      const resp = await fetch(`/api/payments/verify/${encodeURIComponent(targetId)}`);
+      const data = await resp.json();
+      if (!resp.ok) {
+        const errMsg = data.error || 'Verification failed.';
+        setGatewayCheckout(prev => ({ ...prev, verifying: false, error: errMsg }));
+        showToast(errMsg, 'error');
+        return;
+      }
+      if (data.paid) {
+        const targetUsername = data.username || maleUser.username;
+        const creditAmt = Number(data.amount) || parseInt(gcashTopUpAmount, 10) || 150;
+        const gwNotifId = `gw_${data.provider || 'pay'}_${data.sessionId || targetId}`;
+        if (!data.alreadyCredited && targetUsername) {
+          applyPaymentNotificationCredit(
+            targetUsername,
+            creditAmt,
+            data.modelName || selectedModel.stageName,
+            gwNotifId,
+            String(data.sessionId || targetId).slice(0, 28)
+          );
+          pushAdminNotification(
+            'user_cashin',
+            `Online Gateway Cash-In: ₱${creditAmt} by @${targetUsername}`,
+            `Verified ${String(data.provider || 'Gateway').toUpperCase()} payment (${data.sessionId}). ₱${creditAmt}.00 auto-credited.`,
+            creditAmt
+          );
+        } else {
+          showToast(`Payment verified! ₱${creditAmt}.00 has already been credited.`, 'success');
+        }
+        setGatewayCheckout({ loading: false, verifying: false });
+        setIsGcashSyncModalOpen(false);
+        return;
+      }
+      setGatewayCheckout(prev => ({
+        ...prev,
+        verifying: false,
+        error: `Payment status is "${data.status || 'pending'}". Complete the checkout first, then click Verify again.`
+      }));
+      showToast(`Payment status: ${data.status || 'pending'}. Finish paying in checkout first.`, 'error');
+    } catch {
+      setGatewayCheckout(prev => ({ ...prev, verifying: false, error: 'Failed to verify payment.' }));
+      showToast('Failed to verify payment status.', 'error');
+    }
+  };
+
   const handleOpenGcashTopUp = (presetAmount?: number) => {
     if (!maleUser.isRegistered) {
       setIsUserRegisterModalOpen(true);
@@ -1652,6 +2445,8 @@ export default function App() {
       setGcashTopUpAmount(String(presetAmount));
     }
     setGcashPayError('');
+    setGatewayCheckout({ loading: false, verifying: false });
+    void refreshGatewayStatus();
     setIsGcashSyncModalOpen(true);
   };
 
@@ -1980,7 +2775,7 @@ export default function App() {
     setIsModelDashboardOpen(true);
   };
 
-  const handleAvailVideoCall = () => {
+  const handleAvailVideoCall = (preferredModel?: ModelAccount) => {
     if (loggedInModelId) {
       showToast('You are currently logged in as a Model and cannot book another Model account.', 'error');
       return;
@@ -1988,6 +2783,12 @@ export default function App() {
     if (!maleUser.isRegistered || !maleUser.username) {
       setIsUserRegisterModalOpen(true);
       return;
+    }
+    if (preferredModel) {
+      setSelectedModel(preferredModel);
+    } else if (!selectedModel.isPrivate) {
+      const firstPrivate = modelsList.find(m => m.isPrivate);
+      if (firstPrivate) setSelectedModel(firstPrivate);
     }
     setIsVideoCallModalOpen(true);
   };
@@ -2025,10 +2826,24 @@ export default function App() {
       return m;
     }));
 
-    const matchedLiveVideo = INITIAL_VIDEOS.find(v => v.creator === selectedModel.stageName);
-    if (matchedLiveVideo) {
-      setActiveVideo(matchedLiveVideo);
-    }
+    const matchedLiveVideo = INITIAL_VIDEOS.find(v => v.creator === selectedModel.stageName) || {
+      id: `model_stream_${selectedModel.id}`,
+      title: `🔒 [PRIVATE LIVE] 1-on-1 VIP Video Call (15M / ₱150 or Private Solo 1H / ₱500) with ${selectedModel.stageName} 🔴`,
+      creator: selectedModel.stageName,
+      views: '1.2K',
+      timeAgo: 'Live Now',
+      duration: 'LIVE',
+      category: 'Private Model',
+      thumbnail: selectedModel.profilePic || MODEL_ONLINE_PROMO_PIC,
+      avatar: selectedModel.profilePic || MODEL_ONLINE_PROMO_PIC,
+      likes: '1.8K',
+      isVerified: true,
+      isHot: true,
+      isLiveModel: true,
+      isPrivateModel: true,
+      description: `${selectedModel.stageName} is a Private Model. Unlocked & ready for 1-on-1 clear HD live stream.`
+    };
+    setActiveVideo(matchedLiveVideo);
 
     showToast(`Paid ₱${cost} (${durationText}) for ${selectedModel.stageName}! Remaining Credit: ₱${updatedBalance}.00.`, 'success');
   };
@@ -2102,6 +2917,8 @@ export default function App() {
       profilePic: modelForm.profilePic.trim(),
       liveScanPic: modelForm.liveScanPic.trim(),
       balance: 0,
+      tokensReceived: 0,
+      isPrivate: modelForm.modelType === 'private',
       isUpgraded: false,
       isOnline: true,
       status: 'Pending Upgrade',
@@ -2111,8 +2928,8 @@ export default function App() {
 
     pushAdminNotification(
       'model_register',
-      `New Model Registration & Live Scan: @${newModel.stageName}`,
-      `Model @${newModel.stageName} (${newModel.realName}) from ${newModel.country} registered (₱150/15m • ₱500/1h) with Live Scan verification picture saved to Admin.`,
+      `New Model Registration & Live Scan: @${newModel.stageName} (${newModel.isPrivate ? 'Private Model' : 'Free Live Model'})`,
+      `Model @${newModel.stageName} (${newModel.realName}) from ${newModel.country} registered as ${newModel.isPrivate ? 'Private Model (₱150/15m • ₱500/1h)' : 'Free Live Model (₱5/Token earnings)'} with Live Scan verification picture saved to Admin.`,
       0,
       { imageUrl: newModel.liveScanPic, profilePicUrl: newModel.profilePic }
     );
@@ -2139,7 +2956,7 @@ export default function App() {
     setIsModelRegisterModalOpen(false);
     showToast(`Model Registration successful! Welcome @${newModel.stageName}.`, 'success');
     setIsModelDashboardOpen(true);
-    setModelForm({ stageName: '', realName: '', password: '', gcashNumber: '', age: '', idNumber: '', country: 'Philippines', profilePic: '', liveScanPic: '', email: '' });
+    setModelForm({ stageName: '', realName: '', password: '', gcashNumber: '', age: '', idNumber: '', country: 'Philippines', profilePic: '', liveScanPic: '', email: '', modelType: 'private' });
   };
 
   const handleLogoutAccount = () => {
@@ -2255,17 +3072,187 @@ export default function App() {
     }
   };
 
-  // Filter videos
-  const filteredVideos = INITIAL_VIDEOS.filter(video => {
-    const matchesSearch = video.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          video.creator.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          video.category.toLowerCase().includes(searchQuery.toLowerCase());
-    
-    if (selectedCategory === 'All') return matchesSearch;
-    if (selectedCategory === '🔴 Live Models') return matchesSearch && video.isLiveModel;
-    if (selectedCategory === '🔥 Trending') return matchesSearch && (video.isTrending || video.isHot);
-    return matchesSearch && video.category.toLowerCase().includes(selectedCategory.replace(/[^a-zA-Z]/g, '').toLowerCase());
-  });
+  // Combine INITIAL_VIDEOS, registered modelsList, and live API externalModelsList (memoized for 10k+ models)
+  const allStreamVideos: VideoItem[] = useMemo(() => {
+    const mergedModels = [...modelsList, ...externalModelsList];
+    const seenCreators = new Set<string>(
+      INITIAL_VIDEOS.map(v => v.creator.toLowerCase())
+    );
+    const dynamicStreams: VideoItem[] = [];
+    for (const m of mergedModels) {
+      const lowerName = m.stageName.toLowerCase();
+      if (seenCreators.has(lowerName) || seenCreators.has(m.realName.toLowerCase())) continue;
+      seenCreators.add(lowerName);
+      dynamicStreams.push({
+        id: m.isExternalApi ? m.id : `model_stream_${m.id}`,
+        title: m.isPrivate
+          ? `🔒 [PRIVATE LIVE] 1-on-1 VIP Video Call (15M / ₱150 or Private Solo 1H / ₱500) with ${m.stageName} 🔴`
+          : `🔴 [FREE LIVE] Live Stream & Chat with ${m.stageName} • Send Tokens 🪙`,
+        creator: m.stageName,
+        views: typeof m.viewersCount === 'number' && m.viewersCount > 0 ? m.viewersCount.toLocaleString() : '1.2K',
+        timeAgo: m.isOnline ? 'Live Now' : 'Offline',
+        duration: m.isOnline ? 'LIVE' : 'OFFLINE',
+        category: m.isPrivate ? 'Private Model' : 'Live Model',
+        thumbnail: m.profilePic || MODEL_ONLINE_PROMO_PIC,
+        avatar: m.profilePic || MODEL_ONLINE_PROMO_PIC,
+        likes: '1.8K',
+        isVerified: true,
+        isHot: true,
+        isLiveModel: true,
+        isPrivateModel: Boolean(m.isPrivate),
+        streamUrl: m.streamUrl,
+        countryCode: m.countryCode,
+        viewersCount: m.viewersCount,
+        isExternalApi: m.isExternalApi,
+        tags: m.tags,
+        languages: m.languages,
+        description: m.isPrivate
+          ? `${m.stageName} is a Private Model. Avail 15 mins (₱150) or Private Solo 1 Hour (₱500) to unlock clear HD live stream.`
+          : `${m.stageName} is live for FREE! Watch free and gift tokens (1 Token = ₱5 model cashout value).`
+      });
+    }
+    return [...INITIAL_VIDEOS, ...dynamicStreams];
+  }, [modelsList, externalModelsList]);
+
+  const videoByCreatorMap = useMemo(() => {
+    const map = new Map<string, VideoItem>();
+    for (const v of allStreamVideos) {
+      map.set(v.creator.toLowerCase(), v);
+    }
+    return map;
+  }, [allStreamVideos]);
+
+  // Filter videos: Free Live Models under '🔴 Live Model', Paid models under '🔒 Private Model'
+  const filteredVideos = useMemo(() => {
+    const qLower = searchQuery.trim().toLowerCase();
+    return allStreamVideos.filter(video => {
+      const matchesSearch =
+        !qLower ||
+        Boolean(activeSmartSearchLabel && video.isExternalApi) ||
+        video.title.toLowerCase().includes(qLower) ||
+        video.creator.toLowerCase().includes(qLower) ||
+        video.category.toLowerCase().includes(qLower) ||
+        (video.countryCode || '').toLowerCase().includes(qLower) ||
+        (video.tags || []).some(t => t.toLowerCase().includes(qLower));
+      
+      if (selectedCategory === 'All') return matchesSearch;
+      if (selectedCategory === '🔴 Live Model') return matchesSearch && video.isLiveModel && !video.isPrivateModel;
+      if (selectedCategory === '🔒 Private Model') return matchesSearch && Boolean(video.isPrivateModel);
+      if (selectedCategory === '🔥 Trending') return matchesSearch && (video.isTrending || video.isHot);
+      return matchesSearch && video.category.toLowerCase().includes(selectedCategory.replace(/[^a-zA-Z]/g, '').toLowerCase());
+    });
+  }, [allStreamVideos, searchQuery, activeSmartSearchLabel, selectedCategory]);
+
+  // Token System Handlers (1 Token = ₱10 GCash for Male User, ₱5 Peso payout value for Model)
+  const handleBuyTokensWithCredit = (tokensToBuy: number) => {
+    if (!maleUser.isRegistered) {
+      showToast('Please sign in or register your user account first!', 'error');
+      setIsLoginModalOpen(true);
+      return;
+    }
+    const cost = tokensToBuy * 10;
+    if (maleUser.balanceCredit < cost) {
+      showToast(`Insufficient Credit Balance (₱${maleUser.balanceCredit}.00). Top up ₱${cost}.00 via GCash first!`, 'error');
+      handleOpenGcashTopUp(cost);
+      setIsBuyTokensModalOpen(false);
+      return;
+    }
+
+    const updatedUser: MaleUser = {
+      ...maleUser,
+      balanceCredit: maleUser.balanceCredit - cost,
+      tokens: (maleUser.tokens ?? 0) + tokensToBuy
+    };
+    setMaleUser(updatedUser);
+    try {
+      localStorage.setItem('chikas_active_male_user', JSON.stringify(updatedUser));
+    } catch {}
+
+    const norm = updatedUser.username.trim().replace(/^@/, '').toLowerCase();
+    setRegisteredUsers(prev => {
+      const next = prev.map(u => u.username.trim().replace(/^@/, '').toLowerCase() === norm ? updatedUser : u);
+      try {
+        localStorage.setItem('chikas_registered_users', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
+    setIsBuyTokensModalOpen(false);
+    showToast(`🪙 Successfully bought ${tokensToBuy} Tokens for ₱${cost}.00! Your new Token balance is ${updatedUser.tokens} 🪙`, 'success');
+  };
+
+  const handleSendTokens = (tokensToSend: number, modelName: string) => {
+    if (!maleUser.isRegistered) {
+      showToast('Please sign in or register to gift tokens to models!', 'error');
+      setIsLoginModalOpen(true);
+      return;
+    }
+
+    const userTokens = maleUser.tokens ?? 0;
+    if (userTokens < tokensToSend) {
+      showToast(`Not enough tokens! You have ${userTokens} token(s). Buy tokens at ₱10 GCash each.`, 'error');
+      setSelectedTokenPackage(tokensToSend);
+      setIsBuyTokensModalOpen(true);
+      return;
+    }
+
+    // Deduct tokens from user
+    const updatedUser: MaleUser = {
+      ...maleUser,
+      tokens: userTokens - tokensToSend
+    };
+    setMaleUser(updatedUser);
+    try {
+      localStorage.setItem('chikas_active_male_user', JSON.stringify(updatedUser));
+    } catch {}
+
+    const norm = updatedUser.username.trim().replace(/^@/, '').toLowerCase();
+    setRegisteredUsers(prev => {
+      const next = prev.map(u => u.username.trim().replace(/^@/, '').toLowerCase() === norm ? updatedUser : u);
+      try {
+        localStorage.setItem('chikas_registered_users', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
+    // 1 Token = ₱5 Peso payout value for the model
+    const earnings = tokensToSend * 5;
+
+    // Credit earnings and tokensReceived to the model
+    setModelsList(prev => {
+      const next = prev.map(m => {
+        if (m.stageName.toLowerCase() === modelName.toLowerCase() || m.realName.toLowerCase() === modelName.toLowerCase()) {
+          return {
+            ...m,
+            balance: m.balance + earnings,
+            tokensReceived: (m.tokensReceived ?? 0) + tokensToSend
+          };
+        }
+        return m;
+      });
+      try {
+        localStorage.setItem('chikas_models_list', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
+    // Push notification to Admin
+    pushAdminNotification(
+      'promoter',
+      'Tokens Gifted to Model 🪙',
+      `@${maleUser.username} sent ${tokensToSend} Tokens (₱${earnings}.00 earnings) to model ${modelName}.`,
+      earnings
+    );
+
+    // Broadcast live gift alert in the WebSocket chat stream
+    setLatestGiftEvent({
+      id: `gift_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      senderName: `@${maleUser.username}`,
+      text: `🎁 nag-gift ng ${tokensToSend} Token${tokensToSend > 1 ? 's' : ''} kay ${modelName}! (+₱${earnings}.00)`
+    });
+
+    showToast(`🎁 Gift Sent! You gifted ${tokensToSend} Token${tokensToSend > 1 ? 's' : ''} to ${modelName}! Model earned ₱${earnings}.00 💖`, 'success');
+  };
 
   const handleLike = () => {
     if (!hasLiked) {
@@ -2381,8 +3368,14 @@ export default function App() {
         {/* Brand Zone with 5-Click Easter Egg on TV Logo */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
           <div onClick={handleLogoClick} className="flex items-center gap-1.5 sm:gap-2 group cursor-pointer" title="Click 5 times for Admin Dashboard">
-            <div className="bg-gradient-to-r from-[#ff007f] to-[#00a2ff] p-1.5 sm:p-2 rounded-xl shadow-lg shadow-[#ff007f]/20 group-hover:scale-105 transition-transform shrink-0">
-              <Tv className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl overflow-hidden shadow-lg shadow-[#ff007f]/30 border-2 border-pink-500/60 bg-white p-0.5 group-hover:scale-105 transition-transform shrink-0 flex items-center justify-center">
+              <img 
+                src={CHIKAS_SYSTEM_LOGO_URL} 
+                alt="CHIKAS.PH Logo Icon" 
+                onError={(e) => { e.currentTarget.src = '/chikas-logo.jpg'; }}
+                className="w-full h-full object-contain rounded-lg"
+                referrerPolicy="no-referrer"
+              />
             </div>
             <div className="flex flex-col min-w-0">
               <span className="text-base sm:text-xl lg:text-2xl font-black tracking-tight flex items-center whitespace-nowrap">
@@ -2394,34 +3387,161 @@ export default function App() {
           </div>
         </div>
 
-        {/* Center Search Zone */}
+        {/* Center Search Zone with Live Dictionary Autocomplete (Pinay, Japanese, Countries, Tags, Models) */}
         <div className="flex-1 max-w-2xl hidden md:flex items-center relative min-w-0">
-          <input 
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search live models, videos..."
-            className="w-full bg-[#161b26] border border-[#2d3548] rounded-l-full py-2.5 pl-5 pr-4 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-[#ff007f] transition-colors"
-          />
-          <button className="bg-gradient-to-r from-[#ff007f] to-[#ff3399] hover:from-[#e0006f] hover:to-[#e02888] text-white px-6 py-2.5 rounded-r-full font-semibold flex items-center justify-center transition-all shadow-md shadow-[#ff007f]/20 shrink-0">
-            <Search className="w-4 h-4" />
-          </button>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              applySmartSearchOrFilter(searchQuery);
+            }}
+            className="flex items-center w-full relative"
+          >
+            <input 
+              type="text"
+              value={searchQuery}
+              onFocus={() => setIsSearchSuggestionsOpen(true)}
+              onBlur={() => setTimeout(() => setIsSearchSuggestionsOpen(false), 180)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSearchQuery(val);
+                setIsSearchSuggestionsOpen(true);
+                if (!val.trim()) {
+                  applySmartSearchOrFilter('');
+                }
+              }}
+              placeholder="Search Pinay, Japanese, Korean, Country, Tag, or Model..."
+              className="w-full bg-[#161b26] border border-[#2d3548] rounded-l-full py-2.5 pl-5 pr-9 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-[#ff007f] transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => applySmartSearchOrFilter('')}
+                className="absolute right-[72px] p-1 text-slate-400 hover:text-white cursor-pointer"
+                title="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="submit"
+              className="bg-gradient-to-r from-[#ff007f] to-[#ff3399] hover:from-[#e0006f] hover:to-[#e02888] text-white px-6 py-2.5 rounded-r-full font-semibold flex items-center justify-center transition-all shadow-md shadow-[#ff007f]/20 shrink-0 cursor-pointer"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          </form>
+
+          {/* Search Suggestions Dropdown powered by /api/external-dicts */}
+          {isSearchSuggestionsOpen && (
+            <div className="absolute left-0 right-0 top-full mt-2 bg-[#131824] border border-[#2c354c] rounded-2xl shadow-2xl p-3 z-50 space-y-2.5 max-h-[360px] overflow-y-auto">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: '🇵🇭 Pinay', query: 'pinay' },
+                  { label: '🇯🇵 Japanese', query: 'japanese' },
+                  { label: '🇰🇷 Korean', query: 'korean' },
+                  { label: '🇹🇭 Thai', query: 'thai' },
+                  { label: '🇻🇳 Vietnam', query: 'vietnam' },
+                  { label: '🌸 Asian', query: 'asian' },
+                  { label: '💃 Latina', query: 'latina' },
+                  { label: '✨ HD Live', query: 'hd' }
+                ].map(preset => (
+                  <button
+                    key={preset.query}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applySmartSearchOrFilter(preset.query);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[#1d2436] hover:bg-pink-600/30 border border-[#2d3854] hover:border-pink-500/60 text-xs font-bold text-slate-200 cursor-pointer transition-colors"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              {searchQuery.trim() && (
+                <div className="border-t border-[#222b40] pt-2 space-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block px-1">
+                    Matching Live Tags & Countries
+                  </span>
+                  {externalDicts.tag
+                    .filter(t => t.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+                    .slice(0, 6)
+                    .map(matchedTag => (
+                      <button
+                        key={matchedTag}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setSearchQuery(matchedTag);
+                          setActiveSmartSearchLabel(`🏷️ ${matchedTag}`);
+                          const nextCfg = { ...externalApiConfig, modelsCountry: '', tag: matchedTag, profileEthnicity: '' };
+                          setExternalApiConfig(nextCfg);
+                          setIsSearchSuggestionsOpen(false);
+                          void fetchExternalLiveModels(nextCfg, { offsetOverride: 0 });
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#1e2638] text-xs text-cyan-300 flex items-center justify-between cursor-pointer"
+                      >
+                        <span>🏷️ {matchedTag}</span>
+                        <span className="text-[10px] text-slate-400">Live API Tag</span>
+                      </button>
+                    ))}
+                  {externalDicts.country
+                    .filter(code => formatCountryLabel(code).toLowerCase().includes(searchQuery.trim().toLowerCase()))
+                    .slice(0, 4)
+                    .map(code => (
+                      <button
+                        key={code}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const lbl = formatCountryLabel(code);
+                          setSearchQuery(lbl);
+                          setActiveSmartSearchLabel(lbl);
+                          const nextCfg = { ...externalApiConfig, modelsCountry: code, tag: '', profileEthnicity: '' };
+                          setExternalApiConfig(nextCfg);
+                          setIsSearchSuggestionsOpen(false);
+                          void fetchExternalLiveModels(nextCfg, { offsetOverride: 0 });
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#1e2638] text-xs text-emerald-300 flex items-center justify-between cursor-pointer"
+                      >
+                        <span>{formatCountryLabel(code)}</span>
+                        <span className="text-[10px] text-slate-400">Country Live</span>
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Right Actions Zone */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3 shrink-0 relative">
           
-          {/* MALE USER CREDIT BALANCE DISPLAY (Visible on Mobile & Desktop) */}
+          {/* MALE USER CREDIT & TOKEN BALANCES (Visible on Mobile & Desktop) */}
           {maleUser.isRegistered && (
-            <button
-              onClick={() => handleOpenGcashTopUp(150)}
-              title="Tap to Cash In Credit Balance via GCash"
-              className="flex items-center gap-1 sm:gap-1.5 bg-[#181d2a] hover:bg-[#222a3d] border border-amber-500/40 px-2 sm:px-3 py-1.5 min-h-[38px] sm:min-h-[40px] rounded-xl text-[11px] sm:text-xs font-bold text-amber-400 transition-colors whitespace-nowrap shrink-0 tabular-nums"
-            >
-              <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span>₱{maleUser.balanceCredit}.00</span>
-              <span className="hidden md:inline text-cyan-300">+ Cash In</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Credit Balance */}
+              <button
+                onClick={() => handleOpenGcashTopUp(150)}
+                title="Tap to Cash In Credit Balance via GCash"
+                className="flex items-center gap-1 sm:gap-1.5 bg-[#181d2a] hover:bg-[#222a3d] border border-amber-500/40 px-2 sm:px-3 py-1.5 min-h-[38px] sm:min-h-[40px] rounded-xl text-[11px] sm:text-xs font-bold text-amber-400 transition-colors whitespace-nowrap shrink-0 tabular-nums shadow"
+              >
+                <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>₱{maleUser.balanceCredit}.00</span>
+                <span className="hidden md:inline text-cyan-300">+ Cash In</span>
+              </button>
+
+              {/* Token Balance */}
+              <button
+                onClick={() => setIsBuyTokensModalOpen(true)}
+                title="Tokens Balance (₱10 each) — Click to Buy Tokens to Gift Models"
+                className="flex items-center gap-1 sm:gap-1.5 bg-gradient-to-r from-amber-500/15 via-yellow-500/10 to-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 px-2 sm:px-3 py-1.5 min-h-[38px] sm:min-h-[40px] rounded-xl text-[11px] sm:text-xs font-extrabold text-amber-300 transition-colors whitespace-nowrap shrink-0 tabular-nums shadow"
+              >
+                <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+                <span>{maleUser.tokens ?? 0} 🪙</span>
+                <span className="hidden md:inline bg-amber-500 text-black px-1.5 py-0.5 rounded text-[10px] font-black">+ Buy</span>
+              </button>
+            </div>
           )}
 
           {/* RANDOM VIDEO CALL */}
@@ -2436,7 +3556,7 @@ export default function App() {
 
           {/* AVAIL VIDEO CALL */}
           <button 
-            onClick={handleAvailVideoCall}
+            onClick={() => handleAvailVideoCall()}
             className="flex items-center justify-center gap-1.5 sm:gap-2 bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-90 text-white px-2.5 sm:px-4 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl font-bold text-[11px] sm:text-xs lg:text-sm shadow-lg shadow-pink-600/30 transition-all hover:scale-105 animate-pulse whitespace-nowrap shrink-0"
           >
             <Video className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-white shrink-0" />
@@ -2596,26 +3716,44 @@ export default function App() {
                             {maleUser.isRegistered && (
                               <div className="px-4 py-2.5 space-y-2 border-b border-[#212a3d]">
                                 <div className="text-xs text-emerald-400 font-semibold flex items-center justify-between gap-2">
-                                  <span className="flex items-center gap-1.5">
-                                    <Check className="w-4 h-4" /> @{maleUser.username}
+                                  <span className="flex items-center gap-1.5 truncate">
+                                    <Check className="w-4 h-4 text-emerald-400 shrink-0" /> @{maleUser.username}
                                   </span>
-                                  <span className="text-amber-400 font-black">Credit: ₱{maleUser.balanceCredit}.00</span>
+                                  <span className="text-amber-400 font-black shrink-0">Credit: ₱{maleUser.balanceCredit}.00</span>
+                                </div>
+                                <div className="flex items-center justify-between text-[11px] bg-[#1a2130] px-2.5 py-1.5 rounded-lg border border-amber-500/30">
+                                  <span className="text-slate-300 flex items-center gap-1">
+                                    <Coins className="w-3.5 h-3.5 text-amber-400" /> Token Balance:
+                                  </span>
+                                  <strong className="text-amber-300 font-extrabold">{maleUser.tokens ?? 0} Tokens</strong>
                                 </div>
                                 <span className="text-[10px] text-slate-400 block">
                                   {maleUser.balanceCredit === 0
                                     ? 'Credit balance is ₱0. Top up via GCash to call any model.'
-                                    : 'Viewer / Caller Account (Credit balance for video calls)'}
+                                    : 'Viewer / Caller Account (₱10/token for live model gifting)'}
                                 </span>
-                                <button
-                                  onClick={() => {
-                                    setIsProfileMenuOpen(false);
-                                    handleOpenGcashTopUp(150);
-                                  }}
-                                  className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:opacity-95 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 shadow"
-                                >
-                                  <Wallet className="w-3.5 h-3.5" />
-                                  <span>Cash In via GCash (Top Up)</span>
-                                </button>
+                                <div className="grid grid-cols-2 gap-2 pt-1">
+                                  <button
+                                    onClick={() => {
+                                      setIsProfileMenuOpen(false);
+                                      handleOpenGcashTopUp(150);
+                                    }}
+                                    className="w-full py-2 px-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:opacity-95 text-white text-[10px] font-bold flex items-center justify-center gap-1 shadow"
+                                  >
+                                    <Wallet className="w-3 h-3" />
+                                    <span>Cash In</span>
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setIsProfileMenuOpen(false);
+                                      setIsBuyTokensModalOpen(true);
+                                    }}
+                                    className="w-full py-2 px-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:opacity-95 text-black text-[10px] font-black flex items-center justify-center gap-1 shadow"
+                                  >
+                                    <Coins className="w-3 h-3" />
+                                    <span>Buy Tokens</span>
+                                  </button>
+                                </div>
                               </div>
                             )}
 
@@ -2662,16 +3800,56 @@ export default function App() {
       </header>
 
       {/* MOBILE SEARCH BAR */}
-      <div className="md:hidden px-4 py-2 bg-[#121620] border-b border-[#212635]">
-        <div className="flex items-center relative">
+      <div className="md:hidden px-4 py-2 bg-[#121620] border-b border-[#212635] space-y-2">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            applySmartSearchOrFilter(searchQuery);
+          }}
+          className="flex items-center relative"
+        >
           <input 
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search live models..."
-            className="w-full bg-[#1b2230] border border-[#2d3548] rounded-full py-2 pl-4 pr-10 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[#ff007f]"
+            onChange={(e) => {
+              const val = e.target.value;
+              setSearchQuery(val);
+              if (!val.trim()) applySmartSearchOrFilter('');
+            }}
+            placeholder="Search Pinay, Japanese, Country, Model..."
+            className="w-full bg-[#1b2230] border border-[#2d3548] rounded-full py-2 pl-4 pr-16 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[#ff007f]"
           />
-          <Search className="w-4 h-4 text-slate-400 absolute right-3" />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => applySmartSearchOrFilter('')}
+              className="absolute right-9 p-1 text-slate-400 hover:text-white"
+              aria-label="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button type="submit" className="absolute right-2.5 p-1 text-pink-400">
+            <Search className="w-4 h-4" />
+          </button>
+        </form>
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+          {[
+            { label: '🇵🇭 Pinay', query: 'pinay' },
+            { label: '🇯🇵 Japanese', query: 'japanese' },
+            { label: '🇰🇷 Korean', query: 'korean' },
+            { label: '🇹🇭 Thai', query: 'thai' },
+            { label: '🌸 Asian', query: 'asian' }
+          ].map(preset => (
+            <button
+              key={preset.query}
+              type="button"
+              onClick={() => applySmartSearchOrFilter(preset.query)}
+              className="px-2.5 py-1 rounded-lg bg-[#1a2234] border border-[#2b3550] text-[10px] font-bold text-slate-200 shrink-0"
+            >
+              {preset.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -2695,32 +3873,55 @@ export default function App() {
       {/* MAIN CONTAINER */}
       <main className="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-4 lg:px-8 py-4 sm:py-6 flex flex-col gap-6 sm:gap-8 min-w-0">
 
-        {/* MULTI-COLUMN LIVE MODELS GRID */}
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#212635] pb-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-3 h-3 rounded-full bg-red-600 animate-pulse shrink-0"></div>
-              <span className="text-[11px] sm:text-xs text-emerald-400 font-bold bg-emerald-500/10 px-2.5 sm:px-3 py-1 rounded-full border border-emerald-500/30 truncate tabular-nums">
-                {simulatedLiveCount.toLocaleString()} Models Broadcasting Live
-              </span>
-            </div>
-            <button
-              onClick={handleOpenRandomCall}
-              className="flex items-center gap-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:opacity-95 text-white px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-extrabold shadow-md shadow-cyan-500/20 transition-all shrink-0"
-            >
-              <Shuffle className="w-3.5 h-3.5" />
-              <span>Random Video Call</span>
-            </button>
-          </div>
+        {/* STRICTLY SEPARATED LIVE MODELS & PRIVATE MODELS GRIDS */}
+        {(() => {
+          const qLower = searchQuery.trim().toLowerCase();
+          const seenStageNames = new Set<string>();
+          const freeLiveModels: ModelAccount[] = [];
+          const privateVipModels: ModelAccount[] = [];
 
-          {/* Multi-Screen Grid of All Available Models */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3">
-            {[...modelsList]
-              .sort((a, b) => Number(b.isOnline) - Number(a.isOnline))
-              .map(model => {
-              const isOwnModelAccount = loggedInModelId === model.id;
-              const isBlockedForFellowModel = loggedInModelId !== null && !isOwnModelAccount;
-              return (
+          for (const m of [...modelsList, ...externalModelsList]) {
+            const nameKey = m.stageName.toLowerCase();
+            if (seenStageNames.has(nameKey)) continue;
+            seenStageNames.add(nameKey);
+
+            if (qLower && !(activeSmartSearchLabel && m.isExternalApi)) {
+              const matches =
+                nameKey.includes(qLower) ||
+                m.realName.toLowerCase().includes(qLower) ||
+                (m.country || '').toLowerCase().includes(qLower) ||
+                (m.countryCode || '').toLowerCase().includes(qLower) ||
+                (m.tags || []).some(t => t.toLowerCase().includes(qLower));
+              if (!matches) continue;
+            }
+
+            if (m.isPrivate) {
+              privateVipModels.push(m);
+            } else {
+              freeLiveModels.push(m);
+            }
+          }
+
+          freeLiveModels.sort((a, b) => Number(b.isOnline) - Number(a.isOnline));
+          privateVipModels.sort((a, b) => Number(b.isOnline) - Number(a.isOnline));
+
+          const visibleFreeLiveModels = freeLiveModels.slice(0, visibleLiveCount);
+          const showFreeLiveSection = selectedCategory !== '🔒 Private Model';
+          const showPrivateSection = selectedCategory === '🔒 Private Model' || selectedCategory === 'All';
+
+          const renderModelCard = (model: ModelAccount) => {
+            const isOwnModelAccount = loggedInModelId === model.id;
+            const isBlockedForFellowModel = loggedInModelId !== null && !isOwnModelAccount;
+            const isPrivateHidden = Boolean(model.isPrivate && !hasAvailVideoCall && !isOwnModelAccount);
+            const matchedVideo =
+              videoByCreatorMap.get(model.stageName.toLowerCase()) ||
+              videoByCreatorMap.get(model.realName.toLowerCase());
+            const displayViewers =
+              typeof model.viewersCount === 'number' && model.viewersCount > 0
+                ? model.viewersCount
+                : ((model.id.charCodeAt(0) * 137 + model.stageName.length * 43) % 1500) + 320;
+
+            return (
               <div 
                 key={model.id}
                 onClick={() => {
@@ -2732,42 +3933,84 @@ export default function App() {
                     }
                     return;
                   }
-                  setSelectedModel(model);
-                  handleAvailVideoCall();
+                  if (model.isPrivate && !hasAvailVideoCall) {
+                    handleAvailVideoCall(model);
+                  } else if (matchedVideo) {
+                    setActiveVideo(matchedVideo);
+                  } else {
+                    handleAvailVideoCall(model);
+                  }
                 }}
                 className={`group bg-[#131722] rounded-xl overflow-hidden border transition-all shadow-lg flex flex-col ${
                   isBlockedForFellowModel
                     ? 'border-[#232c3f] opacity-80 cursor-not-allowed'
-                    : 'hover:bg-[#1a2133] border-[#232c3f] hover:border-pink-500 cursor-pointer'
+                    : model.isPrivate
+                      ? 'hover:bg-[#1a1829] border-purple-500/35 hover:border-pink-500 cursor-pointer'
+                      : 'hover:bg-[#1a2133] border-emerald-500/30 hover:border-emerald-400 cursor-pointer'
                 }`}
               >
-                <div className="relative aspect-video bg-[#161b26] overflow-hidden flex items-center justify-center">
-                  {model.profilePic ? (
-                    <img src={model.profilePic} alt={model.stageName} className="w-full h-full object-cover group-hover:scale-105 transition-transform" referrerPolicy="no-referrer" />
+                <div className="relative aspect-video bg-[#0b0e17] overflow-hidden flex items-center justify-center">
+                  {isPrivateHidden ? (
+                    <div className="absolute inset-0 bg-gradient-to-br from-[#161224] via-[#0b0d16] to-[#1a1025] flex flex-col items-center justify-center p-2.5 text-center z-10">
+                      <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-pink-600 to-purple-600 text-white flex items-center justify-center shadow-lg shadow-pink-500/30 mb-1.5">
+                        <Lock className="w-4 h-4" />
+                      </div>
+                      <span className="text-[10px] font-black text-white leading-tight">🔒 Private Model</span>
+                      <span className="text-[9px] text-pink-300 font-semibold mt-0.5 leading-tight">Hidden • Avail VIP to Watch</span>
+                    </div>
+                  ) : model.profilePic ? (
+                    <img
+                      src={model.profilePic}
+                      alt={model.stageName}
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                      referrerPolicy="no-referrer"
+                    />
                   ) : (
                     <div className="flex flex-col items-center justify-center text-slate-400 p-2 text-center">
                       <User className="w-8 h-8 text-pink-400 mb-1" />
                       <span className="text-[9px] text-slate-400">No Photo Yet</span>
                     </div>
                   )}
-                  
+
                   {/* Live / Available Badge */}
-                  <span className={`absolute top-1.5 left-1.5 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow ${
+                  <span className={`absolute top-1.5 left-1.5 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow z-20 ${
                     model.isOnline ? 'bg-red-600 animate-pulse' : 'bg-slate-700'
                   }`}>
                     {model.isOnline ? 'LIVE 🔴' : 'AVAILABLE'}
                   </span>
 
+                  {/* Private vs Free Live Model Type Badge */}
+                  <span className={`absolute top-1.5 right-1.5 text-[8px] font-extrabold px-1.5 py-0.5 rounded shadow z-20 ${
+                    model.isPrivate 
+                      ? 'bg-purple-900/95 text-purple-200 border border-purple-500/50' 
+                      : 'bg-emerald-900/95 text-emerald-200 border border-emerald-500/50'
+                  }`}>
+                    {model.isPrivate ? '🔒 Private' : '🪙 Free Live'}
+                  </span>
+
+                  {/* Country Badge (for live API feeds) */}
+                  {!isPrivateHidden && model.countryCode && (
+                    <span className="absolute bottom-1.5 left-1.5 bg-black/75 backdrop-blur-sm text-white text-[9px] font-bold px-1.5 py-0.5 rounded uppercase z-20">
+                      {model.countryCode}
+                    </span>
+                  )}
+
                   {/* Viewer Count */}
-                  <span className="absolute bottom-1.5 right-1.5 bg-black/70 backdrop-blur-sm text-cyan-300 text-[9px] font-bold px-1.5 py-0.5 rounded">
-                    👁️ {Math.floor(Math.random() * 2000) + 300}
+                  <span className="absolute bottom-1.5 right-1.5 bg-black/75 backdrop-blur-sm text-cyan-300 text-[9px] font-bold px-1.5 py-0.5 rounded z-20">
+                    👁️ {displayViewers.toLocaleString()}
                   </span>
                 </div>
 
                 <div className="p-2.5 flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <h4 className="font-bold text-white text-xs truncate">{model.stageName}</h4>
-                    <span className="text-[10px] text-pink-400">15M/150 • 1H/500</span>
+                    <h4 className="font-bold text-white text-xs truncate">
+                      {isPrivateHidden ? `VIP • ${model.stageName}` : model.stageName}
+                    </h4>
+                    <span className="text-[10px] text-pink-400 block truncate">
+                      {model.isPrivate ? '🔒 15M/₱150 • 1H/₱500' : '🔴 FREE • Gift Tokens 🪙'}
+                    </span>
                   </div>
                   {isOwnModelAccount ? (
                     <button className="bg-amber-500 hover:bg-amber-400 text-black px-2 py-1 rounded text-[10px] font-bold shrink-0">
@@ -2777,17 +4020,274 @@ export default function App() {
                     <span className="bg-[#1b2230] text-slate-400 px-2 py-1 rounded text-[10px] font-semibold shrink-0 flex items-center gap-1">
                       <Lock className="w-2.5 h-2.5" /> Locked
                     </span>
+                  ) : model.isPrivate ? (
+                    <button className={`px-2 py-1 rounded text-[10px] font-bold shrink-0 shadow text-white ${hasAvailVideoCall ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-pink-600 hover:bg-pink-500'}`}>
+                      {hasAvailVideoCall ? 'Watch VIP' : 'Avail VIP'}
+                    </button>
                   ) : (
-                    <button className="bg-pink-600 hover:bg-pink-500 text-white px-2 py-1 rounded text-[10px] font-bold shrink-0">
-                      Avail
+                    <button className="bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-1 rounded text-[10px] font-bold shrink-0 shadow flex items-center gap-1">
+                      Watch Free
                     </button>
                   )}
                 </div>
               </div>
-              );
-            })}
-          </div>
-        </section>
+            );
+          };
+
+          return (
+            <section className="space-y-6">
+              <div className="flex flex-col gap-3 border-b border-[#212635] pb-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <div className="w-3 h-3 rounded-full bg-red-600 animate-pulse shrink-0"></div>
+                    <span className="text-[11px] sm:text-xs text-emerald-400 font-bold bg-emerald-500/10 px-2.5 sm:px-3 py-1 rounded-full border border-emerald-500/30 truncate tabular-nums">
+                      {(externalModelsTotal > 0 ? externalModelsTotal : simulatedLiveCount).toLocaleString()} Models Broadcasting Live
+                    </span>
+                    {isSyncingAllModels && syncAllProgress ? (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 px-2.5 py-1 rounded-full tabular-nums">
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                        <span>Syncing All Models: {syncAllProgress.synced.toLocaleString()} / {syncAllProgress.total.toLocaleString()}...</span>
+                      </span>
+                    ) : externalModelsList.length > 0 ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 px-2.5 py-1 rounded-full tabular-nums">
+                        <CheckCircle className="w-3 h-3" />
+                        <span>{externalModelsList.length.toLocaleString()} Live Models Synced</span>
+                      </span>
+                    ) : null}
+                    {activeSmartSearchLabel && (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-pink-500/20 border border-pink-500/40 text-pink-200 px-2.5 py-1 rounded-full">
+                        <span>Showing: {activeSmartSearchLabel}</span>
+                        <button
+                          type="button"
+                          onClick={() => applySmartSearchOrFilter('')}
+                          className="hover:text-white cursor-pointer"
+                          title="Reset filter"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    onClick={handleOpenRandomCall}
+                    className="flex items-center gap-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:opacity-95 text-white px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-extrabold shadow-md shadow-cyan-500/20 transition-all shrink-0"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <span>Random Video Call</span>
+                  </button>
+                </div>
+
+                {/* DICTIONARY FILTER BAR POWERED BY /api/external-dicts */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { label: '🌍 All Live', query: '' },
+                    { label: '🇵🇭 Pinay', query: 'pinay' },
+                    { label: '🇯🇵 Japanese', query: 'japanese' },
+                    { label: '🇰🇷 Korean', query: 'korean' },
+                    { label: '🇹🇭 Thai', query: 'thai' },
+                    { label: '🇻🇳 Vietnam', query: 'vietnam' },
+                    { label: '🇺🇸 USA', query: 'usa' },
+                    { label: '💃 Latina', query: 'latina' }
+                  ].map(chip => {
+                    const isChipActive =
+                      (!chip.query && !externalApiConfig.modelsCountry && !externalApiConfig.tag && !externalApiConfig.profileEthnicity) ||
+                      (chip.query && searchQuery.trim().toLowerCase() === chip.query);
+                    return (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        onClick={() => {
+                          if (!chip.query) {
+                            setSearchQuery('');
+                            setActiveSmartSearchLabel('');
+                            const resetCfg = { ...externalApiConfig, modelsCountry: '', tag: '', profileEthnicity: '' };
+                            setExternalApiConfig(resetCfg);
+                            try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(resetCfg)); } catch {}
+                            void syncAllExternalModels(resetCfg);
+                          } else {
+                            applySmartSearchOrFilter(chip.query);
+                          }
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                          isChipActive
+                            ? 'bg-pink-600 text-white shadow'
+                            : 'bg-[#151a27] hover:bg-[#1e2638] text-slate-200 border border-[#273044]'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    );
+                  })}
+
+                  <select
+                    value={externalApiConfig.modelsCountry}
+                    onChange={(e) => {
+                      const nextCountry = e.target.value;
+                      setActiveSmartSearchLabel(nextCountry ? formatCountryLabel(nextCountry) : '');
+                      const nextCfg = { ...externalApiConfig, modelsCountry: nextCountry, tag: '' };
+                      setExternalApiConfig(nextCfg);
+                      try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(nextCfg)); } catch {}
+                      if (!nextCountry) {
+                        void syncAllExternalModels(nextCfg);
+                      } else {
+                        void fetchExternalLiveModels(nextCfg, { offsetOverride: 0 });
+                      }
+                    }}
+                    className="bg-[#151a27] border border-[#273044] text-slate-200 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg focus:outline-none focus:border-pink-500 max-w-[180px]"
+                    title="Filter Live Feed by Country (from API Dicts)"
+                  >
+                    <option value="">🌍 Country: All ({externalDicts.country.length})</option>
+                    {['ph', 'jp', 'kr', 'th', 'vn', 'id', 'us', 'co', 'ro', 'ru', 'ua', 'br', 'es', 'gb', ...externalDicts.country.filter(c => !['ph', 'jp', 'kr', 'th', 'vn', 'id', 'us', 'co', 'ro', 'ru', 'ua', 'br', 'es', 'gb'].includes(c))].map(code => (
+                      <option key={code} value={code}>
+                        {formatCountryLabel(code)}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={externalApiConfig.profileEthnicity}
+                    onChange={(e) => {
+                      const nextEth = e.target.value;
+                      setActiveSmartSearchLabel(nextEth ? `✨ ${formatDictTokenLabel(nextEth, 'ethnicity')}` : '');
+                      const nextCfg = { ...externalApiConfig, profileEthnicity: nextEth, tag: '' };
+                      setExternalApiConfig(nextCfg);
+                      try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(nextCfg)); } catch {}
+                      void fetchExternalLiveModels(nextCfg, { offsetOverride: 0 });
+                    }}
+                    className="bg-[#151a27] border border-[#273044] text-slate-200 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg focus:outline-none focus:border-pink-500"
+                    title="Filter by Ethnicity"
+                  >
+                    <option value="">✨ Ethnicity: All</option>
+                    {externalDicts.profileEthnicity.map(eth => (
+                      <option key={eth} value={eth}>
+                        {formatDictTokenLabel(eth, 'ethnicity')}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={externalApiConfig.sortBy}
+                    onChange={(e) => {
+                      const nextSort = e.target.value;
+                      const nextCfg = { ...externalApiConfig, sortBy: nextSort };
+                      setExternalApiConfig(nextCfg);
+                      try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(nextCfg)); } catch {}
+                      void syncAllExternalModels(nextCfg);
+                    }}
+                    className="bg-[#151a27] border border-[#273044] text-slate-200 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg focus:outline-none focus:border-pink-500"
+                    title="Sort Live Models"
+                  >
+                    <option value="">📊 Sort: Default</option>
+                    {externalDicts.sortBy.map(s => (
+                      <option key={s} value={s}>
+                        {formatDictTokenLabel(s, '')}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => void syncAllExternalModels()}
+                    disabled={isSyncingAllModels}
+                    className="flex items-center gap-1.5 bg-gradient-to-r from-cyan-700 to-blue-700 hover:opacity-95 border border-cyan-500/40 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-60 cursor-pointer shadow"
+                    title="Sync ALL live models so you can scroll & search anyone"
+                  >
+                    <RefreshCw className={`w-3 h-3 text-cyan-200 ${isSyncingAllModels ? 'animate-spin' : ''}`} />
+                    <span>{isSyncingAllModels ? 'Syncing All...' : 'Sync All Models'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {externalModelsError && (
+                <div className="bg-amber-950/30 border border-amber-500/30 text-amber-200 text-[11px] px-3 py-2 rounded-xl flex items-center justify-between gap-2">
+                  <span>Live Feed Notice: {externalModelsError}</span>
+                  <button type="button" onClick={() => void syncAllExternalModels()} className="underline font-bold cursor-pointer">
+                    Retry Sync
+                  </button>
+                </div>
+              )}
+
+              {/* SECTION A: FREE LIVE MODELS ONLY (Full Scrollable Catalog) */}
+              {showFreeLiveSection && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-black">
+                        🔴 Live Models (Free to Watch)
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        Libre panoorin full-screen • Mag-chat at mag-gift ng Tokens (₱10 buy / ₱5 model value)
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-bold text-emerald-400 tabular-nums">
+                      Showing {visibleFreeLiveModels.length.toLocaleString()} of {freeLiveModels.length.toLocaleString()} Free Live Models
+                    </span>
+                  </div>
+                  {freeLiveModels.length === 0 ? (
+                    <div className="py-10 text-center bg-[#121620] rounded-xl border border-[#212635] space-y-2">
+                      <p className="text-xs text-slate-300">No live models matched your search right now.</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setActiveSmartSearchLabel('');
+                          const resetCfg = { ...externalApiConfig, modelsCountry: '', tag: '', profileEthnicity: '' };
+                          setExternalApiConfig(resetCfg);
+                          void syncAllExternalModels(resetCfg);
+                        }}
+                        className="px-3.5 py-1.5 bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold rounded-lg cursor-pointer"
+                      >
+                        Show All Live Models
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3">
+                        {visibleFreeLiveModels.map(renderModelCard)}
+                      </div>
+                      {visibleFreeLiveModels.length < freeLiveModels.length && (
+                        <div ref={loadMoreSentinelRef} className="flex flex-col items-center gap-2 pt-3 pb-1">
+                          <button
+                            type="button"
+                            onClick={() => setVisibleLiveCount(prev => prev + 120)}
+                            className="px-5 py-2.5 rounded-xl bg-[#182032] hover:bg-[#222d46] border border-cyan-500/40 text-cyan-200 text-xs font-extrabold flex items-center gap-2 shadow cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
+                            <span>
+                              Scroll Down or Tap to Show More ({visibleFreeLiveModels.length.toLocaleString()} / {freeLiveModels.length.toLocaleString()} models)
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* SECTION B: PRIVATE MODELS ONLY (HIDDEN UNTIL PAID/AVAILED) */}
+              {showPrivateSection && (
+                <div className="space-y-3 bg-[#10131e] border border-purple-500/30 rounded-2xl p-3.5 sm:p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-1 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-200 text-xs font-black">
+                        🔒 Private Models (VIP Paid Only)
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        {hasAvailVideoCall
+                          ? '✅ Unlocked! Kita na ang lahat ng Private Models.'
+                          : 'Nakatago at hindi nakikita hanggang hindi pa naka-avail (15M ₱150 / 1H ₱500).'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-bold text-pink-400">{privateVipModels.length} Private Models</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3">
+                    {privateVipModels.map(renderModelCard)}
+                  </div>
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {/* PROMINENT AVAIL VIDEO CALL BANNER */}
         <section className="bg-gradient-to-r from-[#1c1226] via-[#161b28] to-[#121b2b] rounded-2xl border border-pink-500/30 p-4 sm:p-6 lg:p-8 shadow-2xl flex flex-col md:flex-row items-center justify-between gap-5 sm:gap-6 relative overflow-hidden">
@@ -2802,13 +4302,13 @@ export default function App() {
               Choose an Online & Live Model for a <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#ff007f] to-[#00a2ff]">Private Video Call</span>!
             </h2>
             <p className="text-xs lg:text-sm text-slate-300 max-w-xl mx-auto md:mx-0">
-              {hasAvailVideoCall ? '✅ VIP Pass Active! All live models are now unlocked.' : '🔒 Select any online model and avail 15 mins (₱150) or Private Solo 1 Hour (₱500).'}
+              {hasAvailVideoCall ? '✅ VIP Pass Active! All Private Models are now unlocked.' : '🔒 Select a Private Model and avail 15 mins (₱150) or Private Solo 1 Hour (₱500) to reveal & watch.'}
             </p>
           </div>
 
           <div className="z-10 shrink-0 w-full md:w-auto flex flex-col gap-2 items-center">
             <button 
-              onClick={handleAvailVideoCall}
+              onClick={() => handleAvailVideoCall()}
               className="w-full md:w-auto flex items-center justify-center gap-2.5 sm:gap-3 bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-95 text-white px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-extrabold text-xs sm:text-sm lg:text-base shadow-xl shadow-pink-600/40 transform hover:scale-105 transition-all"
             >
               <Video className="w-5 h-5 fill-white animate-bounce shrink-0" />
@@ -2827,7 +4327,7 @@ export default function App() {
             <div className="min-w-0">
               <h2 className="text-lg sm:text-xl lg:text-2xl font-extrabold text-white">Featured Videos & Streams</h2>
               <p className="text-xs text-slate-400">
-                {hasAvailVideoCall ? 'VIP Unlocked: Full HD Clear Previews' : '🔒 Previews are blurred until registration & payment'}
+                {hasAvailVideoCall ? 'VIP Unlocked: Full HD Clear Previews' : '🔒 Private Models are hidden until availed • Free Live Models are clear & open'}
               </p>
             </div>
           </div>
@@ -2838,7 +4338,7 @@ export default function App() {
           </div>
         </div>
 
-        {/* VIDEO & LIVE MODEL GRID WITH BLUR LOGIC */}
+        {/* VIDEO & LIVE MODEL GRID WITH STRICT PRIVATE CONCEALMENT */}
         {filteredVideos.length === 0 ? (
           <div className="py-16 sm:py-20 text-center flex flex-col items-center justify-center gap-3 bg-[#121620] rounded-2xl border border-[#212635] px-4">
             <Search className="w-10 h-10 text-slate-500" />
@@ -2851,119 +4351,182 @@ export default function App() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-            {filteredVideos.map(video => {
-              const isBlurred = !hasAvailVideoCall && video.isLiveModel;
-              const matchingModel = modelsList.find(m => m.stageName === video.creator);
-              const isModelOnline = matchingModel ? matchingModel.isOnline : true;
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+              {filteredVideos.slice(0, visibleFeaturedCount).map(video => {
+                const isBlurred = Boolean(video.isPrivateModel && !hasAvailVideoCall);
+                const matchingModel = modelsList.find(m => m.stageName === video.creator);
+                const isModelOnline = matchingModel ? matchingModel.isOnline : true;
 
-              return (
-                <div 
-                  key={video.id}
-                  onClick={() => setActiveVideo(video)}
-                  className="group bg-[#131722] hover:bg-[#181d2a] rounded-2xl overflow-hidden border border-[#222a3d] hover:border-[#ff007f]/50 transition-all duration-300 shadow-lg cursor-pointer flex flex-col relative"
-                >
-                  {/* Thumbnail Container with Blur for Non-Avail Users */}
-                  <div className="relative aspect-video overflow-hidden bg-black">
-                    <img 
-                      src={video.thumbnail} 
-                      alt={video.title} 
-                      className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ${isBlurred ? 'filter blur-[10px] brightness-75' : ''}`}
-                      referrerPolicy="no-referrer"
-                    />
+                return (
+                  <div 
+                    key={video.id}
+                    onClick={() => {
+                      if (isBlurred) {
+                        handleAvailVideoCall(matchingModel);
+                      } else {
+                        setActiveVideo(video);
+                      }
+                    }}
+                    className="group bg-[#131722] hover:bg-[#181d2a] rounded-2xl overflow-hidden border border-[#222a3d] hover:border-[#ff007f]/50 transition-all duration-300 shadow-lg cursor-pointer flex flex-col relative"
+                  >
+                    {/* Thumbnail Container: Private Models hidden completely when unpaid */}
+                    <div className="relative aspect-video overflow-hidden bg-[#0b0e17]">
+                      {!isBlurred && (
+                        <img 
+                          src={video.thumbnail} 
+                          alt={video.title} 
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          referrerPolicy="no-referrer"
+                        />
+                      )}
 
-                    {/* Blur Lock Overlay if not availed */}
-                    {isBlurred && (
-                      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-10 gap-2">
-                        <div className="w-12 h-12 rounded-full bg-pink-600/90 text-white flex items-center justify-center shadow-lg animate-pulse">
-                          <Lock className="w-6 h-6" />
+                      {/* Opaque VIP Veil for unpaid Private Models */}
+                      {isBlurred && (
+                        <div className="absolute inset-0 bg-gradient-to-br from-[#171226] via-[#0b0d15] to-[#1a1024] flex flex-col items-center justify-center p-4 text-center z-10 gap-2">
+                          <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-pink-600 to-purple-600 text-white flex items-center justify-center shadow-lg animate-pulse">
+                            <Lock className="w-5 h-5" />
+                          </div>
+                          <span className="text-xs font-black text-white">🔒 Private Model (Hidden)</span>
+                          <p className="text-[10px] text-slate-300 max-w-[220px] leading-tight">
+                            Hindi nakikita ang Private Model hanggang hindi pa naka-avail. Mag-avail ng 15 Mins (₱150) o Private Solo 1H (₱500).
+                          </p>
+                          <button 
+                            onClick={(e) => { 
+                              e.stopPropagation(); 
+                              handleAvailVideoCall(matchingModel); 
+                            }}
+                            className="mt-0.5 px-3 py-1.5 bg-gradient-to-r from-pink-600 to-cyan-500 text-white text-[11px] font-extrabold rounded-lg shadow hover:opacity-95"
+                          >
+                            Avail Private Call 💳
+                          </button>
                         </div>
-                        <span className="text-xs font-extrabold text-white">Blurred (VIP Only)</span>
-                        <button 
-                          onClick={(e) => { 
-                            e.stopPropagation(); 
-                            if (matchingModel) setSelectedModel(matchingModel);
-                            handleAvailVideoCall(); 
-                          }}
-                          className="mt-1 px-3.5 py-1.5 bg-gradient-to-r from-pink-600 to-cyan-500 text-white text-[11px] font-bold rounded-lg shadow hover:opacity-90"
-                        >
-                          Avail Video Call 🎥
-                        </button>
+                      )}
+                      
+                      {/* Duration Badge */}
+                      <div className="absolute bottom-2 right-2 bg-black/80 text-white text-[11px] font-bold px-2 py-0.5 rounded backdrop-blur-sm z-20">
+                        {video.duration}
                       </div>
-                    )}
-                    
-                    {/* Duration Badge */}
-                    <div className="absolute bottom-2 right-2 bg-black/80 text-white text-[11px] font-bold px-2 py-0.5 rounded backdrop-blur-sm z-20">
-                      {video.duration}
-                    </div>
 
-                    {/* Live Status Badge */}
-                    <div className="absolute top-2 left-2 flex items-center gap-1.5 z-20">
-                      <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-md shadow flex items-center gap-1 ${isModelOnline ? 'bg-emerald-600 text-white animate-pulse' : 'bg-slate-700 text-slate-300'}`}>
-                        <span className={`w-2 h-2 rounded-full ${isModelOnline ? 'bg-white' : 'bg-slate-400'}`}></span>
-                        <span>{isModelOnline ? 'ONLINE & LIVE' : 'OFFLINE'}</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Details Container */}
-                  <div className="p-4 flex flex-col flex-1 justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <img 
-                        src={video.avatar} 
-                        alt={video.creator} 
-                        className="w-9 h-9 rounded-full object-cover border border-pink-500/30 shrink-0"
-                        referrerPolicy="no-referrer"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <h3 className="text-sm font-bold text-white group-hover:text-pink-400 transition-colors line-clamp-2">
-                          {video.title}
-                        </h3>
-                        <div className="flex items-center gap-1 text-xs text-slate-400 mt-1">
-                          <span className="truncate">{video.creator}</span>
-                          {video.isVerified && <CheckCircle className="w-3 h-3 text-cyan-400 shrink-0" />}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs text-slate-400 pt-2 border-t border-[#212635]">
-                      <div className="flex items-center gap-3">
-                        <span className="flex items-center gap-1">
-                          <Eye className="w-3.5 h-3.5 text-cyan-400" />
-                          {video.views}
+                      {/* Model Type & Live Status Badges */}
+                      <div className="absolute top-2 left-2 flex flex-col gap-1 z-20 items-start">
+                        <span className={`text-[9px] font-bold px-2 py-0.5 rounded shadow flex items-center gap-1 ${isModelOnline ? 'bg-red-600 text-white animate-pulse' : 'bg-slate-700 text-slate-300'}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${isModelOnline ? 'bg-white' : 'bg-slate-400'}`}></span>
+                          <span>{isModelOnline ? 'LIVE 🔴' : 'OFFLINE'}</span>
                         </span>
-                        <span>•</span>
-                        <span>{video.timeAgo}</span>
+                        {video.isPrivateModel ? (
+                          <span className="bg-gradient-to-r from-purple-700 to-pink-700 text-white text-[8px] font-black px-1.5 py-0.5 rounded shadow border border-purple-400/40 flex items-center gap-1">
+                            <Lock className="w-2.5 h-2.5" /> PRIVATE (15M ₱150 • 1H ₱500)
+                          </span>
+                        ) : (
+                          <span className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-[8px] font-black px-1.5 py-0.5 rounded shadow border border-emerald-400/40 flex items-center gap-1">
+                            <Coins className="w-2.5 h-2.5 text-amber-300" /> FREE LIVE • GIFT TOKENS
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Details Container */}
+                    <div className="p-4 flex flex-col flex-1 justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        {isBlurred ? (
+                          <div className="w-9 h-9 rounded-full bg-purple-900/60 border border-pink-500/40 flex items-center justify-center shrink-0">
+                            <Lock className="w-4 h-4 text-pink-400" />
+                          </div>
+                        ) : (
+                          <img 
+                            src={video.avatar} 
+                            alt={video.creator} 
+                            loading="lazy"
+                            decoding="async"
+                            className="w-9 h-9 rounded-full object-cover border border-pink-500/30 shrink-0"
+                            referrerPolicy="no-referrer"
+                          />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <h3 className="text-sm font-bold text-white group-hover:text-pink-400 transition-colors line-clamp-2">
+                            {video.title}
+                          </h3>
+                          <div className="flex items-center gap-1 text-xs text-slate-400 mt-1">
+                            <span className="truncate">{video.creator}</span>
+                            {video.isVerified && <CheckCircle className="w-3 h-3 text-cyan-400 shrink-0" />}
+                          </div>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveVideo(video);
-                          }}
-                          className="text-[11px] font-bold px-2.5 py-1 rounded bg-[#1e2638] hover:bg-[#28334b] border border-cyan-500/40 text-cyan-300 flex items-center gap-1 cursor-pointer"
-                        >
-                          <MessageSquare className="w-3 h-3" />
-                          <span>Chat</span>
-                        </button>
-                        <button 
-                          onClick={(e) => { 
-                            e.stopPropagation(); 
-                            if (matchingModel) setSelectedModel(matchingModel);
-                            handleAvailVideoCall(); 
-                          }}
-                          className="text-[11px] font-bold px-2.5 py-1 rounded bg-gradient-to-r from-pink-600 to-rose-600 text-white hover:opacity-95 shadow cursor-pointer"
-                        >
-                          Call
-                        </button>
+                      <div className="flex items-center justify-between text-xs text-slate-400 pt-2 border-t border-[#212635]">
+                        <div className="flex items-center gap-3">
+                          <span className="flex items-center gap-1">
+                            <Eye className="w-3.5 h-3.5 text-cyan-400" />
+                            {video.views}
+                          </span>
+                          <span>•</span>
+                          <span>{video.timeAgo}</span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveVideo(video);
+                            }}
+                            className="text-[11px] font-bold px-2.5 py-1 rounded bg-[#1e2638] hover:bg-[#28334b] border border-cyan-500/40 text-cyan-300 flex items-center gap-1 cursor-pointer"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>Chat</span>
+                          </button>
+                          {video.isPrivateModel ? (
+                            <button 
+                              onClick={(e) => { 
+                                e.stopPropagation(); 
+                                if (hasAvailVideoCall) {
+                                  setActiveVideo(video);
+                                } else {
+                                  if (matchingModel) setSelectedModel(matchingModel);
+                                  handleAvailVideoCall(); 
+                                }
+                              }}
+                              className={`text-[11px] font-bold px-2.5 py-1 rounded text-white hover:opacity-95 shadow cursor-pointer ${
+                                hasAvailVideoCall
+                                  ? 'bg-gradient-to-r from-emerald-600 to-teal-600'
+                                  : 'bg-gradient-to-r from-pink-600 to-rose-600'
+                              }`}
+                            >
+                              {hasAvailVideoCall ? 'Watch Clear' : 'Avail Call'}
+                            </button>
+                          ) : (
+                            <button 
+                              onClick={(e) => { 
+                                e.stopPropagation(); 
+                                setActiveVideo(video);
+                              }}
+                              className="text-[11px] font-bold px-2.5 py-1 rounded bg-gradient-to-r from-amber-500 to-yellow-500 text-black hover:opacity-95 shadow cursor-pointer flex items-center gap-1"
+                            >
+                              <Coins className="w-3 h-3" />
+                              <span>Gift Token</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+            {visibleFeaturedCount < filteredVideos.length && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleFeaturedCount(prev => prev + 48)}
+                  className="px-5 py-2.5 rounded-xl bg-[#182032] hover:bg-[#222d46] border border-pink-500/40 text-pink-200 text-xs font-extrabold shadow cursor-pointer"
+                >
+                  Show More Streams ({Math.min(visibleFeaturedCount, filteredVideos.length).toLocaleString()} / {filteredVideos.length.toLocaleString()})
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -2973,8 +4536,14 @@ export default function App() {
       <footer className="mt-auto bg-[#090b10] border-t border-[#1d2331] py-7 sm:py-8 px-4 sm:px-6 lg:px-8 text-xs text-slate-400">
         <div className="max-w-[1600px] mx-auto flex flex-col md:flex-row items-center justify-between gap-5 sm:gap-6 text-center md:text-left">
           <div className="flex items-center gap-3">
-            <div className="bg-gradient-to-r from-[#ff007f] to-[#00a2ff] p-1.5 rounded-lg text-white font-black text-sm shrink-0">
-              CH
+            <div className="w-9 h-9 rounded-xl overflow-hidden border border-pink-500/50 bg-white p-0.5 shrink-0 flex items-center justify-center shadow-md shadow-pink-500/20">
+              <img 
+                src={CHIKAS_SYSTEM_LOGO_URL} 
+                alt="CHIKAS.PH Logo" 
+                onError={(e) => { e.currentTarget.src = '/chikas-logo.jpg'; }}
+                className="w-full h-full object-contain rounded-lg"
+                referrerPolicy="no-referrer"
+              />
             </div>
             <div>
               <span className="font-bold text-white text-sm">CHIKAS.PH</span>
@@ -3164,7 +4733,7 @@ export default function App() {
 
             <div className="space-y-4">
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">Choose Model (All Models Available)</label>
+                <label className="text-xs font-bold text-slate-300">Choose Private Model (VIP Paid Only)</label>
                 <select 
                   value={selectedModel.stageName}
                   onChange={(e) => {
@@ -3174,10 +4743,11 @@ export default function App() {
                   className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white focus:outline-none focus:border-pink-500"
                 >
                   {[...modelsList]
+                    .filter(m => Boolean(m.isPrivate))
                     .sort((a, b) => Number(b.isOnline) - Number(a.isOnline))
                     .map(model => (
                     <option key={model.id} value={model.stageName}>
-                      {model.stageName} ({model.isOnline ? '🟢 Online & Live' : '⚪ Available'})
+                      🔒 {model.stageName} ({model.isOnline ? '🟢 Online & Live' : '⚪ Available'})
                     </option>
                   ))}
                 </select>
@@ -3205,14 +4775,21 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Selected Model Photo Album Preview */}
+              {/* Selected Model Photo Album Preview (Hidden until Paid for Private Models) */}
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-300">Model Photo Album Preview</label>
-                <div className="flex gap-2 overflow-x-auto pb-2">
-                  {selectedModel.album.map((photo, idx) => (
-                    <img key={idx} src={photo} alt="Album" className="w-16 h-16 object-cover rounded-lg border border-pink-500/30 shrink-0" referrerPolicy="no-referrer" />
-                  ))}
-                </div>
+                {selectedModel.isPrivate && !hasAvailVideoCall ? (
+                  <div className="bg-[#0e111a] border border-purple-500/35 rounded-xl p-3 flex items-center gap-2.5 text-xs text-slate-300">
+                    <Lock className="w-4 h-4 text-pink-400 shrink-0" />
+                    <span>🔒 Private Model photos are hidden until payment is completed.</span>
+                  </div>
+                ) : (
+                  <div className="flex gap-2 overflow-x-auto pb-2">
+                    {selectedModel.album.map((photo, idx) => (
+                      <img key={idx} src={photo} alt="Album" className="w-16 h-16 object-cover rounded-lg border border-pink-500/30 shrink-0" referrerPolicy="no-referrer" />
+                    ))}
+                  </div>
+                )}
               </div>
 
               {maleUser.balanceCredit < (callPackage === '1hour' ? 500 : 150) ? (() => {
@@ -3277,6 +4854,190 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* 2A-TOKEN. BUY TOKENS MODAL (1 Token = ₱10 GCash for Male Users) */}
+      {isBuyTokensModalOpen && (() => {
+        const customVal = parseInt(customTokenAmount, 10);
+        const effectiveTokens = (!isNaN(customVal) && customVal > 0) ? customVal : selectedTokenPackage;
+        const totalCost = effectiveTokens * 10;
+        const canPayWithCredit = maleUser.balanceCredit >= totalCost;
+
+        return (
+          <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+            <div className="bg-[#121620] border border-amber-500/50 rounded-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
+              <div className="flex items-center justify-between gap-2 border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
+                <button 
+                  type="button"
+                  onClick={() => setIsBuyTokensModalOpen(false)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-bold border border-[#2c3650]"
+                >
+                  <ArrowLeft className="w-4 h-4 text-amber-400" />
+                  <span>Back</span>
+                </button>
+                <div className="flex items-center gap-1.5 bg-amber-500/15 border border-amber-500/30 px-3 py-1 rounded-lg">
+                  <Coins className="w-4 h-4 text-amber-400" />
+                  <span className="text-xs font-black text-amber-300">1 Token = ₱10.00 GCash</span>
+                </div>
+                <button 
+                  type="button"
+                  onClick={() => setIsBuyTokensModalOpen(false)}
+                  className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
+                  aria-label="Close"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+                {/* Header Info */}
+                <div className="text-center space-y-2">
+                  <div className="w-14 h-14 bg-gradient-to-tr from-amber-500 to-yellow-400 rounded-2xl mx-auto flex items-center justify-center shadow-xl shadow-amber-500/30 text-black">
+                    <Coins className="w-8 h-8" />
+                  </div>
+                  <h2 className="text-xl font-black text-white">Buy Tokens for Live Models</h2>
+                  <p className="text-xs text-slate-300 max-w-sm mx-auto">
+                    Gamitin ang mga Tokens para mag-gift sa mga paborito mong Live Models habang nanonood ng libreng live stream!
+                  </p>
+                </div>
+
+                {/* Current User Balances */}
+                <div className="grid grid-cols-2 gap-3 bg-[#171d2b] p-3.5 rounded-xl border border-[#263148]">
+                  <div>
+                    <span className="text-[11px] text-slate-400 block">Available Credit Balance</span>
+                    <strong className="text-base sm:text-lg text-emerald-400 font-extrabold tabular-nums">
+                      ₱{maleUser.balanceCredit}.00
+                    </strong>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[11px] text-slate-400 block">Current Token Balance</span>
+                    <strong className="text-base sm:text-lg text-amber-300 font-black tabular-nums">
+                      {maleUser.tokens ?? 0} Tokens 🪙
+                    </strong>
+                  </div>
+                </div>
+
+                {/* Preset Token Packages */}
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-300 block">Pumili ng Token Package (₱10 bawat isa):</label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {[
+                      { tokens: 5, price: 50, tag: '' },
+                      { tokens: 10, price: 100, tag: 'Popular 🔥' },
+                      { tokens: 20, price: 200, tag: 'Best Value' },
+                      { tokens: 50, price: 500, tag: 'VIP Fan' },
+                      { tokens: 100, price: 1000, tag: 'Super Fan' }
+                    ].map(pkg => (
+                      <button
+                        key={pkg.tokens}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTokenPackage(pkg.tokens);
+                          setCustomTokenAmount('');
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-all relative flex flex-col justify-between cursor-pointer ${
+                          selectedTokenPackage === pkg.tokens && !customTokenAmount
+                            ? 'bg-amber-500/20 border-amber-500 text-white shadow-lg shadow-amber-500/20'
+                            : 'bg-[#181f30] border-[#26324a] text-slate-300 hover:border-amber-500/50'
+                        }`}
+                      >
+                        {pkg.tag && (
+                          <span className="absolute top-1.5 right-1.5 bg-amber-500 text-black text-[9px] font-black px-1.5 py-0.2 rounded">
+                            {pkg.tag}
+                          </span>
+                        )}
+                        <span className="text-sm font-black text-amber-300 flex items-center gap-1">
+                          <Coins className="w-3.5 h-3.5" /> {pkg.tokens} Tokens
+                        </span>
+                        <span className="text-xs font-bold text-slate-300 mt-1">₱{pkg.price}.00</span>
+                      </button>
+                    ))}
+
+                    {/* Custom Tokens Option */}
+                    <div className={`p-2.5 rounded-xl border flex flex-col justify-between ${customTokenAmount ? 'bg-amber-500/20 border-amber-500' : 'bg-[#181f30] border-[#26324a]'}`}>
+                      <span className="text-[10px] font-bold text-slate-300">Custom Tokens:</span>
+                      <div className="flex items-center gap-1 mt-1">
+                        <input
+                          type="number"
+                          min="1"
+                          max="1000"
+                          placeholder="Hal. 25"
+                          value={customTokenAmount}
+                          onChange={(e) => setCustomTokenAmount(e.target.value)}
+                          className="w-full bg-[#121622] border border-[#2a354c] rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-amber-500 font-bold"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Summary Box */}
+                <div className="bg-[#151c29] p-4 rounded-xl border border-amber-500/30 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-slate-300">
+                    <span>Number of Tokens:</span>
+                    <strong className="text-white font-bold">{effectiveTokens} Tokens</strong>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-slate-300">
+                    <span>Unit Price (GCash):</span>
+                    <span className="text-slate-300">₱10.00 / Token</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm pt-2 border-t border-[#26324a]">
+                    <span className="font-bold text-white">Total Amount to Pay:</span>
+                    <strong className="text-xl font-black text-amber-400">₱{totalCost}.00</strong>
+                  </div>
+                </div>
+
+                {/* Payment Options */}
+                <div className="space-y-3">
+                  {/* Option 1: Pay using Credit Balance */}
+                  <button
+                    type="button"
+                    onClick={() => handleBuyTokensWithCredit(effectiveTokens)}
+                    disabled={!canPayWithCredit}
+                    className={`w-full py-3.5 px-4 rounded-xl font-black text-xs flex items-center justify-center gap-2 shadow-lg transition-all ${
+                      canPayWithCredit
+                        ? 'bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-black cursor-pointer shadow-amber-500/30'
+                        : 'bg-[#1e2536] text-slate-500 border border-[#2d3850] cursor-not-allowed'
+                    }`}
+                  >
+                    <Coins className="w-4 h-4" />
+                    <span>
+                      {canPayWithCredit
+                        ? `Pay ₱${totalCost}.00 from Credit Balance ⚡`
+                        : `Insufficient Credit Balance (₱${maleUser.balanceCredit}.00)`}
+                    </span>
+                  </button>
+
+                  {/* Option 2: Pay directly via GCash Cash-In */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsBuyTokensModalOpen(false);
+                      handleOpenGcashTopUp(totalCost);
+                    }}
+                    className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:opacity-95 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-cyan-600/30 cursor-pointer"
+                  >
+                    <QrCode className="w-4 h-4" />
+                    <span>Cash In ₱{totalCost}.00 via GCash QR Code 📱</span>
+                  </button>
+                </div>
+
+                {/* Token System Rule Information */}
+                <div className="bg-[#141a27] border border-slate-700/60 rounded-xl p-3.5 text-[11px] text-slate-300 space-y-1.5 leading-relaxed">
+                  <div className="flex items-center gap-1.5 font-bold text-amber-400">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Patakaran at Halaga ng Tokens (Token Economics):</span>
+                  </div>
+                  <ul className="list-disc pl-4 space-y-1 text-slate-300">
+                    <li><strong>Bili ng User:</strong> ₱10.00 GCash sa bawat isang (1) Token.</li>
+                    <li><strong>Tanggap ng Model:</strong> ₱5.00 Peso cashout value sa bawat isang (1) Token na nai-gift ng nanonood.</li>
+                    <li><strong>Free Live Models:</strong> Libreng mapapanood ng lahat; kumikita sila mula sa mga regalong tokens.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 2B. GCASH CASH-IN & QR PAYMENT MODAL */}
       {isGcashSyncModalOpen && (() => {
@@ -3359,6 +5120,88 @@ export default function App() {
                 placeholder="Custom amount (min ₱50)"
                 className="w-full bg-[#121620] border border-[#2d374f] rounded-xl p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
               />
+            </div>
+
+            {/* ONLINE INSTANT PAYMENT GATEWAY CHECKOUT */}
+            <div className="bg-gradient-to-br from-[#131d2e] via-[#151929] to-[#13222b] border border-emerald-500/40 rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="text-xs font-black text-white">Instant Payment Gateway Cash-In</span>
+                </div>
+                <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
+                  gatewayStatus.configured
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                }`}>
+                  {gatewayStatus.configured
+                    ? `${String(gatewayStatus.provider || 'GATEWAY').toUpperCase()} (${gatewayStatus.mode})`
+                    : 'Key Needed on Server'}
+                </span>
+              </div>
+
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                {gatewayStatus.message}
+              </p>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={gatewayCheckout.loading}
+                  onClick={handleCreateGatewayCheckout}
+                  className="flex-1 min-w-[180px] bg-gradient-to-r from-emerald-500 to-cyan-500 hover:opacity-95 disabled:opacity-50 text-black font-black py-2.5 px-3 rounded-xl text-xs shadow flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>{gatewayCheckout.loading ? 'Creating Checkout...' : `Pay Online ₱${activeTopUpAmount} (GCash / Maya / QRPh)`}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={gatewayTestResult.loading}
+                  onClick={handleTestGatewayConnection}
+                  className="bg-[#1b2436] hover:bg-[#253149] border border-cyan-500/40 text-cyan-300 font-bold py-2.5 px-3 rounded-xl text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${gatewayTestResult.loading ? 'animate-spin' : ''}`} />
+                  <span>Check Gateway</span>
+                </button>
+              </div>
+
+              {gatewayTestResult.message && (
+                <div className={`text-[11px] font-semibold px-3 py-2 rounded-xl border ${
+                  gatewayTestResult.readyForCashIn
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                    : 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+                }`}>
+                  {gatewayTestResult.message}
+                </div>
+              )}
+
+              {gatewayCheckout.checkoutUrl && (
+                <div className="bg-[#0e1420] border border-emerald-500/40 rounded-xl p-3 space-y-2.5">
+                  <div className="text-[11px] text-emerald-300 font-bold">
+                    ✅ Checkout Session Created ({String(gatewayCheckout.provider || '').toUpperCase()} • ₱{gatewayCheckout.amount})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <a
+                      href={gatewayCheckout.checkoutUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow"
+                    >
+                      <ArrowUpRight className="w-4 h-4" />
+                      <span>Open Checkout Page</span>
+                    </a>
+                    <button
+                      type="button"
+                      disabled={gatewayCheckout.verifying}
+                      onClick={() => handleVerifyGatewaySession()}
+                      className="w-full py-2.5 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow cursor-pointer"
+                    >
+                      <CheckCircle className="w-4 h-4" />
+                      <span>{gatewayCheckout.verifying ? 'Verifying...' : 'Verify & Credit'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* STEP 2: LARGE GCASH QR CODE */}
@@ -4006,6 +5849,48 @@ export default function App() {
             )}
 
             <form onSubmit={handleModelRegisterSubmit} className="space-y-4">
+              {/* Category / Model Type Selector */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-300 block">Pumili ng Uri ng Model (Category Type) *</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setModelForm({ ...modelForm, modelType: 'private' })}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      modelForm.modelType === 'private'
+                        ? 'bg-purple-900/40 border-purple-500 text-white shadow-md'
+                        : 'bg-[#181f30] border-[#26324a] text-slate-400 hover:border-purple-500/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 font-black text-xs text-purple-300">
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>🔒 Private Model (May Bayad)</span>
+                    </div>
+                    <p className="text-[10px] text-slate-300 mt-1 leading-snug">
+                      Naka-live na may bayad (15M ₱150 / 1H ₱500). Naka-blur sa mga viewer hanggang hindi pa nag-aavail.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setModelForm({ ...modelForm, modelType: 'live' })}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      modelForm.modelType === 'live'
+                        ? 'bg-emerald-900/40 border-emerald-500 text-white shadow-md'
+                        : 'bg-[#181f30] border-[#26324a] text-slate-400 hover:border-emerald-500/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 font-black text-xs text-emerald-300">
+                      <Coins className="w-3.5 h-3.5 text-amber-300" />
+                      <span>🔴 Live Model (Libre + Tokens)</span>
+                    </div>
+                    <p className="text-[10px] text-slate-300 mt-1 leading-snug">
+                      Libreng mapapanood ng lahat. Kumikita ka sa Tokens mula sa viewers (₱5 kada 1 Token cashout).
+                    </p>
+                  </button>
+                </div>
+              </div>
+
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-300">Model Username / Stage Name *</label>
                 <input 
@@ -4414,9 +6299,24 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="w-full md:w-auto md:min-w-[200px] text-center md:text-right bg-[#131722] p-4 rounded-xl border border-[#222a3d]">
-                      <span className="text-[11px] text-slate-400 block">Credit Balance</span>
-                      <span className="text-2xl font-black text-amber-400 tabular-nums">₱{currentModel.balance}.00</span>
+                    <div className="w-full md:w-auto md:min-w-[260px] text-center md:text-right bg-[#131722] p-4 rounded-xl border border-amber-500/40 space-y-2">
+                      <div className="flex items-center justify-between border-b border-[#222a3d] pb-2 text-xs">
+                        <span className="text-slate-400 flex items-center gap-1">
+                          <Coins className="w-3.5 h-3.5 text-amber-400" /> Tokens Received:
+                        </span>
+                        <strong className="text-amber-300 font-extrabold">{currentModel.tokensReceived ?? 0} 🪙</strong>
+                      </div>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-400">Token Earnings (₱5/Token):</span>
+                        <strong className="text-emerald-400 font-bold">₱{((currentModel.tokensReceived ?? 0) * 5).toLocaleString()}.00</strong>
+                      </div>
+                      <div className="pt-1">
+                        <span className="text-[11px] text-slate-400 block">Total GCash Balance</span>
+                        <span className="text-2xl font-black text-amber-400 tabular-nums">₱{currentModel.balance}.00</span>
+                      </div>
+                      <p className="text-[10px] text-slate-400 text-left md:text-right leading-tight">
+                        Tokens given by viewers earn ₱5.00 cashout value per token, automatically credited to your balance.
+                      </p>
                       <button 
                         onClick={() => {
                           if (currentModel.balance < 300) {
@@ -4444,7 +6344,7 @@ export default function App() {
                             showToast(`₱300 withdrawal request sent to Admin! GCash: ${currentModel.gcashNumber}`, 'success');
                           }
                         }}
-                        className="mt-2 w-full bg-gradient-to-r from-amber-500 to-orange-600 hover:opacity-90 text-white py-2 rounded-lg text-xs font-bold shadow"
+                        className="mt-2 w-full bg-gradient-to-r from-amber-500 to-orange-600 hover:opacity-90 text-white py-2 rounded-lg text-xs font-bold shadow cursor-pointer"
                       >
                         Withdraw ₱300 via GCash
                       </button>
@@ -5000,9 +6900,58 @@ export default function App() {
               </div>
             )}
 
-            {/* BOX 4: USER GCASH CASH-IN PAYMENTS */}
+            {/* BOX 4: USER GCASH & GATEWAY CASH-IN PAYMENTS */}
             {adminActiveTab === 'user_cashin' && (
               <div className="bg-[#181d2a] p-5 rounded-2xl border border-cyan-500/40 space-y-4">
+                {/* Payment Gateway Secret Key Verification Box */}
+                <div className="bg-[#111726] p-4 rounded-xl border border-emerald-500/35 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <KeyRound className="w-5 h-5 text-emerald-400 shrink-0" />
+                      <div>
+                        <h4 className="text-xs sm:text-sm font-black text-white">Payment Gateway Secret Key & Cash-In Readiness Check</h4>
+                        <p className="text-[11px] text-slate-400">
+                          Detects server secret key (`BayadGate`, `BAYADGATE_SECRET_KEY` + `BAYADGATE_MERCHANT_ID`, `PAYMONGO_SECRET_KEY`, `XENDIT_SECRET_KEY`, `MAYA_SECRET_KEY`, `PAYREX_SECRET_KEY`, or `STRIPE_SECRET_KEY`) securely on the backend.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={gatewayTestResult.loading}
+                      onClick={handleTestGatewayConnection}
+                      className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-black font-black text-xs flex items-center gap-1.5 shadow cursor-pointer shrink-0"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${gatewayTestResult.loading ? 'animate-spin' : ''}`} />
+                      <span>{gatewayTestResult.loading ? 'Testing Key...' : 'Test Secret Key & Cash-In'}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                    <div className="bg-[#182032] border border-[#26314a] rounded-lg p-2">
+                      <span className="text-slate-400 block">Secret Key</span>
+                      <strong className={gatewayStatus.configured ? 'text-emerald-400' : 'text-amber-400'}>
+                        {gatewayStatus.configured ? 'Detected ✅' : 'Not Detected ⚠️'}
+                      </strong>
+                    </div>
+                    <div className="bg-[#182032] border border-[#26314a] rounded-lg p-2">
+                      <span className="text-slate-400 block">Provider</span>
+                      <strong className="text-white uppercase">{gatewayStatus.provider || 'None'}</strong>
+                    </div>
+                    <div className="bg-[#182032] border border-[#26314a] rounded-lg p-2">
+                      <span className="text-slate-400 block">Mode</span>
+                      <strong className="text-cyan-300 uppercase">{gatewayStatus.mode || 'unknown'}</strong>
+                    </div>
+                    <div className="bg-[#182032] border border-[#26314a] rounded-lg p-2">
+                      <span className="text-slate-400 block">Env Variable</span>
+                      <strong className="text-slate-200 truncate block">{gatewayStatus.envVarName || '—'}</strong>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-300">
+                    {gatewayTestResult.message || gatewayStatus.message}
+                  </p>
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252e44] pb-3">
                   <div className="flex items-center gap-2.5">
                     <QrCode className="w-5 h-5 text-cyan-400" />
@@ -5176,7 +7125,7 @@ export default function App() {
                                 </div>
 
                                 <p className="text-xs text-slate-400">
-                                  GCash: <strong className="text-cyan-400">{u.gcashNumber || 'N/A'}</strong> | Credit Balance: <strong className="text-amber-400">₱{u.balanceCredit}.00</strong>
+                                  GCash: <strong className="text-cyan-400">{u.gcashNumber || 'N/A'}</strong> | Credit Balance: <strong className="text-amber-400">₱{u.balanceCredit}.00</strong> | Tokens: <strong className="text-amber-300 font-mono">🪙 {u.tokens ?? 0}</strong>
                                 </p>
                               </div>
                             </div>
@@ -5276,6 +7225,94 @@ export default function App() {
                   </p>
                 </div>
 
+                {/* LIVE MODELS EXTERNAL API CONFIG & TEST (go.whitetrafsa.com/api/models) */}
+                <div className="bg-[#121620] border border-cyan-500/40 rounded-xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Radio className="w-4 h-4 text-cyan-400" />
+                      <div>
+                        <span className="text-xs font-black text-white block">Live Models External API (go.whitetrafsa.com)</span>
+                        <span className="text-[10px] text-slate-400">
+                          Endpoint: <code className="text-cyan-300">https://go.whitetrafsa.com/api/models</code> • Status: {externalModelsList.length} loaded ({externalModelsTotal.toLocaleString()} live)
+                          {externalUserIdConfigured ? ' • Server userId active' : ''}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(externalApiConfig)); } catch {}
+                        void syncAllExternalModels();
+                        showToast('Syncing ALL live models from External API...', 'success');
+                      }}
+                      disabled={isSyncingAllModels}
+                      className="px-3.5 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1.5 shadow disabled:opacity-60 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAllModels ? 'animate-spin' : ''}`} />
+                      <span>{isSyncingAllModels ? 'Syncing All...' : 'Save & Sync All Models'}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400 block mb-1">userId (&userId=...)</label>
+                      <input
+                        type="text"
+                        value={externalApiConfig.userId}
+                        onChange={(e) => setExternalApiConfig(prev => ({ ...prev, userId: e.target.value }))}
+                        placeholder="Optional or Secret WHITETRAFSA_USER_ID"
+                        className="w-full bg-[#181d2a] border border-[#28334d] rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400 block mb-1">gender</label>
+                      <select
+                        value={externalApiConfig.gender}
+                        onChange={(e) => setExternalApiConfig(prev => ({ ...prev, gender: e.target.value }))}
+                        className="w-full bg-[#181d2a] border border-[#28334d] rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
+                      >
+                        <option value="female">female</option>
+                        <option value="maleFemale">maleFemale</option>
+                        <option value="male">male</option>
+                        <option value="trans">trans</option>
+                        <option value="all">all</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400 block mb-1">modelsCountry (e.g. ph, jp)</label>
+                      <input
+                        type="text"
+                        value={externalApiConfig.modelsCountry}
+                        onChange={(e) => setExternalApiConfig(prev => ({ ...prev, modelsCountry: e.target.value }))}
+                        placeholder="Empty = Worldwide"
+                        maxLength={2}
+                        className="w-full bg-[#181d2a] border border-[#28334d] rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400 block mb-1">limit per batch (1–400)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={400}
+                        value={externalApiConfig.limit}
+                        onChange={(e) => setExternalApiConfig(prev => ({ ...prev, limit: Math.min(400, Math.max(1, Number(e.target.value) || 400)) }))}
+                        className="w-full bg-[#181d2a] border border-[#28334d] rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400 block mb-1">Extra Params (param1=val1&...)</label>
+                      <input
+                        type="text"
+                        value={externalApiConfig.extraParams}
+                        onChange={(e) => setExternalApiConfig(prev => ({ ...prev, extraParams: e.target.value }))}
+                        placeholder="e.g. tag=girls/pinay&sortBy=viewersCount"
+                        className="w-full bg-[#181d2a] border border-[#28334d] rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 {/* Quick Search Bar for Models */}
                 <div className="relative">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -5326,8 +7363,12 @@ export default function App() {
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                               MODEL ACCOUNT
                             </span>
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-pink-500/15 text-pink-300 border border-pink-500/30">
-                              ₱150/15m • ₱500/1h
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                              m.isPrivate 
+                                ? 'bg-purple-900/40 text-purple-200 border-purple-500/40' 
+                                : 'bg-emerald-900/40 text-emerald-200 border-emerald-500/40'
+                            }`}>
+                              {m.isPrivate ? '🔒 Private (₱150/15m • ₱500/1h)' : '🔴 Free Live (₱5/Token)'}
                             </span>
                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
                               m.isOnline ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-700 text-slate-300'
@@ -5383,7 +7424,7 @@ export default function App() {
                             GCash: <strong className="text-cyan-400">{m.gcashNumber}</strong> | ID No: <strong className="text-pink-400">{m.idNumber || 'N/A'}</strong> | Country: <strong className="text-purple-400">{m.country || 'Philippines'}</strong>
                           </p>
                           <p className="text-xs text-slate-400">
-                            Balance: <strong className="text-amber-400">₱{m.balance}</strong> | Album: {m.album.length} | Live Scan: <strong className={m.liveScanPic ? 'text-cyan-400' : 'text-slate-500'}>{m.liveScanPic ? 'Saved' : 'None'}</strong> | Pending Withdrawals: {m.withdrawalRequests.filter(w => w.status === 'Pending').length}
+                            Balance: <strong className="text-amber-400">₱{m.balance}</strong> | Tokens: <strong className="text-amber-300">🪙 {m.tokensReceived ?? 0} (₱{((m.tokensReceived ?? 0) * 5)}.00)</strong> | Album: {m.album.length} | Live Scan: <strong className={m.liveScanPic ? 'text-cyan-400' : 'text-slate-500'}>{m.liveScanPic ? 'Saved' : 'None'}</strong> | Pending Withdrawals: {m.withdrawalRequests.filter(w => w.status === 'Pending').length}
                           </p>
                         </div>
                       </div>
@@ -5878,7 +7919,7 @@ export default function App() {
 
       {/* 8. USER & MODEL LOG IN MODAL */}
       {isLoginModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
           <div className="bg-[#121620] border border-emerald-500/40 rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
             <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button 
@@ -5989,10 +8030,65 @@ export default function App() {
         </div>
       )}
 
-      {/* VIDEO PLAYER, LIVE CHAT & DETAILS MODAL */}
-      {activeVideo && (
+      {/* SWIPEABLE & RESIZABLE TIKTOK-STYLE LIVE MODEL VIEWER */}
+      {activeVideo && !activeVideo.isPrivateModel && (() => {
+        const filteredFreeStreams = filteredVideos.filter(v => v.isLiveModel && !v.isPrivateModel);
+        const allFreeStreams = allStreamVideos.filter(v => v.isLiveModel && !v.isPrivateModel);
+        const swipeStreams = filteredFreeStreams.some(v => v.id === activeVideo.id)
+          ? filteredFreeStreams
+          : allFreeStreams;
+        const matchingModel = modelsList.find(
+          m => m.stageName.toLowerCase() === activeVideo.creator.toLowerCase() ||
+               m.realName.toLowerCase() === activeVideo.creator.toLowerCase()
+        );
+        const activeModelAccount = loggedInModelId
+          ? modelsList.find(m => m.id === loggedInModelId)
+          : null;
+        const chatRole: 'user' | 'model' = activeModelAccount ? 'model' : 'user';
+        const chatName = activeModelAccount
+          ? activeModelAccount.stageName
+          : maleUser.isRegistered && maleUser.username
+            ? `@${maleUser.username}`
+            : '';
+        const isAuthed = Boolean(activeModelAccount || (maleUser.isRegistered && maleUser.username));
+
+        return (
+          <SwipeableLiveViewer
+            activeVideo={activeVideo}
+            streams={swipeStreams}
+            onSelectVideo={(nextVideo) => setActiveVideo(nextVideo as VideoItem)}
+            onClose={() => setActiveVideo(null)}
+            matchingModelTokens={matchingModel?.tokensReceived ?? 0}
+            userTokens={maleUser.tokens ?? 0}
+            onOpenBuyTokens={() => setIsBuyTokensModalOpen(true)}
+            hasLiked={hasLiked}
+            likesCount={likesCount}
+            onLike={handleLike}
+            isGiftDrawerOpen={isGiftDrawerOpen}
+            onToggleGiftDrawer={() => setIsGiftDrawerOpen(prev => !prev)}
+            onCloseGiftDrawer={() => setIsGiftDrawerOpen(false)}
+            onSendTokens={handleSendTokens}
+            onShare={() => {
+              navigator.clipboard?.writeText(window.location.href);
+              showToast('Live stream link copied!', 'success');
+            }}
+            chatName={chatName}
+            chatRole={chatRole}
+            isAuthenticated={isAuthed}
+            latestGiftEvent={latestGiftEvent}
+          />
+        );
+      })()}
+
+      {activeVideo && activeVideo.isPrivateModel && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
-          <div className="bg-[#121620] border border-[#273046] rounded-2xl w-full max-w-6xl max-h-[94dvh] overflow-hidden shadow-2xl flex flex-col">
+          <div className={`bg-[#121620] border border-[#273046] rounded-2xl w-full overflow-hidden shadow-2xl flex flex-col transition-all ${
+            privatePlayerSize === 'small'
+              ? 'max-w-3xl max-h-[80dvh]'
+              : privatePlayerSize === 'full'
+              ? 'max-w-[98vw] max-h-[97dvh]'
+              : 'max-w-6xl max-h-[94dvh]'
+          }`}>
             
             {/* Modal Header */}
             <div className="flex items-center justify-between gap-2 px-3.5 sm:px-4 py-3 border-b border-[#212635] bg-[#0f121a] shrink-0">
@@ -6009,14 +8105,47 @@ export default function App() {
                 </span>
                 <span className="text-xs text-slate-400 truncate min-w-0">{activeVideo.title}</span>
               </div>
-              <button 
-                type="button"
-                onClick={() => setActiveVideo(null)}
-                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] shrink-0 cursor-pointer"
-                aria-label="Close"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center bg-[#1b2230] border border-[#2d374f] rounded-full p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setPrivatePlayerSize(s => (s === 'full' ? 'medium' : 'small'))}
+                    disabled={privatePlayerSize === 'small'}
+                    className="px-2.5 py-1 rounded-full hover:bg-[#28324a] disabled:opacity-40 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    title="Liitan ang Screen"
+                  >
+                    <Minimize2 className="w-3.5 h-3.5 text-cyan-300" />
+                    <span className="hidden sm:inline">Liitan</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrivatePlayerSize(s => (s === 'small' ? 'medium' : 'full'))}
+                    disabled={privatePlayerSize === 'full'}
+                    className="px-2.5 py-1 rounded-full hover:bg-[#28324a] disabled:opacity-40 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    title="Lakihan ang Screen"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5 text-pink-400" />
+                    <span className="hidden sm:inline">Lakihan</span>
+                  </button>
+                </div>
+                {hasAvailVideoCall && (
+                  <button
+                    type="button"
+                    onClick={() => setPrivatePlayerFit(f => (f === 'contain' ? 'cover' : 'contain'))}
+                    className="px-2.5 py-1.5 rounded-full bg-[#1b2230] hover:bg-[#28324a] text-cyan-300 text-[11px] font-bold cursor-pointer"
+                  >
+                    {privatePlayerFit === 'contain' ? 'Fit · Kitang-Kita' : 'Fill'}
+                  </button>
+                )}
+                <button 
+                  type="button"
+                  onClick={() => setActiveVideo(null)}
+                  className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] shrink-0 cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto">
@@ -6024,42 +8153,67 @@ export default function App() {
             {/* Theater Stage + Real-Time Live Chat Split */}
             <div className="grid grid-cols-1 lg:grid-cols-12 bg-black border-b border-[#212635]">
               {/* Left: Video Player Area */}
-              <div className="lg:col-span-7 relative aspect-video bg-black flex items-center justify-center group">
-                <img 
-                  src={activeVideo.thumbnail} 
-                  alt={activeVideo.title} 
-                  className={`w-full h-full object-cover ${!hasAvailVideoCall && activeVideo.isLiveModel ? 'filter blur-[15px]' : ''}`}
-                  referrerPolicy="no-referrer"
-                />
+              <div className={`${privatePlayerSize === 'full' ? 'lg:col-span-8' : 'lg:col-span-7'} relative aspect-video bg-[#0b0e17] flex items-center justify-center group`}>
+                {!(activeVideo.isPrivateModel && !hasAvailVideoCall) && (
+                  activeVideo.streamUrl ? (
+                    <HlsLivePlayer
+                      streamUrl={activeVideo.streamUrl}
+                      fallbackImage={activeVideo.thumbnail}
+                      alt={activeVideo.title}
+                      fitMode={privatePlayerFit}
+                      className="w-full h-full"
+                    />
+                  ) : (
+                    <img 
+                      src={activeVideo.thumbnail} 
+                      alt={activeVideo.title} 
+                      className={`w-full h-full ${privatePlayerFit === 'contain' ? 'object-contain' : 'object-cover'}`}
+                      referrerPolicy="no-referrer"
+                    />
+                  )
+                )}
 
-                {!hasAvailVideoCall && activeVideo.isLiveModel ? (
-                  <div className="absolute inset-0 bg-black/70 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center gap-3 z-20">
+                {!hasAvailVideoCall && activeVideo.isPrivateModel ? (
+                  <div className="absolute inset-0 bg-gradient-to-br from-[#161224] via-[#0b0d16] to-[#1a1025] flex flex-col items-center justify-center p-6 text-center gap-3 z-20">
                     <Lock className="w-12 h-12 text-pink-500 animate-bounce" />
-                    <h3 className="text-lg font-black text-white">VIP Pass Required</h3>
-                    <p className="text-xs text-slate-300 max-w-md">This live stream is locked and blurred. Avail 15 Minutes (₱150) or Private Solo 1 Hour (₱500) to unlock and watch. You can still message {activeVideo.creator} in the live chat!</p>
+                    <h3 className="text-lg font-black text-white">Private Model Hidden • VIP Pass Required 🔒</h3>
+                    <p className="text-xs text-slate-300 max-w-md">
+                      Hindi nakikita ang <strong>Private Model</strong> hanggang hindi pa naka-avail. Avail 15 Minutes (₱150) or Private Solo 1 Hour (₱500) to unlock & watch clear HD! You can still chat with {activeVideo.creator} in real-time.
+                    </p>
                     <button 
-                      onClick={() => { setActiveVideo(null); handleAvailVideoCall(); }}
-                      className="px-6 py-3 bg-gradient-to-r from-pink-600 to-cyan-500 text-white font-bold text-xs rounded-xl shadow-lg hover:scale-105 transition-transform cursor-pointer"
+                      onClick={() => {
+                        const matchedM = modelsList.find(m => m.stageName === activeVideo.creator);
+                        setActiveVideo(null);
+                        handleAvailVideoCall(matchedM);
+                      }}
+                      className="px-6 py-3 bg-gradient-to-r from-pink-600 via-rose-600 to-cyan-500 text-white font-extrabold text-xs rounded-xl shadow-lg hover:scale-105 transition-transform cursor-pointer"
                     >
-                      Avail Video Call 💳
+                      Avail Private Video Call 💳
                     </button>
                   </div>
-                ) : (
+                ) : !activeVideo.streamUrl ? (
                   <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
                     <div className="w-20 h-20 rounded-full bg-[#ff007f] text-white flex items-center justify-center shadow-2xl shadow-pink-500/50 cursor-pointer hover:scale-110 transition-transform">
                       <Play className="w-10 h-10 fill-white ml-1" />
                     </div>
                   </div>
-                )}
+                ) : null}
 
                 <div className="absolute bottom-3 left-3 right-3 bg-black/65 backdrop-blur-md px-3 py-2 rounded-xl flex items-center justify-between text-white text-xs z-10">
-                  <span>Playing in HD • Live Room: {activeVideo.creator}</span>
+                  <div className="flex items-center gap-2">
+                    <span>Playing in HD • Live Room: {activeVideo.creator}</span>
+                    {activeVideo.isPrivateModel ? (
+                      <span className="bg-purple-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">🔒 Private</span>
+                    ) : (
+                      <span className="bg-emerald-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">🪙 Free Live</span>
+                    )}
+                  </div>
                   <span className="text-pink-400 font-bold">{activeVideo.duration}</span>
                 </div>
               </div>
 
               {/* Right: Real-Time WebSocket Live Chat with Model */}
-              <div className="lg:col-span-5 p-3 bg-[#0f131c] border-t lg:border-t-0 lg:border-l border-[#212635]">
+              <div className={`${privatePlayerSize === 'full' ? 'lg:col-span-4' : 'lg:col-span-5'} p-3 bg-[#0f131c] border-t lg:border-t-0 lg:border-l border-[#212635]`}>
                 {(() => {
                   const activeModelAccount = loggedInModelId
                     ? modelsList.find(m => m.id === loggedInModelId)
@@ -6087,6 +8241,51 @@ export default function App() {
                     />
                   );
                 })()}
+              </div>
+            </div>
+
+            {/* LIVE TOKEN GIFTING DRAWER (1 Token = ₱10 user buy, ₱5 model earnings) */}
+            <div className="bg-gradient-to-r from-[#171c2b] via-[#1f192b] to-[#171c2b] border-b border-amber-500/40 px-4 sm:px-6 py-3.5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shadow-md">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-yellow-400 text-black flex items-center justify-center font-black shadow-md shadow-amber-500/30 shrink-0">
+                  <Coins className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-xs sm:text-sm font-black text-white">Gift Tokens to {activeVideo.creator} 🪙</h4>
+                    <span className="text-[10px] bg-amber-500/20 text-amber-300 font-extrabold px-2 py-0.5 rounded-full border border-amber-500/30">
+                      1 Token = ₱5 Model Cashout Value
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-300 truncate">
+                    Your Tokens: <strong className="text-amber-400 font-black">{maleUser.tokens ?? 0} Tokens</strong>
+                    <span className="text-slate-400 ml-1.5">(₱10 per Token via GCash)</span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap shrink-0">
+                {[1, 5, 10, 20, 50].map(amount => (
+                  <button
+                    key={amount}
+                    type="button"
+                    onClick={() => handleSendTokens(amount, activeVideo.creator)}
+                    className="px-2.5 sm:px-3 py-1.5 bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-black font-black text-xs rounded-xl shadow transition-transform active:scale-95 flex items-center gap-1 cursor-pointer"
+                    title={`Send ${amount} Token${amount > 1 ? 's' : ''} (₱${amount * 10} GCash cost)`}
+                  >
+                    <Gift className="w-3.5 h-3.5" />
+                    <span>{amount}</span>
+                    <span className="text-[9px] opacity-80">(₱{amount * 10})</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setIsBuyTokensModalOpen(true)}
+                  className="px-3 py-1.5 bg-[#1f283d] hover:bg-[#2b3754] text-amber-300 font-bold text-xs rounded-xl border border-amber-500/40 transition-all flex items-center gap-1 cursor-pointer shadow"
+                >
+                  <Plus className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Buy Tokens</span>
+                </button>
               </div>
             </div>
 
@@ -6140,12 +8339,18 @@ export default function App() {
               {/* Creator Card */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#181d2a] p-4 rounded-xl border border-[#262f44]">
                 <div className="flex items-center gap-3 min-w-0">
-                  <img 
-                    src={activeVideo.avatar} 
-                    alt={activeVideo.creator} 
-                    className="w-12 h-12 rounded-full object-cover border-2 border-pink-500 shrink-0"
-                    referrerPolicy="no-referrer"
-                  />
+                  {activeVideo.isPrivateModel && !hasAvailVideoCall ? (
+                    <div className="w-12 h-12 rounded-full bg-purple-900/60 border-2 border-pink-500 flex items-center justify-center shrink-0">
+                      <Lock className="w-5 h-5 text-pink-400" />
+                    </div>
+                  ) : (
+                    <img 
+                      src={activeVideo.avatar} 
+                      alt={activeVideo.creator} 
+                      className="w-12 h-12 rounded-full object-cover border-2 border-pink-500 shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                  )}
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="font-bold text-white text-sm truncate">{activeVideo.creator}</span>

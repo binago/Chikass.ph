@@ -58,7 +58,6 @@ type AdminTab =
   | 'user_cashin'
   | 'video_ads'
   | 'promoters'
-  | 'ai_guardians'
   | 'chikas_dating';
 
 interface CountryOption {
@@ -593,61 +592,6 @@ export default function App() {
     return [];
   });
 
-  // AI System Guardians (AI 1 to AI 5) State
-  const [aiGuardiansStatus, setAiGuardiansStatus] = useState({
-    ai1ErrorFixer: { active: true, fixedCount: 14, lastRun: 'Just now', status: 'Optimal' },
-    ai2Watchdog: { active: true, memoryUsage: '42.8%', stability: '99.9%', status: 'Guarding' },
-    ai3Separator: { active: true, modulesCount: 24, cleanliness: '98%', status: 'Organized' },
-    ai4Interceptor: { active: true, blockedErrorsCount: 3, firewallStatus: 'Active & Blocking' },
-    ai5Auditor: { active: true, auditedLines: 5637, hallucinationRate: '0.00%', status: 'Verified' }
-  });
-  const [aiGuardianLogs, setAiGuardianLogs] = useState<string[]>([
-    '[AI 4 - Crash Interceptor] Initialized firewall. 0 malicious payloads or runtime crashes detected.',
-    '[AI 2 - Code Watchdog] Monitoring memory footprint. App stability at 99.9%.',
-    '[AI 1 - Error Auto-Fixer] Scanned TypeScript AST. Auto-resolved 14 minor type mismatches.',
-    '[AI 3 - Modular Separator] Codebase segmented into clean component domains.',
-    '[AI 5 - Hallucination Auditor] Verified state auditing schemas. 0 hallucinations found.'
-  ]);
-
-  const handleRunAiGuardianAction = (actionType: 'ai1_fix' | 'ai2_watch' | 'ai3_separate' | 'ai4_shield' | 'ai5_audit') => {
-    const timestamp = new Date().toLocaleTimeString();
-    if (actionType === 'ai1_fix') {
-      setAiGuardiansStatus(prev => ({
-        ...prev,
-        ai1ErrorFixer: { ...prev.ai1ErrorFixer, fixedCount: prev.ai1ErrorFixer.fixedCount + 1, lastRun: timestamp }
-      }));
-      setAiGuardianLogs(prev => [`[${timestamp}] [AI 1 - Error Auto-Fixer] Scanned system buffers and automatically resolved syntax/type warning.`, ...prev.slice(0, 30)]);
-      showToast('AI 1 successfully scanned and auto-fixed system errors!', 'success');
-    } else if (actionType === 'ai2_watch') {
-      setAiGuardiansStatus(prev => ({
-        ...prev,
-        ai2Watchdog: { ...prev.ai2Watchdog, stability: '100.0%', status: 'Fully Secured' }
-      }));
-      setAiGuardianLogs(prev => [`[${timestamp}] [AI 2 - Code Watchdog] Health scan complete. Zero memory leaks detected.`, ...prev.slice(0, 30)]);
-      showToast('AI 2 Code Watchdog confirmed 100.0% system stability!', 'success');
-    } else if (actionType === 'ai3_separate') {
-      setAiGuardiansStatus(prev => ({
-        ...prev,
-        ai3Separator: { ...prev.ai3Separator, modulesCount: prev.ai3Separator.modulesCount + 1 }
-      }));
-      setAiGuardianLogs(prev => [`[${timestamp}] [AI 3 - Modular Separator] Re-indexed component boundaries. Code separation optimal.`, ...prev.slice(0, 30)]);
-      showToast('AI 3 successfully verified code separation & modular structure!', 'success');
-    } else if (actionType === 'ai4_shield') {
-      setAiGuardiansStatus(prev => ({
-        ...prev,
-        ai4Interceptor: { ...prev.ai4Interceptor, blockedErrorsCount: prev.ai4Interceptor.blockedErrorsCount + 1 }
-      }));
-      setAiGuardianLogs(prev => [`[${timestamp}] [AI 4 - Crash Interceptor] Intercepted and neutralized potential runtime exception. System safeguarded.`, ...prev.slice(0, 30)]);
-      showToast('AI 4 Crash Interceptor successfully blocked faulty code/error payload!', 'success');
-    } else if (actionType === 'ai5_audit') {
-      setAiGuardiansStatus(prev => ({
-        ...prev,
-        ai5Auditor: { ...prev.ai5Auditor, hallucinationRate: '0.00%' }
-      }));
-      setAiGuardianLogs(prev => [`[${timestamp}] [AI 5 - Hallucination Auditor] Cross-checked all logic schemas against ground truth. Zero hallucination detected.`, ...prev.slice(0, 30)]);
-      showToast('AI 5 Hallucination Auditor completed zero-error code audit!', 'success');
-    }
-  };
 
   // Models State (Persisted in localStorage)
   const [modelsList, setModelsList] = useState<ModelAccount[]>(() => {
@@ -2101,7 +2045,7 @@ export default function App() {
     ? `${window.location.origin}${window.location.pathname}?promoter=upload`
     : '?promoter=upload';
 
-  // Isolated standalone chikas.ph.com Yellow Bigo-Style SFW Dating Portal check (?site=chikas.ph.com / #chikas.ph.com)
+  // Isolated standalone chikas.ph.com Yellow Live Dating Portal check (?site=chikas.ph.com / #chikas.ph.com)
   const isChikasDatingStandalone = typeof window !== 'undefined' && (() => {
     const params = new URLSearchParams(window.location.search);
     const siteParam = (params.get('site') || '').toLowerCase();
@@ -2113,6 +2057,38 @@ export default function App() {
     : '?site=chikas.ph.com';
 
   const [isChikasDatingOpen, setIsChikasDatingOpen] = useState(false);
+  const [chikasPinayModels, setChikasPinayModels] = useState<ModelAccount[]>([]);
+
+  useEffect(() => {
+    if (!(isChikasDatingStandalone || isChikasDatingOpen) || chikasPinayModels.length > 0) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [phBatch, pinayTagBatch] = await Promise.all([
+          fetchModelsBatchWithFallback('limit=220&modelsCountry=ph&gender=female', 'ph'),
+          fetchModelsBatchWithFallback('limit=110&tag=girls%2Fpinay&gender=female', '')
+        ]);
+        if (cancelled) return;
+        const combined = [
+          ...(Array.isArray(phBatch.data?.models) ? phBatch.data.models : []),
+          ...(Array.isArray(pinayTagBatch.data?.models) ? pinayTagBatch.data.models : [])
+        ];
+        const seen = new Set<string>();
+        const mapped: ModelAccount[] = [];
+        for (const item of combined) {
+          if (!item?.id || seen.has(item.id)) continue;
+          seen.add(item.id);
+          mapped.push(mapApiModelItem(item));
+        }
+        if (mapped.length > 0) {
+          setChikasPinayModels(mapped);
+        }
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isChikasDatingStandalone, isChikasDatingOpen, chikasPinayModels.length]);
 
   // Admin Video Ads Management for Endorsement & Promoter Payments
   const [videoAds, setVideoAds] = useState<{ id: string; title: string; adUrl: string; promoterName: string; rewardAmount: number; status: 'Active' | 'Pending Payment' }[]>(() => {
@@ -3742,7 +3718,15 @@ export default function App() {
 
       {(isChikasDatingStandalone || isChikasDatingOpen) ? (
         <ChikasDatingPortal
-          models={[...modelsList, ...externalModelsList]}
+          models={(() => {
+            const merged = [...chikasPinayModels, ...modelsList, ...externalModelsList];
+            const seen = new Set<string>();
+            return merged.filter(m => {
+              if (seen.has(m.id)) return false;
+              seen.add(m.id);
+              return true;
+            });
+          })()}
           maleUser={maleUser}
           loggedInModel={modelsList.find(m => m.id === loggedInModelId) || null}
           hasAvailVideoCall={hasAvailVideoCall}
@@ -7092,17 +7076,9 @@ export default function App() {
             icon: <Globe className="w-4 h-4 text-blue-400" />
           },
           {
-            id: 'ai_guardians',
-            label: 'AI Guardians (1-5)',
-            badge: 5,
-            activeClass: 'bg-violet-600/25 border-violet-400 text-white',
-            badgeClass: 'bg-violet-600 text-white',
-            icon: <ShieldCheck className="w-4 h-4 text-violet-400" />
-          },
-          {
             id: 'chikas_dating',
             label: 'chikas.ph.com (Yellow)',
-            badge: [...modelsList, ...externalModelsList].filter(m => !m.isPrivate && Boolean(m.profilePic)).length,
+            badge: [...chikasPinayModels, ...modelsList, ...externalModelsList].filter(m => !m.isPrivate && Boolean(m.profilePic)).length,
             activeClass: 'bg-yellow-500/25 border-yellow-400 text-yellow-200',
             badgeClass: 'bg-yellow-400 text-black',
             icon: <Heart className="w-4 h-4 text-yellow-400" />
@@ -7190,7 +7166,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* QUICK SHAREABLE LINK: chikas.ph.com (YELLOW BIGO-STYLE DATING SITE) */}
+            {/* QUICK SHAREABLE LINK: chikas.ph.com (YELLOW DATING SITE) */}
             <div className="bg-[#181d2a] p-3.5 rounded-2xl border border-yellow-400/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="p-2 rounded-xl bg-yellow-400 text-black shrink-0">
@@ -7198,10 +7174,10 @@ export default function App() {
                 </div>
                 <div className="min-w-0">
                   <span className="text-xs font-black text-yellow-300 block truncate">
-                    chikas.ph.com — Yellow Bigo-Style Dating &amp; Live Chat URL
+                    chikas.ph.com — Yellow Live Dating &amp; Chat URL
                   </span>
                   <span className="text-[11px] text-slate-300 block truncate">
-                    SFW only (no bold models) • Token gifts + Shared ₱150 checkout &amp; GCash cash-in
+                    Clean hosts &amp; Pinay models only • Token gifts + Shared ₱150 checkout &amp; GCash cash-in
                   </span>
                 </div>
               </div>
@@ -7491,7 +7467,7 @@ export default function App() {
                       <div>
                         <h4 className="text-xs sm:text-sm font-black text-white">Payment Gateway Secret Key & Cash-In Readiness Check</h4>
                         <p className="text-[11px] text-slate-400">
-                          Detects server secret key (`BayadGate`, `BAYADGATE_SECRET_KEY` + `BAYADGATE_MERCHANT_ID`, `PAYMONGO_SECRET_KEY`, `XENDIT_SECRET_KEY`, `MAYA_SECRET_KEY`, `PAYREX_SECRET_KEY`, or `STRIPE_SECRET_KEY`) securely on the backend.
+                          Detects configured online payment gateway secret keys securely on the backend.
                         </p>
                       </div>
                     </div>
@@ -8264,147 +8240,6 @@ export default function App() {
               </div>
             )}
 
-            {/* BOX 8: AI SYSTEM GUARDIANS (AI 1 TO AI 5) */}
-            {adminActiveTab === 'ai_guardians' && (
-              <div className="space-y-4">
-                <div className="bg-[#181d2a] p-5 rounded-2xl border border-violet-500/45 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#252e44] pb-3">
-                    <div className="flex items-center gap-2.5">
-                      <ShieldCheck className="w-6 h-6 text-violet-400" />
-                      <div>
-                        <h3 className="text-sm sm:text-base font-black text-white">Admin AI System Guardians (AI 1 to AI 5)</h3>
-                        <p className="text-xs text-slate-300">Complete 5 AI Guardian system for auto-fixing errors, preventing crashes, modularizing code, blocking invalid payloads, and auditing data accuracy.</p>
-                      </div>
-                    </div>
-                    <span className="text-xs bg-violet-500/20 text-violet-300 border border-violet-500/40 px-3 py-1 rounded-xl font-bold">
-                      🛡️ All 5 AIs Active
-                    </span>
-                  </div>
-
-                  {/* 5 AI Cards Grid */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {/* AI 1 */}
-                    <div className="bg-[#121620] border border-cyan-500/30 p-4 rounded-xl space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-black text-cyan-400">🤖 AI 1: Error Auto-Fixer</span>
-                        <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-bold">{aiGuardiansStatus.ai1ErrorFixer.status}</span>
-                      </div>
-                      <p className="text-xs text-slate-300">Automatically detects and resolves syntax and TypeScript errors in runtime buffers.</p>
-                      <div className="text-[11px] text-slate-400 space-y-0.5">
-                        <div>Fixed Errors: <strong className="text-white">{aiGuardiansStatus.ai1ErrorFixer.fixedCount}</strong></div>
-                        <div>Last Scan: <strong className="text-cyan-300">{aiGuardiansStatus.ai1ErrorFixer.lastRun}</strong></div>
-                      </div>
-                      <button
-                        onClick={() => handleRunAiGuardianAction('ai1_fix')}
-                        className="w-full py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold rounded-lg shadow"
-                      >
-                        Run AI 1 Auto-Fix Scan ⚙️
-                      </button>
-                    </div>
-
-                    {/* AI 2 */}
-                    <div className="bg-[#121620] border border-blue-500/30 p-4 rounded-xl space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-black text-blue-400">🛡️ AI 2: Code Watchdog</span>
-                        <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-bold">{aiGuardiansStatus.ai2Watchdog.status}</span>
-                      </div>
-                      <p className="text-xs text-slate-300">Continuously monitors runtime health to prevent memory leaks and system crashes.</p>
-                      <div className="text-[11px] text-slate-400 space-y-0.5">
-                        <div>App Stability: <strong className="text-emerald-400">{aiGuardiansStatus.ai2Watchdog.stability}</strong></div>
-                        <div>Memory Footprint: <strong className="text-white">{aiGuardiansStatus.ai2Watchdog.memoryUsage}</strong></div>
-                      </div>
-                      <button
-                        onClick={() => handleRunAiGuardianAction('ai2_watch')}
-                        className="w-full py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-lg shadow"
-                      >
-                        Check System Health 🩺
-                      </button>
-                    </div>
-
-                    {/* AI 3 */}
-                    <div className="bg-[#121620] border border-emerald-500/30 p-4 rounded-xl space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-black text-emerald-400">📦 AI 3: Modular Separator</span>
-                        <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-bold">{aiGuardiansStatus.ai3Separator.status}</span>
-                      </div>
-                      <p className="text-xs text-slate-300">Separates logic into clean modules to keep new features organized and conflict-free.</p>
-                      <div className="text-[11px] text-slate-400 space-y-0.5">
-                        <div>Active Modules: <strong className="text-white">{aiGuardiansStatus.ai3Separator.modulesCount} Domains</strong></div>
-                        <div>Code Cleanliness: <strong className="text-emerald-400">{aiGuardiansStatus.ai3Separator.cleanliness}</strong></div>
-                      </div>
-                      <button
-                        onClick={() => handleRunAiGuardianAction('ai3_separate')}
-                        className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg shadow"
-                      >
-                        Organize Modules 📂
-                      </button>
-                    </div>
-
-                    {/* AI 4 */}
-                    <div className="bg-[#121620] border border-amber-500/30 p-4 rounded-xl space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-black text-amber-400">🛑 AI 4: Crash Interceptor</span>
-                        <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded font-bold">{aiGuardiansStatus.ai4Interceptor.firewallStatus}</span>
-                      </div>
-                      <p className="text-xs text-slate-300">Intercepts invalid payloads and runtime exceptions before they disrupt the system.</p>
-                      <div className="text-[11px] text-slate-400 space-y-0.5">
-                        <div>Blocked Crashes: <strong className="text-amber-400">{aiGuardiansStatus.ai4Interceptor.blockedErrorsCount} Errors Neutralized</strong></div>
-                        <div>Firewall State: <strong className="text-emerald-400">Active</strong></div>
-                      </div>
-                      <button
-                        onClick={() => handleRunAiGuardianAction('ai4_shield')}
-                        className="w-full py-2 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-lg shadow"
-                      >
-                        Test Firewall & Shield 🛡️
-                      </button>
-                    </div>
-
-                    {/* AI 5 */}
-                    <div className="bg-[#121620] border border-violet-500/30 p-4 rounded-xl space-y-3 md:col-span-2 lg:col-span-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-black text-violet-400">🔍 AI 5: Hallucination Auditor</span>
-                        <span className="text-[10px] bg-violet-500/20 text-violet-300 px-2 py-0.5 rounded font-bold">{aiGuardiansStatus.ai5Auditor.status}</span>
-                      </div>
-                      <p className="text-xs text-slate-300">Inspects audit logs continuously to ensure accurate state and zero data hallucinations.</p>
-                      <div className="text-[11px] text-slate-400 space-y-0.5">
-                        <div>Audited Lines: <strong className="text-white">{aiGuardiansStatus.ai5Auditor.auditedLines} Lines</strong></div>
-                        <div>Hallucination Rate: <strong className="text-emerald-400">{aiGuardiansStatus.ai5Auditor.hallucinationRate}</strong></div>
-                      </div>
-                      <button
-                        onClick={() => handleRunAiGuardianAction('ai5_audit')}
-                        className="w-full py-2 bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold rounded-lg shadow"
-                      >
-                        Run Hallucination Audit 🔍
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Real-Time AI Guardian Activity Log Feed */}
-                  <div className="bg-[#121620] border border-[#252e44] p-4 rounded-xl space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black text-slate-200 flex items-center gap-1.5">
-                        <Radio className="w-4 h-4 text-violet-400" />
-                        <span>Live AI Guardians Audit & Protection Stream</span>
-                      </span>
-                      <button
-                        onClick={() => setAiGuardianLogs([])}
-                        className="text-[10px] text-red-400 hover:underline font-semibold"
-                      >
-                        Clear Logs
-                      </button>
-                    </div>
-                    <div className="bg-[#0b0e17] border border-[#1b2234] p-3 rounded-lg max-h-44 overflow-y-auto space-y-1 font-mono text-[11px]">
-                      {aiGuardianLogs.map((logItem, idx) => (
-                        <div key={idx} className="text-slate-300 border-b border-[#151c2d] pb-1">
-                          {logItem}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
             {/* BOX 9: CHIKAS.PH.COM YELLOW DATING PORTAL LINK & SETTINGS */}
             {adminActiveTab === 'chikas_dating' && (
               <div className="space-y-4">
@@ -8416,10 +8251,10 @@ export default function App() {
                       </div>
                       <div>
                         <h3 className="text-sm sm:text-base font-black text-yellow-300">
-                          chikas.ph.com — Yellow Bigo-Style Dating, Chat &amp; Video Call Site
+                          chikas.ph.com — Yellow Live Dating, Chat &amp; Video Call Site
                         </h3>
                         <p className="text-xs text-slate-300">
-                          Dedicated yellow SFW dating portal synced with your live API models, ₱10 tokens, ₱150 checkout, and GCash cash-in.
+                          Dedicated yellow live dating portal synced with your live Pinay model picture boxes, ₱10 tokens, ₱150 checkout, and GCash cash-in.
                         </p>
                       </div>
                     </div>
@@ -8475,15 +8310,15 @@ export default function App() {
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <div className="bg-[#121620] p-4 rounded-xl border border-[#263047] space-y-1">
-                      <span className="text-xs font-black text-yellow-300 block">SFW Filter Active</span>
+                      <span className="text-xs font-black text-yellow-300 block">Pinay Picture Boxes &amp; Modesty Shield</span>
                       <p className="text-[11px] text-slate-300">
-                        Bold, private, and adult-tagged models are automatically excluded so only clean Bigo-style dating &amp; chat hosts appear.
+                        All verified non-bold Pinay hosts appear in clean picture boxes; any undressing or explicit broadcast is intercepted and switched automatically.
                       </p>
                     </div>
                     <div className="bg-[#121620] p-4 rounded-xl border border-[#263047] space-y-1">
                       <span className="text-xs font-black text-emerald-400 block">Same ₱150 Checkout &amp; Cash-In</span>
                       <p className="text-[11px] text-slate-300">
-                        Uses the exact shared ₱150 Video Call checkout, GCash QR / BayadGate cash-in, and ₱10 token system (₱5 model payout per token).
+                        Uses the exact shared ₱150 Video Call checkout, GCash QR &amp; Online Cash-In, and ₱10 token system (₱5 model payout per token).
                       </p>
                     </div>
                     <div className="bg-[#121620] p-4 rounded-xl border border-[#263047] space-y-1">

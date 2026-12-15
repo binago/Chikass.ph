@@ -21,7 +21,6 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   User,
   UserPlus,
   Video,
@@ -79,7 +78,7 @@ interface ChikasDatingPortalProps {
   onToast: (msg: string, type?: 'success' | 'error') => void;
 }
 
-// Strict SFW filter: removes explicit/bold models & adult tags so chikas.ph.com stays clean Bigo-style dating/chat
+// Strict modesty filter: removes explicit/bold models & adult tags so chikas.ph.com stays clean live dating/chat
 const EXPLICIT_BLOCKLIST = [
   'nude', 'naked', 'nsfw', 'porn', 'xxx', '18+', 'explicit', 'fuck', 'pussy',
   'cock', 'dick', 'boobs', 'tits', 'tit', 'ass', 'anal', 'squirt', 'hardcore',
@@ -127,6 +126,26 @@ function isSfwDatingModel(model: DatingModelSource): boolean {
   const tags = model.tags || [];
   if (tags.some(t => containsExplicitKeyword(t))) return false;
   return true;
+}
+
+function isPinayModel(model: DatingModelSource): boolean {
+  const cc = (model.countryCode || '').toUpperCase();
+  if (cc === 'PH') return true;
+  const haystack = [
+    model.stageName || '',
+    model.realName || '',
+    model.country || '',
+    ...(model.tags || []),
+    ...(model.languages || [])
+  ]
+    .join(' ')
+    .toLowerCase();
+  return (
+    haystack.includes('pinay') ||
+    haystack.includes('filipina') ||
+    haystack.includes('pilipina') ||
+    /\b(philippines|manila|cebu|davao|tagalog)\b/.test(haystack)
+  );
 }
 
 function getFriendlyTag(model: DatingModelSource, index: number): string {
@@ -339,12 +358,12 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
     [blockedUnsafeIds, safeVerifiedCache]
   );
 
-  // Keyword + non-private baseline filter, excluding permanently blocked unsafe IDs
+  // Keyword + non-private baseline filter, prioritizing Pinay models first and excluding blocked IDs
   const sfwCandidates = useMemo(() => {
     const clean = models.filter(m => isSfwDatingModel(m) && !blockedUnsafeIds[m.id]);
     return [...clean].sort((a, b) => {
-      const aScore = (a.isOnline ? 2 : 0) + (a.streamUrl ? 1 : 0);
-      const bScore = (b.isOnline ? 2 : 0) + (b.streamUrl ? 1 : 0);
+      const aScore = (isPinayModel(a) ? 10 : 0) + (a.isOnline ? 2 : 0) + (a.streamUrl ? 1 : 0);
+      const bScore = (isPinayModel(b) ? 10 : 0) + (b.isOnline ? 2 : 0) + (b.streamUrl ? 1 : 0);
       if (bScore !== aScore) return bScore - aScore;
       return (b.viewersCount || 0) - (a.viewersCount || 0);
     });
@@ -354,7 +373,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
     const q = searchTerm.trim().toLowerCase();
     return sfwCandidates.filter((m, idx) => {
       const cc = (m.countryCode || 'PH').toUpperCase();
-      if (activeFilter === 'PH' && cc !== 'PH' && !m.stageName.toLowerCase().includes('pinay') && !(m.tags || []).some(t => t.toLowerCase().includes('pinay'))) {
+      if (activeFilter === 'PH' && !isPinayModel(m)) {
         return false;
       }
       if (activeFilter === 'JP' && cc !== 'JP' && !(m.tags || []).some(t => t.toLowerCase().includes('japan'))) {
@@ -392,14 +411,27 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
     [sfwCandidates, isModelVisuallyVerifiedSafe]
   );
 
-  const displayedModels = useMemo(
-    () => verifiedSafeModels.slice(0, visibleCount),
-    [verifiedSafeModels, visibleCount]
+  const pinayVerifiedModels = useMemo(
+    () => verifiedSafeModels.filter(isPinayModel),
+    [verifiedSafeModels]
   );
 
-  // Continuous background visual pre-scanner (scans unverified candidates in batches of 6)
+  const nonPinayVerifiedModels = useMemo(
+    () => verifiedSafeModels.filter(m => !isPinayModel(m)),
+    [verifiedSafeModels]
+  );
+
+  const displayedModels = useMemo(
+    () =>
+      activeFilter === 'ALL'
+        ? nonPinayVerifiedModels.slice(0, visibleCount)
+        : verifiedSafeModels.slice(0, visibleCount),
+    [activeFilter, nonPinayVerifiedModels, verifiedSafeModels, visibleCount]
+  );
+
+  // Continuous background visual pre-scanner (scans unverified candidates in batches of 8, Pinay first)
   useEffect(() => {
-    if (verifiedSafeModels.length >= visibleCount) {
+    if (verifiedSafeModels.length >= visibleCount + 24) {
       setIsScanningGrid(false);
       return;
     }
@@ -413,7 +445,8 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
         if (now - lastFail < 20000) return false;
         return true;
       })
-      .slice(0, 6);
+      .sort((a, b) => (isPinayModel(b) ? 1 : 0) - (isPinayModel(a) ? 1 : 0))
+      .slice(0, 8);
 
     if (pendingBatch.length === 0) {
       setIsScanningGrid(false);
@@ -652,7 +685,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
       {isPreviewModeFromAdmin && onBackToAdminOrMain && (
         <div className="bg-zinc-950 text-yellow-300 px-3 sm:px-6 py-2 flex items-center justify-between gap-3 border-b border-yellow-400/40 text-xs font-bold">
           <span className="truncate">
-            Previewing <strong>chikas.ph.com</strong> (Yellow Bigo-Style SFW Dating &amp; Chat Portal)
+            Previewing <strong>chikas.ph.com</strong> (Yellow Live Dating &amp; Chat Portal)
           </span>
           <button
             type="button"
@@ -790,19 +823,19 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
         </div>
       </header>
 
-      {/* HERO BANNER — BIGO-STYLE YELLOW DATING & LIVE CHAT */}
+      {/* HERO BANNER — YELLOW DATING & LIVE CHAT */}
       <section className="bg-gradient-to-br from-yellow-400 via-yellow-300 to-amber-200 border-b border-yellow-400/70 px-3 sm:px-5 lg:px-8 py-5 sm:py-7">
         <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
           <div className="lg:col-span-7 space-y-3">
             <div className="inline-flex items-center gap-2 bg-zinc-950 text-yellow-300 px-3 py-1 rounded-lg text-[11px] font-black uppercase tracking-wide">
-              <Sparkles className="w-3.5 h-3.5 text-yellow-400" />
-              <span>Safe SFW Live Chat &amp; Video Dating · No Explicit Content</span>
+              <ShieldCheck className="w-3.5 h-3.5 text-yellow-400" />
+              <span>Clean Live Chat &amp; Video Dating · No Explicit Content</span>
             </div>
             <h1 className="text-2xl sm:text-4xl font-black text-zinc-950 tracking-tight leading-[1.1]">
               Meet, Live Chat &amp; Video Date on chikas.ph.com
             </h1>
             <p className="text-xs sm:text-sm font-medium text-zinc-800 max-w-2xl leading-relaxed">
-              Watch live streams Bigo-style, send virtual yellow tokens to support your favorite dating hosts, or book a 1-on-1 Video Date for ₱150 using your shared GCash / BayadGate wallet.
+              Watch live streams, send virtual yellow tokens to support your favorite Pinay &amp; dating hosts, or book a 1-on-1 Video Date for ₱150 using your shared GCash &amp; Online Wallet.
             </p>
 
             {/* Primary CTA Buttons */}
@@ -834,13 +867,13 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
             </div>
           </div>
 
-          {/* Right Summary Card (Clean Bigo Stats + Host Showcase) */}
+          {/* Right Summary Card (Clean Live Stats + Host Showcase) */}
           <div className="lg:col-span-5 bg-white/90 backdrop-blur-md rounded-3xl border-2 border-yellow-500/50 p-4 sm:p-5 shadow-xl space-y-3">
             <div className="flex items-center justify-between border-b border-yellow-200 pb-2.5">
               <div className="flex items-center gap-2">
                 <Radio className="w-4 h-4 text-rose-600 animate-pulse" />
                 <span className="text-xs font-black text-zinc-950 uppercase tracking-wide">
-                  Bigo-Style Live Directory
+                  Live Hosts Directory
                 </span>
               </div>
               <span className="text-xs font-black text-amber-700 tabular-nums">
@@ -858,8 +891,8 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                 <span className="text-[10px] font-bold text-zinc-700">Per Token Gift</span>
               </div>
               <div className="bg-yellow-50 border border-yellow-300/80 rounded-2xl p-2.5">
-                <span className="text-lg sm:text-xl font-black text-emerald-700 block">SFW</span>
-                <span className="text-[10px] font-bold text-zinc-700">Clean Chat Only</span>
+                <span className="text-lg sm:text-xl font-black text-emerald-700 block">CLEAN</span>
+                <span className="text-[10px] font-bold text-zinc-700">No Bold / Nudity</span>
               </div>
             </div>
 
@@ -880,7 +913,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
         </div>
       </section>
 
-      {/* SEARCH & BIGO CATEGORY FILTERS */}
+      {/* SEARCH & CATEGORY FILTERS */}
       <div className="bg-white border-b border-yellow-200 px-3 sm:px-5 lg:px-8 py-3 sticky top-[62px] z-30 shadow-xs">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-xl">
@@ -939,173 +972,314 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
         </div>
       </div>
 
-      {/* BIGO-STYLE LIVE DATING GRID */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-5 lg:px-8 py-5 sm:py-7 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Flame className="w-5 h-5 text-amber-600" />
-            <h2 className="text-base sm:text-lg font-black text-zinc-950">
-              Live Dating &amp; Chat Rooms
-            </h2>
-            <span className="bg-yellow-300 border border-yellow-500/60 text-zinc-950 text-[11px] font-black px-2.5 py-0.5 rounded-lg tabular-nums">
-              {verifiedSafeModels.length.toLocaleString()} Verified Safe
-            </span>
-          </div>
+      {/* LIVE DATING PICTURE BOXES GRID */}
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-5 lg:px-8 py-5 sm:py-7 space-y-7">
+        {/* DEDICATED PINAY LIVE MODELS PICTURE BOXES */}
+        {(activeFilter === 'ALL' || activeFilter === 'PH') && (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-lg" aria-hidden="true">🇵🇭</span>
+                <h2 className="text-base sm:text-lg font-black text-zinc-950">
+                  Pinay Live Models
+                </h2>
+                <span className="bg-yellow-400 border border-yellow-600/40 text-zinc-950 text-[11px] font-black px-2.5 py-0.5 rounded-lg tabular-nums">
+                  {pinayVerifiedModels.length.toLocaleString()} Clothed Boxes
+                </span>
+              </div>
 
-          <button
-            type="button"
-            onClick={() => setIsTermsOpen(true)}
-            className="lg:hidden text-xs font-extrabold text-amber-800 hover:underline flex items-center gap-1 cursor-pointer"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Terms &amp; Privacy</span>
-          </button>
-        </div>
-
-        {displayedModels.length === 0 ? (
-          <div className="bg-white border-2 border-yellow-300 rounded-3xl p-8 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-yellow-400 text-zinc-950 mx-auto flex items-center justify-center">
-              {isScanningGrid ? (
-                <RefreshCw className="w-6 h-6 animate-spin" />
-              ) : (
-                <ShieldCheck className="w-6 h-6" />
-              )}
-            </div>
-            <p className="text-sm font-black text-zinc-900">
-              {isScanningGrid
-                ? 'Live Safety Interceptor: Screening hosts so only clothed, friendly streams appear...'
-                : scannerErrorMsg
-                  ? `Safety Interceptor Paused: ${scannerErrorMsg}`
-                  : 'No safe clothed hosts matched your current filter.'}
-            </p>
-            <p className="text-xs text-zinc-600 max-w-md mx-auto">
-              Any room with nudity, undressing, or bold attire is automatically blocked before displaying on screen.
-            </p>
-            {!isScanningGrid && (
               <button
                 type="button"
-                onClick={() => {
-                  setSearchTerm('');
-                  setActiveFilter('ALL');
-                }}
-                className="min-h-[42px] px-5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-xs font-black cursor-pointer"
+                onClick={() => setIsTermsOpen(true)}
+                className="lg:hidden text-xs font-extrabold text-amber-800 hover:underline flex items-center gap-1 cursor-pointer"
               >
-                Show All Verified Hosts
+                <FileText className="w-3.5 h-3.5" />
+                <span>Terms &amp; Privacy</span>
               </button>
-            )}
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-            {displayedModels.map((model, idx) => {
-              const vibeLabel = getFriendlyTag(model, idx);
-              const viewers = model.viewersCount ?? ((idx * 17 + 42) % 480 + 25);
-              const isLiked = Boolean(likedIds[model.id]);
-              return (
-                <article
-                  key={model.id}
-                  onClick={() => openVerifiedRoom(model)}
-                  className="group bg-white rounded-2xl border-2 border-yellow-300/90 hover:border-zinc-950 overflow-hidden shadow-sm hover:shadow-xl transition-all cursor-pointer flex flex-col"
-                >
-                  {/* Portrait Bigo Card Thumbnail — Pictures ALWAYS clearly visible */}
-                  <div className="relative aspect-[3/4] bg-yellow-100 overflow-hidden">
-                    <img
-                      src={model.profilePic}
-                      alt={model.stageName}
-                      loading="lazy"
-                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
-                      referrerPolicy="no-referrer"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-zinc-950/90 via-zinc-950/15 to-transparent" />
+            </div>
 
-                    {/* Top Left: Live Badge + Viewer Count */}
-                    <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
-                      <span className="bg-yellow-400 text-zinc-950 px-2 py-0.5 rounded-lg text-[10px] font-black flex items-center gap-1 shadow">
-                        <Radio className="w-3 h-3 text-rose-600 animate-pulse" />
-                        <span>LIVE</span>
-                      </span>
-                      <span className="bg-zinc-950/80 text-yellow-200 px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 tabular-nums">
-                        <Eye className="w-3 h-3" />
-                        <span>{viewers.toLocaleString()}</span>
-                      </span>
-                    </div>
+            {pinayVerifiedModels.length === 0 ? (
+              <div className="bg-white border-2 border-yellow-300 rounded-3xl p-6 text-center space-y-2.5">
+                <div className="w-11 h-11 rounded-2xl bg-yellow-400 text-zinc-950 mx-auto flex items-center justify-center">
+                  {isScanningGrid ? (
+                    <RefreshCw className="w-5 h-5 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-5 h-5" />
+                  )}
+                </div>
+                <p className="text-sm font-black text-zinc-900">
+                  {isScanningGrid
+                    ? 'Screening Pinay Live Models — only clothed, non-bold picture boxes will appear...'
+                    : scannerErrorMsg
+                      ? `Safety Filter Paused: ${scannerErrorMsg}`
+                      : 'No clothed Pinay hosts matched your search.'}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+                {pinayVerifiedModels.map((model, idx) => {
+                  const vibeLabel = getFriendlyTag(model, idx);
+                  const viewers = model.viewersCount ?? ((idx * 17 + 42) % 480 + 25);
+                  const isLiked = Boolean(likedIds[model.id]);
+                  return (
+                    <article
+                      key={`pinay_${model.id}`}
+                      onClick={() => openVerifiedRoom(model)}
+                      className="group bg-white rounded-2xl border-2 border-yellow-400 hover:border-zinc-950 overflow-hidden shadow-sm hover:shadow-xl transition-all cursor-pointer flex flex-col"
+                    >
+                      <div className="relative aspect-[3/4] bg-yellow-100 overflow-hidden">
+                        <img
+                          src={model.profilePic}
+                          alt={model.stageName}
+                          loading="lazy"
+                          className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                          referrerPolicy="no-referrer"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950/90 via-zinc-950/15 to-transparent" />
 
-                    {/* Bottom Card Meta Overlay */}
-                    <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-black truncate text-yellow-300">
-                          {model.stageName}
-                        </h3>
+                        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
+                          <span className="bg-yellow-400 text-zinc-950 px-2 py-0.5 rounded-lg text-[10px] font-black flex items-center gap-1 shadow">
+                            <Radio className="w-3 h-3 text-rose-600 animate-pulse" />
+                            <span>LIVE PINAY</span>
+                          </span>
+                          <span className="bg-zinc-950/80 text-yellow-200 px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 tabular-nums">
+                            <Eye className="w-3 h-3" />
+                            <span>{viewers.toLocaleString()}</span>
+                          </span>
+                        </div>
+
+                        <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-black truncate text-yellow-300">
+                              {model.stageName}
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setLikedIds(prev => ({ ...prev, [model.id]: !prev[model.id] }));
+                              }}
+                              className="min-w-[32px] min-h-[32px] rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+                              aria-label={`Favorite ${model.stageName}`}
+                            >
+                              <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-yellow-400 text-yellow-400' : 'text-white'}`} />
+                            </button>
+                          </div>
+                          <p className="text-[11px] font-semibold text-zinc-200 truncate">
+                            {vibeLabel}
+                          </p>
+                          <div className="flex items-center justify-between text-[10px] font-bold text-yellow-100/90">
+                            <span className="truncate">🇵🇭 Philippines</span>
+                            <span className="flex items-center gap-1 text-yellow-300 shrink-0 tabular-nums">
+                              <Coins className="w-3 h-3" />
+                              <span>{model.tokensReceived ?? 0}</span>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 bg-yellow-50/80 border-t border-yellow-200 flex items-center gap-2">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setLikedIds(prev => ({ ...prev, [model.id]: !prev[model.id] }));
+                            openVerifiedRoom(model);
                           }}
-                          className="min-w-[32px] min-h-[32px] rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
-                          aria-label={`Favorite ${model.stageName}`}
+                          className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
                         >
-                          <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-yellow-400 text-yellow-400' : 'text-white'}`} />
+                          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>Chat &amp; Gift</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenAvailCall(model);
+                          }}
+                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
+                        >
+                          <PhoneCall className="w-3 h-3 shrink-0" />
+                          <span>₱150</span>
                         </button>
                       </div>
-                      <p className="text-[11px] font-semibold text-zinc-200 truncate">
-                        {vibeLabel}
-                      </p>
-                      <div className="flex items-center justify-between text-[10px] font-bold text-yellow-100/90">
-                        <span className="truncate">{getCountryBadge(model.countryCode)}</span>
-                        <span className="flex items-center gap-1 text-yellow-300 shrink-0 tabular-nums">
-                          <Coins className="w-3 h-3" />
-                          <span>{model.tokensReceived ?? 0}</span>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Quick Bigo Card Action Footer */}
-                  <div className="p-2.5 bg-yellow-50/70 border-t border-yellow-200 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openVerifiedRoom(model);
-                      }}
-                      className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>Chat &amp; Gift</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenAvailCall(model);
-                      }}
-                      className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
-                    >
-                      <PhoneCall className="w-3 h-3 shrink-0" />
-                      <span>₱150</span>
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         )}
 
-        {(verifiedSafeModels.length > visibleCount || isScanningGrid) && (
-          <div className="flex justify-center pt-2">
-            <button
-              type="button"
-              onClick={() => setVisibleCount(v => v + 48)}
-              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs font-black shadow-md cursor-pointer tabular-nums flex items-center gap-2"
-            >
-              {isScanningGrid && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-              <span>
-                {verifiedSafeModels.length > visibleCount
-                  ? `Load More Verified Hosts (${displayedModels.length.toLocaleString()} / ${verifiedSafeModels.length.toLocaleString()})`
-                  : `Screening more safe hosts (${verifiedSafeModels.length.toLocaleString()} ready)...`}
-              </span>
-            </button>
-          </div>
+        {/* GENERAL LIVE DATING & CHAT PICTURE BOXES */}
+        {activeFilter !== 'PH' && (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Flame className="w-5 h-5 text-amber-600" />
+                <h2 className="text-base sm:text-lg font-black text-zinc-950">
+                  {activeFilter === 'ALL' ? 'More Live Dating & Chat Rooms' : 'Live Dating & Chat Rooms'}
+                </h2>
+                <span className="bg-yellow-300 border border-yellow-500/60 text-zinc-950 text-[11px] font-black px-2.5 py-0.5 rounded-lg tabular-nums">
+                  {displayedModels.length.toLocaleString()} Verified Safe
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsTermsOpen(true)}
+                className="lg:hidden text-xs font-extrabold text-amber-800 hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Terms &amp; Privacy</span>
+              </button>
+            </div>
+
+            {displayedModels.length === 0 ? (
+              <div className="bg-white border-2 border-yellow-300 rounded-3xl p-8 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-yellow-400 text-zinc-950 mx-auto flex items-center justify-center">
+                  {isScanningGrid ? (
+                    <RefreshCw className="w-6 h-6 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-6 h-6" />
+                  )}
+                </div>
+                <p className="text-sm font-black text-zinc-900">
+                  {isScanningGrid
+                    ? 'Live Safety Interceptor: Screening hosts so only clothed, friendly streams appear...'
+                    : scannerErrorMsg
+                      ? `Safety Interceptor Paused: ${scannerErrorMsg}`
+                      : 'No safe clothed hosts matched your current filter.'}
+                </p>
+                <p className="text-xs text-zinc-600 max-w-md mx-auto">
+                  Any room with nudity, undressing, or bold attire is automatically blocked before displaying on screen.
+                </p>
+                {!isScanningGrid && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setActiveFilter('ALL');
+                    }}
+                    className="min-h-[42px] px-5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-xs font-black cursor-pointer"
+                  >
+                    Show All Verified Hosts
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+                {displayedModels.map((model, idx) => {
+                  const vibeLabel = getFriendlyTag(model, idx);
+                  const viewers = model.viewersCount ?? ((idx * 17 + 42) % 480 + 25);
+                  const isLiked = Boolean(likedIds[model.id]);
+                  return (
+                    <article
+                      key={model.id}
+                      onClick={() => openVerifiedRoom(model)}
+                      className="group bg-white rounded-2xl border-2 border-yellow-300/90 hover:border-zinc-950 overflow-hidden shadow-sm hover:shadow-xl transition-all cursor-pointer flex flex-col"
+                    >
+                      {/* Portrait Card Thumbnail — Pictures ALWAYS clearly visible */}
+                      <div className="relative aspect-[3/4] bg-yellow-100 overflow-hidden">
+                        <img
+                          src={model.profilePic}
+                          alt={model.stageName}
+                          loading="lazy"
+                          className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                          referrerPolicy="no-referrer"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950/90 via-zinc-950/15 to-transparent" />
+
+                        {/* Top Left: Live Badge + Viewer Count */}
+                        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
+                          <span className="bg-yellow-400 text-zinc-950 px-2 py-0.5 rounded-lg text-[10px] font-black flex items-center gap-1 shadow">
+                            <Radio className="w-3 h-3 text-rose-600 animate-pulse" />
+                            <span>LIVE</span>
+                          </span>
+                          <span className="bg-zinc-950/80 text-yellow-200 px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 tabular-nums">
+                            <Eye className="w-3 h-3" />
+                            <span>{viewers.toLocaleString()}</span>
+                          </span>
+                        </div>
+
+                        {/* Bottom Card Meta Overlay */}
+                        <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-black truncate text-yellow-300">
+                              {model.stageName}
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setLikedIds(prev => ({ ...prev, [model.id]: !prev[model.id] }));
+                              }}
+                              className="min-w-[32px] min-h-[32px] rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+                              aria-label={`Favorite ${model.stageName}`}
+                            >
+                              <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-yellow-400 text-yellow-400' : 'text-white'}`} />
+                            </button>
+                          </div>
+                          <p className="text-[11px] font-semibold text-zinc-200 truncate">
+                            {vibeLabel}
+                          </p>
+                          <div className="flex items-center justify-between text-[10px] font-bold text-yellow-100/90">
+                            <span className="truncate">{getCountryBadge(model.countryCode)}</span>
+                            <span className="flex items-center gap-1 text-yellow-300 shrink-0 tabular-nums">
+                              <Coins className="w-3 h-3" />
+                              <span>{model.tokensReceived ?? 0}</span>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Quick Card Action Footer */}
+                      <div className="p-2.5 bg-yellow-50/70 border-t border-yellow-200 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openVerifiedRoom(model);
+                          }}
+                          className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>Chat &amp; Gift</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenAvailCall(model);
+                          }}
+                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
+                        >
+                          <PhoneCall className="w-3 h-3 shrink-0" />
+                          <span>₱150</span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            {(verifiedSafeModels.length > visibleCount || isScanningGrid) && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount(v => v + 48)}
+                  className="min-h-[44px] px-6 py-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs font-black shadow-md cursor-pointer tabular-nums flex items-center gap-2"
+                >
+                  {isScanningGrid && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                  <span>
+                    {verifiedSafeModels.length > visibleCount
+                      ? `Load More Verified Hosts (${displayedModels.length.toLocaleString()} / ${verifiedSafeModels.length.toLocaleString()})`
+                      : `Screening more safe hosts (${verifiedSafeModels.length.toLocaleString()} ready)...`}
+                  </span>
+                </button>
+              </div>
+            )}
+          </section>
         )}
       </main>
 
@@ -1119,7 +1293,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
             <div>
               <span className="font-black text-sm text-zinc-950 block">chikas.ph.com</span>
               <span className="text-[11px] font-semibold text-zinc-800">
-                © 2026 chikas.ph.com Yellow Dating, Chat &amp; Video Call App. Safe SFW Rooms Only.
+                © 2026 chikas.ph.com Yellow Dating, Chat &amp; Video Call App. Clean Rooms Only.
               </span>
             </div>
           </div>
@@ -1157,7 +1331,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
         </div>
       </footer>
 
-      {/* BIGO-STYLE LIVE CHAT & TOKEN GIFTING ROOM MODAL */}
+      {/* LIVE CHAT & TOKEN GIFTING ROOM MODAL */}
       {activeRoomModel && (
         <div className="fixed inset-0 z-50 bg-zinc-950/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
           <div
@@ -1287,7 +1461,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                   {streamShieldState === 'safe' && (
                     <div className="absolute top-3 left-3 z-20 bg-zinc-950/80 border border-yellow-400/50 text-yellow-300 px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1.5 pointer-events-none">
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>SFW Guard Active</span>
+                      <span>Protected Room</span>
                     </div>
                   )}
 
@@ -1298,7 +1472,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                   )}
                 </div>
 
-                {/* Bigo Token Gifting Strip + ₱150 Avail Checkout */}
+                {/* Token Gifting Strip + ₱150 Avail Checkout */}
                 <div className="bg-zinc-900 border-t border-yellow-400/30 p-3 space-y-2.5 shrink-0">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="text-yellow-300 font-black flex items-center gap-1.5">
@@ -1361,7 +1535,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                 <div className="px-4 py-2.5 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between text-xs">
                   <span className="font-black text-yellow-300 flex items-center gap-1.5">
                     <MessageCircle className="w-4 h-4 text-yellow-400" />
-                    <span>Bigo Dating Live Chat</span>
+                    <span>Live Dating Chat</span>
                   </span>
                   {!isAuthed && (
                     <button
@@ -1419,7 +1593,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                   <span>1. Safe Live Dating &amp; No Explicit Content Policy</span>
                 </h3>
                 <p>
-                  chikas.ph.com operates strictly as a friendly Bigo-style dating, chat, and video call community. Nudity, bold broadcasts, explicit language, and inappropriate streams are strictly filtered and prohibited.
+                  chikas.ph.com operates strictly as a friendly dating, chat, and video call community. Nudity, bold broadcasts, explicit language, and inappropriate streams are strictly filtered and prohibited.
                 </p>
               </div>
 
@@ -1429,7 +1603,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                   <span>2. Shared Cash-In, ₱150 Video Call Checkout &amp; Tokens</span>
                 </h3>
                 <p>
-                  All GCash / BayadGate cash-ins, ₱150 15-minute Video Call bookings, and ₱10 token purchases sync directly with the main wallet ledger. Sent tokens credit hosts immediately for payouts; completed token gifts and video sessions are final and non-refundable.
+                  All GCash &amp; Online Wallet cash-ins, ₱150 15-minute Video Call bookings, and ₱10 token purchases sync directly with the main wallet ledger. Sent tokens credit hosts immediately for payouts; completed token gifts and video sessions are final and non-refundable.
                 </p>
               </div>
 

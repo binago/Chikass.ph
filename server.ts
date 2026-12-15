@@ -677,9 +677,9 @@ async function startServer() {
       mode: gw.mode,
       supportedMethods: getGatewaySupportedMethods(gw.provider),
       message: !gw.configured
-        ? 'Walang naka-detect na BayadGate o payment gateway secret key sa server environment yet. Ilagay ang `BayadGate` o `BAYADGATE_SECRET_KEY` (at `BAYADGATE_MERCHANT_ID`) sa Settings → Secrets at i-restart ang app.'
+        ? 'No payment gateway secret key detected on the server environment yet. Configure your gateway secret key in Secrets and restart.'
         : needsMerchantId
-          ? `Na-detect ang BayadGate secret key (${gw.envVarName}), pero kailangan din ng BAYADGATE_MERCHANT_ID mula sa BayadGate dashboard para makagawa ng checkout session.`
+          ? `Payment gateway key detected (${gw.envVarName}), but Merchant ID is also required to create a checkout session.`
           : `Payment gateway secret key detected (${gw.provider?.toUpperCase()} • ${gw.mode} mode). Ready to test Cash-In.`,
     });
   });
@@ -695,7 +695,7 @@ async function startServer() {
         provider: null,
         mode: 'unknown',
         message:
-          'Walang BayadGate o payment secret key na naka-load sa server environment (process.env). Idagdag ang `BayadGate` / `BAYADGATE_SECRET_KEY` (at `BAYADGATE_MERCHANT_ID`) sa AI Studio Settings → Secrets at i-restart ang server.',
+          'No payment gateway secret key loaded on the server environment. Configure your gateway key in Secrets and restart the server.',
       });
     }
 
@@ -708,7 +708,7 @@ async function startServer() {
             readyForCashIn: false,
             provider: 'bayadgate',
             mode: gw.mode,
-            message: `BayadGate secret key (${gw.envVarName}) detected, pero kulang pa ng BAYADGATE_MERCHANT_ID sa Settings → Secrets para makapag-generate ng checkout link.`,
+            message: `Gateway secret key (${gw.envVarName}) detected, but Merchant ID is missing in Secrets.`,
           });
         }
 
@@ -749,8 +749,8 @@ async function startServer() {
           mode: gw.mode,
           httpStatus: upstream.status,
           message: isHealthy
-            ? '✅ Verified! BayadGate secret key & Merchant ID ay active at nakagawa ng live checkout URL para sa User Cash-In!'
-            : `Na-detect ang BayadGate key, pero nag-respond ng error ang BayadGate API (HTTP ${upstream.status}${typeof parsed.message === 'string' ? `: ${parsed.message}` : ''}).`,
+            ? 'Verified! Payment gateway secret key & Merchant ID are active and ready for User Cash-In.'
+            : `Payment gateway returned an error (HTTP ${upstream.status}${typeof parsed.message === 'string' ? `: ${parsed.message}` : ''}).`,
         });
       }
 
@@ -845,7 +845,7 @@ async function startServer() {
       if (gw.provider === 'bayadgate') {
         if (!gw.merchantId) {
           return res.status(400).json({
-            error: 'BayadGate requires BAYADGATE_MERCHANT_ID in Settings → Secrets alongside your BayadGate secret key.',
+            error: 'Online checkout requires BAYADGATE_MERCHANT_ID in Settings → Secrets alongside your payment secret key.',
           });
         }
         const successUrl = `${origin}/?payment_status=success&provider=bayadgate&order_ref=${encodeURIComponent(localOrderRef)}`;
@@ -878,7 +878,7 @@ async function startServer() {
           payload?.checkout_url || payload?.qr_url || payload?.url || payload?.data?.checkout_url || payload?.data?.qr_url || '';
         if (!response.ok || !resolvedUrl) {
           return res.status(502).json({
-            error: payload?.message || payload?.error || 'BayadGate checkout creation failed.',
+            error: payload?.message || payload?.error || 'Payment checkout creation failed.',
           });
         }
         sessionId = payload?.trade_no || payload?.order_id || localOrderRef;

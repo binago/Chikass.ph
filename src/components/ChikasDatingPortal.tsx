@@ -67,6 +67,7 @@ interface ChikasDatingPortalProps {
   loggedInModel: DatingModelSource | null;
   hasAvailVideoCall: boolean;
   isPreviewModeFromAdmin: boolean;
+  isAdminLoggedIn?: boolean;
   onBackToAdminOrMain?: () => void;
   onOpenCashIn: (presetAmount?: number) => void;
   onOpenBuyTokens: () => void;
@@ -249,6 +250,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
   loggedInModel,
   hasAvailVideoCall,
   isPreviewModeFromAdmin,
+  isAdminLoggedIn,
   onBackToAdminOrMain,
   onOpenCashIn,
   onOpenBuyTokens,
@@ -611,13 +613,16 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
     }
   };
 
-  const isAuthed = Boolean(maleUser.isRegistered || loggedInModel);
-  const activeChatName = loggedInModel
-    ? loggedInModel.stageName
-    : maleUser.isRegistered && maleUser.username
-      ? `@${maleUser.username}`
-      : '';
-  const activeChatRole: 'user' | 'model' = loggedInModel ? 'model' : 'user';
+  const isAdminSession = Boolean(isAdminLoggedIn);
+  const isAuthed = Boolean(maleUser.isRegistered || loggedInModel || isAdminSession);
+  const activeChatName = isAdminSession
+    ? 'Admin Edwin'
+    : loggedInModel
+      ? loggedInModel.stageName
+      : maleUser.isRegistered && maleUser.username
+        ? `@${maleUser.username}`
+        : '';
+  const activeChatRole: 'user' | 'model' = (loggedInModel || isAdminSession) ? 'model' : 'user';
 
   return (
     <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#FFFDF2] text-zinc-900 flex flex-col font-sans selection:bg-yellow-400 selection:text-zinc-950">

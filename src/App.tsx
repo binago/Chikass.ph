@@ -401,7 +401,13 @@ const FREE_WATCH_LIMIT_SECONDS = 15;
 const ONE_DAY_VIP_MS = 24 * 60 * 60 * 1000;
 
 export default function App() {
-  const [isAgeVerified, setIsAgeVerified] = useState(false);
+  const [isAgeVerified, setIsAgeVerified] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('chikas_age_verified') === 'true' || localStorage.getItem('chikas_admin_logged_in') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [vipExpiresAt, setVipExpiresAt] = useState<number | null>(() => {
     try {
       const isModelSession = Boolean(localStorage.getItem('chikas_logged_in_model_id'));
@@ -586,6 +592,7 @@ export default function App() {
     }
   });
   const [isAdminDashboardOpen, setIsAdminDashboardOpen] = useState(false);
+  const [isChikasLogoMenuOpen, setIsChikasLogoMenuOpen] = useState(false);
   const [adminActiveTab, setAdminActiveTab] = useState<AdminTab>('notifications');
   const [adminUserSearch, setAdminUserSearch] = useState('');
   const [adminModelSearch, setAdminModelSearch] = useState('');
@@ -1959,8 +1966,8 @@ export default function App() {
       setRandomMatch(picked);
       setIsRandomExtended15Min(false);
       setRandomElapsedSeconds(0);
-      // Male-to-male calls are free and unlimited; female matches have a 15-second free preview
-      if (activeGender === 'male' && picked.gender === 'male') {
+      // Male-to-male calls and Admin sessions are free and unlimited; female matches for users have a 15-second free preview
+      if ((activeGender === 'male' && picked.gender === 'male') || isAdminLoggedIn) {
         setRandomSecondsLeft(null);
       } else {
         setRandomSecondsLeft(15);
@@ -1991,6 +1998,12 @@ export default function App() {
 
   const handleExtendRandomFemaleCall = () => {
     if (!randomMatch || randomMatch.gender !== 'female') return;
+    if (isAdminLoggedIn) {
+      setIsRandomExtended15Min(true);
+      setRandomSecondsLeft(null);
+      showToast(`Admin Free Watch: Unlimited video call with ${randomMatch.name} (no charge).`, 'success');
+      return;
+    }
     if (loggedInModelId) {
       showToast('Only registered male users can avail the ₱150 / 15-minute call extension.', 'error');
       return;
@@ -2517,19 +2530,19 @@ export default function App() {
   ]);
   const [newComment, setNewComment] = useState('');
 
-  // Logo 5-click easter egg for Admin
+  // Logo click handler: Admin icon dropdown when logged in, 5-click Easter egg otherwise
   const handleLogoClick = () => {
+    if (isAdminLoggedIn) {
+      setLogoClicks(0);
+      setIsChikasLogoMenuOpen(prev => !prev);
+      return;
+    }
     const nextClicks = logoClicks + 1;
     setLogoClicks(nextClicks);
     if (nextClicks >= 5) {
       setLogoClicks(0);
       setAuthError('');
-      if (isAdminLoggedIn) {
-        setIsAdminDashboardOpen(true);
-        showToast('Welcome back, Admin Edwin!', 'success');
-      } else {
-        setIsAdminLoginModalOpen(true);
-      }
+      setIsAdminLoginModalOpen(true);
     }
   };
 
@@ -2538,8 +2551,11 @@ export default function App() {
     setAuthError('');
     if (adminPasswordInput === '122792Edwin') {
       setIsAdminLoggedIn(true);
+      setIsAgeVerified(true);
+      setIsChikasLogoMenuOpen(false);
       try {
         localStorage.setItem('chikas_admin_logged_in', 'true');
+        localStorage.setItem('chikas_age_verified', 'true');
       } catch {}
       setIsAdminLoginModalOpen(false);
       setIsAdminDashboardOpen(true);
@@ -2553,6 +2569,7 @@ export default function App() {
   const handleAdminLogout = () => {
     setIsAdminLoggedIn(false);
     setIsAdminDashboardOpen(false);
+    setIsChikasLogoMenuOpen(false);
     setAdminWatchModel(null);
     setAdminPasswordInput('');
     setAuthError('');
@@ -3142,6 +3159,41 @@ export default function App() {
   };
 
   const handleAvailVideoCall = (preferredModel?: ModelAccount) => {
+    if (isAdminLoggedIn) {
+      const target = preferredModel || modelsList.find(m => m.isPrivate) || modelsList[0] || externalModelsList[0];
+      if (target) {
+        const matched =
+          videoByCreatorMap.get(target.stageName.toLowerCase()) ||
+          INITIAL_VIDEOS.find(v => v.creator === target.stageName);
+        if (matched) {
+          openModelStream(matched, target);
+        } else {
+          setActiveVideo({
+            id: target.isExternalApi ? target.id : `admin_free_${target.id}`,
+            title: `👑 [ADMIN FREE LIVE] ${target.stageName} 🔴`,
+            creator: target.stageName,
+            views: typeof target.viewersCount === 'number' && target.viewersCount > 0 ? target.viewersCount.toLocaleString() : 'Free',
+            timeAgo: 'Live Now',
+            duration: 'LIVE',
+            category: target.isPrivate ? 'Private Model' : 'Live Model',
+            thumbnail: target.profilePic || MODEL_ONLINE_PROMO_PIC,
+            avatar: target.profilePic || MODEL_ONLINE_PROMO_PIC,
+            likes: 'VIP',
+            isVerified: true,
+            isHot: true,
+            isLiveModel: true,
+            isPrivateModel: Boolean(target.isPrivate),
+            streamUrl: target.streamUrl,
+            description: `${target.stageName} — Admin Free Watch Access (No Payment, No Timer).`
+          });
+        }
+        showToast(`Admin Free Watch: Pinapanood si ${target.stageName} nang walang bayad.`, 'success');
+      } else {
+        setAdminActiveTab('admin_live_panel');
+        setIsAdminDashboardOpen(true);
+      }
+      return;
+    }
     if (loggedInModelId) {
       showToast('You are currently logged in as a Model and cannot book another Model account.', 'error');
       return;
@@ -3773,8 +3825,9 @@ export default function App() {
           })()}
           maleUser={maleUser}
           loggedInModel={modelsList.find(m => m.id === loggedInModelId) || null}
-          hasAvailVideoCall={hasAvailVideoCall}
+          hasAvailVideoCall={hasAvailVideoCall || isAdminLoggedIn}
           isPreviewModeFromAdmin={isChikasDatingOpen && !isChikasDatingStandalone}
+          isAdminLoggedIn={isAdminLoggedIn}
           onBackToAdminOrMain={() => {
             if (isChikasDatingOpen && !isChikasDatingStandalone) {
               setIsChikasDatingOpen(false);
@@ -3810,7 +3863,7 @@ export default function App() {
       ) : (
       <>
       {/* 18+ AGE VERIFICATION GATE MODAL */}
-      {!isAgeVerified && (
+      {!isAgeVerified && !isAdminLoggedIn && (
         <div className="fixed inset-0 z-50 bg-black/95 backdrop-blur-xl flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className="bg-[#121622] border-2 border-pink-500/50 rounded-3xl w-full max-w-md max-h-[92dvh] overflow-y-auto p-6 sm:p-8 space-y-5 sm:space-y-6 shadow-2xl text-center relative">
             <div className="w-16 h-16 bg-gradient-to-tr from-pink-600 to-rose-600 rounded-2xl mx-auto flex items-center justify-center shadow-lg shadow-pink-600/40">
@@ -3827,7 +3880,12 @@ export default function App() {
 
             <div className="space-y-3 pt-2">
               <button 
-                onClick={() => setIsAgeVerified(true)}
+                onClick={() => {
+                  setIsAgeVerified(true);
+                  try {
+                    localStorage.setItem('chikas_age_verified', 'true');
+                  } catch {}
+                }}
                 className="w-full bg-gradient-to-r from-pink-600 via-rose-600 to-[#00a2ff] hover:opacity-95 text-white font-extrabold py-3.5 rounded-xl text-sm shadow-xl shadow-pink-600/40 transition-transform hover:scale-105"
               >
                 I am 18 Years Old or Older — Enter Portal
@@ -3848,10 +3906,16 @@ export default function App() {
 
       {/* TOP NAVIGATION BAR */}
       <header className="sticky top-0 z-40 bg-[#0f1219]/95 backdrop-blur-md border-b border-[#212635] px-3 sm:px-4 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
-        {/* Brand Zone with 5-Click Easter Egg on TV Logo */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
-          <div onClick={handleLogoClick} className="flex items-center gap-1.5 sm:gap-2 group cursor-pointer" title="Click 5 times for Admin Dashboard">
-            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl overflow-hidden shadow-lg shadow-[#ff007f]/30 border-2 border-pink-500/60 bg-white p-0.5 group-hover:scale-105 transition-transform shrink-0 flex items-center justify-center">
+        {/* Brand Zone with CHIKAS.PH Icon Admin Menu (Log Out) or 5-Click Easter Egg */}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0 relative">
+          <div
+            onClick={handleLogoClick}
+            className="flex items-center gap-1.5 sm:gap-2 group cursor-pointer select-none"
+            title={isAdminLoggedIn ? 'Admin Logged In — Pindutin ang CHIKAS.PH icon para sa Admin Dashboard o Log Out' : 'Click 5 times for Admin Dashboard'}
+          >
+            <div className={`relative w-9 h-9 sm:w-11 sm:h-11 rounded-xl overflow-visible shadow-lg shadow-[#ff007f]/30 border-2 bg-white p-0.5 group-hover:scale-105 transition-transform shrink-0 flex items-center justify-center ${
+              isAdminLoggedIn ? 'border-emerald-400 ring-2 ring-emerald-400/40' : 'border-pink-500/60'
+            }`}>
               <img 
                 src={CHIKAS_SYSTEM_LOGO_URL} 
                 alt="CHIKAS.PH Logo Icon" 
@@ -3859,15 +3923,89 @@ export default function App() {
                 className="w-full h-full object-contain rounded-lg"
                 referrerPolicy="no-referrer"
               />
+              {isAdminLoggedIn && (
+                <span className="absolute -bottom-1.5 -right-1.5 bg-emerald-500 text-black text-[8px] font-black px-1 py-0.2 rounded-md border border-[#0f1219] shadow uppercase leading-tight">
+                  ADMIN
+                </span>
+              )}
             </div>
             <div className="flex flex-col min-w-0">
               <span className="text-base sm:text-xl lg:text-2xl font-black tracking-tight flex items-center whitespace-nowrap">
                 <span className="text-white bg-slate-900 px-1.5 sm:px-2 py-0.5 rounded-l-lg border-y border-l border-slate-700">CHIKAS</span>
                 <span className="text-white bg-gradient-to-r from-[#ff007f] to-[#00a2ff] px-1.5 sm:px-2.5 py-0.5 rounded-r-lg shadow-sm">.PH</span>
               </span>
-              <span className="text-[9px] sm:text-[10px] text-pink-400 font-semibold tracking-wider uppercase whitespace-nowrap">Live Video Call 18+</span>
+              {isAdminLoggedIn ? (
+                <span className="text-[9px] sm:text-[10px] text-emerald-400 font-bold tracking-wider uppercase whitespace-nowrap flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse inline-block" />
+                  Admin Free • Tap Icon to Log Out
+                </span>
+              ) : (
+                <span className="text-[9px] sm:text-[10px] text-pink-400 font-semibold tracking-wider uppercase whitespace-nowrap">Live Video Call 18+</span>
+              )}
             </div>
           </div>
+
+          {/* CHIKAS.PH ICON ADMIN DROPDOWN WITH DIRECT LOG OUT BUTTON */}
+          {isAdminLoggedIn && isChikasLogoMenuOpen && (
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setIsChikasLogoMenuOpen(false)}
+              />
+              <div className="absolute left-0 top-full mt-2 w-72 max-w-[calc(100vw-1.5rem)] bg-[#141925] border-2 border-emerald-500/50 rounded-2xl shadow-2xl p-3 z-50 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 border-b border-[#232c42] pb-2.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                      <p className="text-xs font-black text-white truncate">Admin Logged In (Edwin)</p>
+                    </div>
+                    <p className="text-[10px] text-emerald-300 font-semibold">
+                      Libre lahat ng models — walang bayad &amp; walang auto-logout
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsChikasLogoMenuOpen(false)}
+                    className="p-1 rounded-lg bg-[#1d2436] text-slate-300 hover:text-white cursor-pointer shrink-0"
+                    aria-label="Close Admin Icon Menu"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsChikasLogoMenuOpen(false);
+                    setAdminActiveTab('admin_live_panel');
+                    setIsAdminDashboardOpen(true);
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl bg-gradient-to-r from-pink-600/25 to-rose-600/25 hover:from-pink-600/40 hover:to-rose-600/40 border border-pink-500/50 text-white text-xs font-extrabold flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4 text-pink-400 shrink-0" />
+                  <span>Open Admin Dashboard (Free Live)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsChikasLogoMenuOpen(false)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#1b2232] hover:bg-[#232c42] border border-[#2d3852] text-slate-200 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span>Stay on Home (Keep Admin Logged In)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleAdminLogout}
+                  className="w-full px-3 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg shadow-red-600/30 transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" />
+                  <span>Log Out Admin</span>
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Center Search Zone with Live Dictionary Autocomplete (Pinay, Japanese, Countries, Tags, Models) */}
@@ -4043,8 +4181,8 @@ export default function App() {
             className="flex items-center justify-center gap-1.5 sm:gap-2 bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-90 text-white px-2.5 sm:px-4 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl font-bold text-[11px] sm:text-xs lg:text-sm shadow-lg shadow-pink-600/30 transition-all hover:scale-105 animate-pulse whitespace-nowrap shrink-0"
           >
             <Video className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-white shrink-0" />
-            <span className="sm:hidden">{hasAvailVideoCall ? 'VIP ✅' : 'CALL'}</span>
-            <span className="hidden sm:inline">{hasAvailVideoCall ? 'VIP Active ✅' : 'AVAIL VIDEO CALL'}</span>
+            <span className="sm:hidden">{isAdminLoggedIn ? 'FREE ✅' : hasAvailVideoCall ? 'VIP ✅' : 'CALL'}</span>
+            <span className="hidden sm:inline">{isAdminLoggedIn ? 'Admin Free Watch ✅' : hasAvailVideoCall ? 'VIP Active ✅' : 'AVAIL VIDEO CALL'}</span>
           </button>
 
           {/* REGISTER AS MODEL / GO LIVE (MODELS ONLY) */}
@@ -4563,13 +4701,15 @@ export default function App() {
                           ? 'bg-purple-900/95 text-purple-200 border border-purple-500/50'
                           : 'bg-emerald-900/95 text-emerald-200 border border-emerald-500/50'
                   }`}>
-                    {isPrivateHidden
-                      ? '🔒 Live Locked · VIP'
-                      : isTrialCardLocked
-                        ? '🔒 Live Locked'
-                        : model.isPrivate
-                          ? '🔒 Private'
-                          : '🪙 Free Live'}
+                    {isAdminLoggedIn
+                      ? '👑 Admin Free'
+                      : isPrivateHidden
+                        ? '🔒 Live Locked · VIP'
+                        : isTrialCardLocked
+                          ? '🔒 Live Locked'
+                          : model.isPrivate
+                            ? '🔒 Private'
+                            : '🪙 Free Live'}
                   </span>
 
                   {/* Country Badge (for live API feeds) */}
@@ -4591,12 +4731,12 @@ export default function App() {
                       {model.stageName}
                     </h4>
                     <span className="text-[10px] text-pink-400 block truncate">
-                      {model.isPrivate
-                        ? '🔒 15M/₱150 • 1H/₱500 + 1D Free Live'
-                        : isTrialCardLocked
-                          ? '🔒 Avail for 1-Day Free Live'
-                          : isAdminLoggedIn
-                            ? '👑 Admin Free Live Access'
+                      {isAdminLoggedIn
+                        ? '👑 Admin Free Watch • Walang Bayad'
+                        : model.isPrivate
+                          ? '🔒 15M/₱150 • 1H/₱500 + 1D Free Live'
+                          : isTrialCardLocked
+                            ? '🔒 Avail for 1-Day Free Live'
                             : hasAvailVideoCall && !loggedInModelId
                               ? '✅ 1-Day Free Live Active'
                               : '🔴 FREE 15s • Gift Tokens 🪙'}
@@ -4952,7 +5092,11 @@ export default function App() {
               Choose an Online & Live Model for a <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#ff007f] to-[#00a2ff]">Private Video Call</span>!
             </h2>
             <p className="text-xs lg:text-sm text-slate-300 max-w-xl mx-auto md:mx-0">
-              {hasAvailVideoCall ? '✅ 1-Day Free Live Pass Active! All Private & Live Models are unlocked.' : '🔒 Select any model and avail 15 mins (₱150) or Private Solo 1 Hour (₱500) to unlock 1-Day Free Live.'}
+              {isAdminLoggedIn
+                ? '✅ Admin Mode Active: Libreng panonood sa lahat ng models sa Home Page at Admin Panel — walang bayad at walang auto-logout.'
+                : hasAvailVideoCall
+                  ? '✅ 1-Day Free Live Pass Active! All Private & Live Models are unlocked.'
+                  : '🔒 Select any model and avail 15 mins (₱150) or Private Solo 1 Hour (₱500) to unlock 1-Day Free Live.'}
             </p>
           </div>
 
@@ -4962,7 +5106,7 @@ export default function App() {
               className="w-full md:w-auto flex items-center justify-center gap-2.5 sm:gap-3 bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-95 text-white px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-extrabold text-xs sm:text-sm lg:text-base shadow-xl shadow-pink-600/40 transform hover:scale-105 transition-all"
             >
               <Video className="w-5 h-5 fill-white animate-bounce shrink-0" />
-              <span>{hasAvailVideoCall ? 'Start Video Call Now 🎥' : 'AVAIL PRIVATE VIDEO CALL'}</span>
+              <span>{isAdminLoggedIn ? 'Watch All Models Free 🎥' : hasAvailVideoCall ? 'Start Video Call Now 🎥' : 'AVAIL PRIVATE VIDEO CALL'}</span>
             </button>
             <span className="text-[10px] text-slate-400 tabular-nums">Credit Balance: ₱{maleUser.balanceCredit}.00</span>
           </div>
@@ -5423,7 +5567,7 @@ export default function App() {
               {/* Selected Model Photo Album Preview (Hidden until Paid for Private Models) */}
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-300">Model Photo Album Preview</label>
-                {selectedModel.isPrivate && !hasAvailVideoCall ? (
+                {selectedModel.isPrivate && !hasAvailVideoCall && !isAdminLoggedIn ? (
                   <div className="bg-[#0e111a] border border-purple-500/35 rounded-xl p-3 flex items-center gap-2.5 text-xs text-slate-300">
                     <Lock className="w-4 h-4 text-pink-400 shrink-0" />
                     <span>🔒 Private Model photos are hidden until payment is completed.</span>
@@ -6361,7 +6505,7 @@ export default function App() {
                       <span>{randomCameraFacing === 'user' ? 'Front Cam' : 'Back Cam'}</span>
                     </button>
 
-                    {randomMatch.gender === 'female' && !isRandomExtended15Min && !loggedInModelId && (
+                    {randomMatch.gender === 'female' && !isRandomExtended15Min && !loggedInModelId && !isAdminLoggedIn && (
                       <button
                         onClick={handleExtendRandomFemaleCall}
                         className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-amber-500 hover:opacity-95 text-white text-xs font-extrabold shadow-lg flex items-center gap-1.5"
@@ -6369,6 +6513,11 @@ export default function App() {
                         <Video className="w-4 h-4" />
                         <span>Extend Call: Avail ₱150 (15 Minutes)</span>
                       </button>
+                    )}
+                    {isAdminLoggedIn && (
+                      <span className="px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold">
+                        👑 Admin Free Watch (Unlimited)
+                      </span>
                     )}
                   </div>
 
@@ -6406,7 +6555,7 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-                  {randomMatch.gender === 'female' && !loggedInModelId && (
+                  {randomMatch.gender === 'female' && !loggedInModelId && !isAdminLoggedIn && (
                     <button
                       onClick={handleExtendRandomFemaleCall}
                       className="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:opacity-95 text-white text-xs font-extrabold shadow-lg flex items-center justify-center gap-2"

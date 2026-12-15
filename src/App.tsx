@@ -3170,6 +3170,11 @@ export default function App() {
       return m;
     }));
 
+    if (isChikasDatingStandalone || isChikasDatingOpen) {
+      showToast(`Paid ₱${cost} (${durationText}) for ${selectedModel.stageName}! VIP Photo & Live Chat access is now unlocked.`, 'success');
+      return;
+    }
+
     const matchedLiveVideo =
       videoByCreatorMap.get(selectedModel.stageName.toLowerCase()) ||
       INITIAL_VIDEOS.find(v => v.creator === selectedModel.stageName) || {
@@ -3742,7 +3747,7 @@ export default function App() {
           onOpenBuyTokens={() => setIsBuyTokensModalOpen(true)}
           onOpenAvailCall={(chosen) => {
             const matched = chosen
-              ? [...modelsList, ...externalModelsList].find(m => m.id === chosen.id || m.stageName === chosen.stageName)
+              ? [...chikasPinayModels, ...modelsList, ...externalModelsList].find(m => m.id === chosen.id || m.stageName === chosen.stageName)
               : undefined;
             handleAvailVideoCall(matched);
           }}
@@ -8540,7 +8545,7 @@ export default function App() {
       )}
 
       {/* SWIPEABLE & RESIZABLE TIKTOK-STYLE LIVE MODEL VIEWER */}
-      {activeVideo && !activeVideo.isPrivateModel && (() => {
+      {!(isChikasDatingStandalone || isChikasDatingOpen) && activeVideo && !activeVideo.isPrivateModel && (() => {
         const filteredFreeStreams = filteredVideos.filter(v => v.isLiveModel && !v.isPrivateModel);
         const allFreeStreams = allStreamVideos.filter(v => v.isLiveModel && !v.isPrivateModel);
         const swipeStreams = filteredFreeStreams.some(v => v.id === activeVideo.id)
@@ -8597,7 +8602,7 @@ export default function App() {
         );
       })()}
 
-      {activeVideo && activeVideo.isPrivateModel && (
+      {!(isChikasDatingStandalone || isChikasDatingOpen) && activeVideo && activeVideo.isPrivateModel && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
           <div className={`bg-[#121620] border border-[#273046] rounded-2xl w-full overflow-hidden shadow-2xl flex flex-col transition-all ${
             privatePlayerSize === 'small'

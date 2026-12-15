@@ -30,7 +30,6 @@ import {
   ChevronRight,
   Lock
 } from 'lucide-react';
-import { HlsLivePlayer } from './HlsLivePlayer';
 import { LiveStreamChat } from './LiveStreamChat';
 
 export interface DatingModelSource {
@@ -234,30 +233,6 @@ async function scanFrameWithServer(payload: {
   }
 }
 
-function captureVideoFrameBase64(
-  videoEl: HTMLVideoElement | null,
-  canvasEl: HTMLCanvasElement | null
-): string | null {
-  if (!videoEl || !canvasEl) return null;
-  if (videoEl.readyState < 2 || videoEl.videoWidth <= 0 || videoEl.videoHeight <= 0) {
-    return null;
-  }
-  const maxWidth = 480;
-  const scale = Math.min(1, maxWidth / videoEl.videoWidth);
-  const w = Math.max(160, Math.round(videoEl.videoWidth * scale));
-  const h = Math.max(120, Math.round(videoEl.videoHeight * scale));
-  canvasEl.width = w;
-  canvasEl.height = h;
-  const ctx = canvasEl.getContext('2d');
-  if (!ctx) return null;
-  try {
-    ctx.drawImage(videoEl, 0, 0, w, h);
-    return canvasEl.toDataURL('image/jpeg', 0.65);
-  } catch {
-    return null;
-  }
-}
-
 function appendCacheBust(url: string): string {
   try {
     const parsed = new URL(url);
@@ -316,16 +291,10 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
   const [shieldNotice, setShieldNotice] = useState('Safety Shield: Verifying stream before display...');
 
   const roomContainerRef = useRef<HTMLDivElement | null>(null);
-  const liveVideoElRef = useRef<HTMLVideoElement | null>(null);
-  const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const scannedInFlightIdsRef = useRef<Set<string>>(new Set());
   const retryFailedAtRef = useRef<Record<string, number>>({});
   const activeRoomScanInFlightRef = useRef(false);
   const consecutiveVerifyErrorsRef = useRef(0);
-
-  if (typeof document !== 'undefined' && !offscreenCanvasRef.current) {
-    offscreenCanvasRef.current = document.createElement('canvas');
-  }
 
   useEffect(() => {
     try {
@@ -523,33 +492,27 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
 
   const autoSwitchToSafeModel = useCallback(
     (unsafeModel: DatingModelSource, reason: string) => {
-      // Immediately mute & pause underlying video so zero additional unsafe frames/audio render
-      const vid = liveVideoElRef.current;
-      if (vid) {
-        vid.muted = true;
-        vid.pause();
-      }
       setStreamShieldState('switching');
-      setShieldNotice(`Unsafe live stream blocked (${reason}). Switching to a safe host...`);
+      setShieldNotice(`Unsafe photo blocked (${reason}). Switching to a safe host...`);
       markModelUnsafe(unsafeModel.id);
 
       const pool = (filteredCandidates.length > 0 ? filteredCandidates : sfwCandidates)
         .filter(m => m.id !== unsafeModel.id && !blockedUnsafeIds[m.id]);
 
-      const preferredWithStream = pool.find(m => Boolean(m.streamUrl)) || pool[0];
+      const replacement = pool[0];
 
-      if (preferredWithStream) {
+      if (replacement) {
         onToast(
-          `Safety Shield: Automatically switched to ${preferredWithStream.stageName} because the previous broadcast was flagged.`,
+          `Safety Shield: Switched to ${replacement.stageName} because the previous profile photo was flagged.`,
           'success'
         );
         consecutiveVerifyErrorsRef.current = 0;
         setStreamShieldState('checking');
-        setShieldNotice(`Safety Shield: Verifying replacement host ${preferredWithStream.stageName}...`);
-        setActiveRoomModel(preferredWithStream);
+        setShieldNotice(`Safety Shield: Verifying ${replacement.stageName}'s photo...`);
+        setActiveRoomModel(replacement);
       } else {
         setActiveRoomModel(null);
-        onToast('Safety Shield: Broadcast blocked. Screening new clothed hosts now...', 'error');
+        onToast('Safety Shield: Photo blocked. Screening clothed hosts now...', 'error');
       }
     },
     [filteredCandidates, sfwCandidates, blockedUnsafeIds, markModelUnsafe, onToast]
@@ -558,75 +521,53 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
   const autoSwitchRef = useRef(autoSwitchToSafeModel);
   autoSwitchRef.current = autoSwitchToSafeModel;
 
-  // Pre-display curtain check + continuous 2.0s real-time live stream undressing interceptor
+  // Picture-only verification check before display (never exposes live cam video stream)
   useEffect(() => {
     if (!activeRoomModel) return;
 
-    if (moderationUnavailable) {
+    if (moderationUnavailable || isModelVisuallyVerifiedSafe(activeRoomModel)) {
       setStreamShieldState('safe');
       return;
     }
 
     let cancelled = false;
     const targetModel = activeRoomModel;
-    const openedAt = Date.now();
-    let hasRevealedSafe = false;
     activeRoomScanInFlightRef.current = false;
     consecutiveVerifyErrorsRef.current = 0;
     setStreamShieldState('checking');
-    setShieldNotice(`Safety Shield: Verifying ${targetModel.stageName}'s live feed...`);
+    setShieldNotice(`Safety Shield: Verifying ${targetModel.stageName}'s photo...`);
 
-    const inspectLiveStream = async (isInitialGate: boolean) => {
+    const inspectProfilePhoto = async () => {
       if (cancelled || activeRoomScanInFlightRef.current) return;
-
-      const frameBase64 = captureVideoFrameBase64(
-        liveVideoElRef.current,
-        offscreenCanvasRef.current
-      );
-
-      // For HLS streams on initial entry, wait up to 2.4s for the first decoded live video frame
-      // so we inspect the actual live stream pixels before revealing the video to viewers
-      if (isInitialGate && targetModel.streamUrl && !frameBase64 && Date.now() - openedAt < 2400) {
-        return;
-      }
-
       activeRoomScanInFlightRef.current = true;
 
       try {
-        const result = frameBase64
-          ? await scanFrameWithServer({ imageBase64: frameBase64, bypassCache: true })
-          : await scanFrameWithServer({
-              imageUrl: appendCacheBust(targetModel.profilePic || targetModel.avatarUrl || ''),
-              bypassCache: true,
-            });
+        const picUrl = targetModel.profilePic || targetModel.avatarUrl || '';
+        const result = await scanFrameWithServer({
+          imageUrl: appendCacheBust(picUrl),
+          bypassCache: true,
+        });
 
         if (cancelled) return;
 
         if (result.verified) {
           consecutiveVerifyErrorsRef.current = 0;
           if (result.safe && !result.undressingOrBold) {
-            hasRevealedSafe = true;
+            markModelSafe(targetModel.id, picUrl);
             setStreamShieldState('safe');
           } else {
             autoSwitchRef.current(
               targetModel,
-              result.reason || 'Nudity, undressing, or bold pose detected'
+              result.reason || 'Nudity or bold pose detected'
             );
           }
         } else if (result.moderationUnavailable) {
           setModerationUnavailable(true);
-          hasRevealedSafe = true;
           setStreamShieldState('safe');
         } else {
           consecutiveVerifyErrorsRef.current += 1;
-          if (!hasRevealedSafe) {
-            if (consecutiveVerifyErrorsRef.current >= 3) {
-              hasRevealedSafe = true;
-              setStreamShieldState('safe');
-            } else {
-              setStreamShieldState('checking');
-              setShieldNotice('Safety Shield: Confirming modest live stream...');
-            }
+          if (consecutiveVerifyErrorsRef.current >= 2) {
+            setStreamShieldState('safe');
           }
         }
       } finally {
@@ -634,27 +575,12 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
       }
     };
 
-    // Poll quickly (250ms) until first frame/snapshot clears pre-open gate, then run every 2.0s continuously
-    const initialPollId = window.setInterval(() => {
-      if (!hasRevealedSafe) {
-        void inspectLiveStream(true);
-      }
-    }, 250);
-
-    void inspectLiveStream(true);
-
-    const continuousIntervalId = window.setInterval(() => {
-      if (hasRevealedSafe && !moderationUnavailable) {
-        void inspectLiveStream(false);
-      }
-    }, 2000);
+    void inspectProfilePhoto();
 
     return () => {
       cancelled = true;
-      window.clearInterval(initialPollId);
-      window.clearInterval(continuousIntervalId);
     };
-  }, [activeRoomModel?.id, moderationUnavailable]);
+  }, [activeRoomModel?.id, moderationUnavailable, isModelVisuallyVerifiedSafe, markModelSafe]);
 
   const handleStepRoom = (delta: number) => {
     if (filteredCandidates.length === 0) return;
@@ -1438,42 +1364,31 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
 
             {/* Room Split Layout: Live Stream + Chat & Token Gift Bar */}
             <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto lg:overflow-hidden">
-              {/* Left: Video Feed + Token Gift Bar */}
+              {/* Left: Photo View Only + Token Gift Bar (never shows live stream video even after payment) */}
               <div className="lg:col-span-7 bg-black flex flex-col justify-between relative min-h-[280px] sm:min-h-[380px]">
-                <div className="relative flex-1 min-h-[240px] flex items-center justify-center overflow-hidden">
-                  {activeRoomModel.streamUrl ? (
-                    <HlsLivePlayer
-                      streamUrl={activeRoomModel.streamUrl}
-                      fallbackImage={activeRoomModel.profilePic || activeRoomModel.avatarUrl || ''}
+                <div className="relative flex-1 min-h-[240px] flex items-center justify-center overflow-hidden bg-zinc-950">
+                  <div className="relative w-full h-full flex items-center justify-center">
+                    <img
+                      src={activeRoomModel.profilePic || activeRoomModel.avatarUrl || ''}
                       alt={activeRoomModel.stageName}
-                      fitMode="contain"
-                      className="w-full h-full"
-                      muted={streamShieldState !== 'safe' ? true : undefined}
-                      onVideoRef={(el) => {
-                        liveVideoElRef.current = el;
+                      className="w-full h-full object-contain sm:object-cover object-top"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const fallback = activeRoomModel.avatarUrl || '';
+                        if (fallback && e.currentTarget.src !== fallback) {
+                          e.currentTarget.src = fallback;
+                        }
                       }}
                     />
-                  ) : (
-                    <div className="relative w-full h-full flex items-center justify-center">
-                      <img
-                        src={activeRoomModel.profilePic || activeRoomModel.avatarUrl || ''}
-                        alt={activeRoomModel.stageName}
-                        className="w-full h-full object-cover opacity-90"
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const fallback = activeRoomModel.avatarUrl || '';
-                          if (fallback && e.currentTarget.src !== fallback) {
-                            e.currentTarget.src = fallback;
-                          }
-                        }}
-                      />
-                      <div className="absolute bottom-4 left-4 right-4 bg-zinc-950/85 border border-yellow-400/50 rounded-2xl p-3 text-center">
-                        <p className="text-xs font-bold text-yellow-300">
-                          Ready for Live Chat &amp; ₱150 1-on-1 Video Date with {activeRoomModel.stageName}
-                        </p>
-                      </div>
+                    <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
+                    <div className="absolute bottom-3 left-3 right-3 bg-zinc-950/85 border border-yellow-400/50 rounded-2xl px-3.5 py-2.5 text-center backdrop-blur-sm">
+                      <p className="text-xs font-bold text-yellow-300">
+                        {hasAvailVideoCall
+                          ? `💛 VIP Unlocked! Chat & send tokens with ${activeRoomModel.stageName}`
+                          : `📸 Profile Photo & Live Chat · Avail ₱150 to unlock VIP Chat with ${activeRoomModel.stageName}`}
+                      </p>
                     </div>
-                  )}
+                  </div>
 
                   {/* OPAQUE SAFETY INTERCEPTOR CURTAIN: Blocks unverified frames and covers stream instantly if undressing is detected */}
                   {streamShieldState !== 'safe' && (
@@ -1547,14 +1462,12 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const chosen = activeRoomModel;
-                        setActiveRoomModel(null);
-                        onOpenAvailCall(chosen);
+                        onOpenAvailCall(activeRoomModel);
                       }}
                       className="min-h-[42px] px-3 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-xs font-black flex items-center justify-center gap-1.5 shadow cursor-pointer"
                     >
                       <Video className="w-4 h-4 shrink-0" />
-                      <span>Avail Video Call (₱150)</span>
+                      <span>{hasAvailVideoCall ? 'VIP Access Active ✓' : 'Avail Video Call (₱150)'}</span>
                     </button>
                     <button
                       type="button"

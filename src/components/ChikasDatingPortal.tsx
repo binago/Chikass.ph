@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -17,7 +17,9 @@ import {
   Minimize2,
   PhoneCall,
   Radio,
+  RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   User,
@@ -157,6 +159,88 @@ function getCountryBadge(code?: string): string {
   return map[c] || `🌐 ${c}`;
 }
 
+const SAFE_CACHE_STORAGE_KEY = 'chikas_dating_safe_cache_v1';
+const BLOCKED_UNSAFE_STORAGE_KEY = 'chikas_dating_blocked_unsafe_v1';
+const SAFE_CACHE_TTL_MS = 10 * 60 * 1000;
+
+interface SafeCacheEntry {
+  pic: string;
+  checkedAt: number;
+}
+
+interface ModerationApiResponse {
+  verified?: boolean;
+  safe?: boolean;
+  undressingOrBold?: boolean;
+  reason?: string;
+  error?: string;
+}
+
+async function scanFrameWithServer(payload: {
+  imageUrl?: string;
+  imageBase64?: string;
+  bypassCache?: boolean;
+}): Promise<ModerationApiResponse> {
+  try {
+    const resp = await fetch('/api/moderate-frame', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await resp.json()) as ModerationApiResponse;
+    if (!resp.ok) {
+      return {
+        verified: false,
+        safe: false,
+        undressingOrBold: true,
+        error: data?.error || `HTTP ${resp.status}`,
+      };
+    }
+    return data;
+  } catch {
+    return {
+      verified: false,
+      safe: false,
+      undressingOrBold: true,
+      error: 'Moderation service unreachable',
+    };
+  }
+}
+
+function captureVideoFrameBase64(
+  videoEl: HTMLVideoElement | null,
+  canvasEl: HTMLCanvasElement | null
+): string | null {
+  if (!videoEl || !canvasEl) return null;
+  if (videoEl.readyState < 2 || videoEl.videoWidth <= 0 || videoEl.videoHeight <= 0) {
+    return null;
+  }
+  const maxWidth = 480;
+  const scale = Math.min(1, maxWidth / videoEl.videoWidth);
+  const w = Math.max(160, Math.round(videoEl.videoWidth * scale));
+  const h = Math.max(120, Math.round(videoEl.videoHeight * scale));
+  canvasEl.width = w;
+  canvasEl.height = h;
+  const ctx = canvasEl.getContext('2d');
+  if (!ctx) return null;
+  try {
+    ctx.drawImage(videoEl, 0, 0, w, h);
+    return canvasEl.toDataURL('image/jpeg', 0.65);
+  } catch {
+    return null;
+  }
+}
+
+function appendCacheBust(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.searchParams.set('_cb', String(Date.now()));
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
 export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
   models,
   maleUser,
@@ -181,22 +265,94 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
   const [isTermsOpen, setIsTermsOpen] = useState(false);
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
   const [customGiftFeedback, setCustomGiftFeedback] = useState<string | null>(null);
-  const roomContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const sfwModels = useMemo(() => {
-    const clean = models.filter(isSfwDatingModel);
-    // Prioritize online models with streamUrls and clean photos
+  const [blockedUnsafeIds, setBlockedUnsafeIds] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem(BLOCKED_UNSAFE_STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return {};
+  });
+
+  const [safeVerifiedCache, setSafeVerifiedCache] = useState<Record<string, SafeCacheEntry>>(() => {
+    try {
+      const raw = localStorage.getItem(SAFE_CACHE_STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return {};
+  });
+
+  const [isScanningGrid, setIsScanningGrid] = useState(false);
+  const [scannerErrorMsg, setScannerErrorMsg] = useState('');
+  const [streamShieldState, setStreamShieldState] = useState<'checking' | 'safe' | 'switching'>('checking');
+  const [shieldNotice, setShieldNotice] = useState('Safety Interceptor: Verifying stream before display...');
+
+  const roomContainerRef = useRef<HTMLDivElement | null>(null);
+  const liveVideoElRef = useRef<HTMLVideoElement | null>(null);
+  const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const scannedInFlightIdsRef = useRef<Set<string>>(new Set());
+  const retryFailedAtRef = useRef<Record<string, number>>({});
+  const activeRoomScanInFlightRef = useRef(false);
+  const consecutiveVerifyErrorsRef = useRef(0);
+
+  if (typeof document !== 'undefined' && !offscreenCanvasRef.current) {
+    offscreenCanvasRef.current = document.createElement('canvas');
+  }
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BLOCKED_UNSAFE_STORAGE_KEY, JSON.stringify(blockedUnsafeIds));
+    } catch {}
+  }, [blockedUnsafeIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAFE_CACHE_STORAGE_KEY, JSON.stringify(safeVerifiedCache));
+    } catch {}
+  }, [safeVerifiedCache]);
+
+  const markModelUnsafe = useCallback((modelId: string) => {
+    setBlockedUnsafeIds(prev => (prev[modelId] ? prev : { ...prev, [modelId]: true }));
+    setSafeVerifiedCache(prev => {
+      if (!prev[modelId]) return prev;
+      const copy = { ...prev };
+      delete copy[modelId];
+      return copy;
+    });
+  }, []);
+
+  const markModelSafe = useCallback((modelId: string, pic: string) => {
+    setSafeVerifiedCache(prev => ({
+      ...prev,
+      [modelId]: { pic, checkedAt: Date.now() },
+    }));
+  }, []);
+
+  const isModelVisuallyVerifiedSafe = useCallback(
+    (model: DatingModelSource): boolean => {
+      if (blockedUnsafeIds[model.id]) return false;
+      const entry = safeVerifiedCache[model.id];
+      if (!entry) return false;
+      if (entry.pic !== model.profilePic) return false;
+      return Date.now() - entry.checkedAt < SAFE_CACHE_TTL_MS;
+    },
+    [blockedUnsafeIds, safeVerifiedCache]
+  );
+
+  // Keyword + non-private baseline filter, excluding permanently blocked unsafe IDs
+  const sfwCandidates = useMemo(() => {
+    const clean = models.filter(m => isSfwDatingModel(m) && !blockedUnsafeIds[m.id]);
     return [...clean].sort((a, b) => {
       const aScore = (a.isOnline ? 2 : 0) + (a.streamUrl ? 1 : 0);
       const bScore = (b.isOnline ? 2 : 0) + (b.streamUrl ? 1 : 0);
       if (bScore !== aScore) return bScore - aScore;
       return (b.viewersCount || 0) - (a.viewersCount || 0);
     });
-  }, [models]);
+  }, [models, blockedUnsafeIds]);
 
-  const filteredModels = useMemo(() => {
+  const filteredCandidates = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return sfwModels.filter((m, idx) => {
+    return sfwCandidates.filter((m, idx) => {
       const cc = (m.countryCode || 'PH').toUpperCase();
       if (activeFilter === 'PH' && cc !== 'PH' && !m.stageName.toLowerCase().includes('pinay') && !(m.tags || []).some(t => t.toLowerCase().includes('pinay'))) {
         return false;
@@ -223,22 +379,241 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
         (m.tags || []).some(t => t.toLowerCase().includes(q))
       );
     });
-  }, [sfwModels, searchTerm, activeFilter]);
+  }, [sfwCandidates, searchTerm, activeFilter]);
 
-  const displayedModels = useMemo(
-    () => filteredModels.slice(0, visibleCount),
-    [filteredModels, visibleCount]
+  // STRICT GATE: Only visually verified safe (clothed, non-bold) models can appear on chikas.ph.com
+  const verifiedSafeModels = useMemo(
+    () => filteredCandidates.filter(isModelVisuallyVerifiedSafe),
+    [filteredCandidates, isModelVisuallyVerifiedSafe]
   );
 
+  const allVerifiedSafeModels = useMemo(
+    () => sfwCandidates.filter(isModelVisuallyVerifiedSafe),
+    [sfwCandidates, isModelVisuallyVerifiedSafe]
+  );
+
+  const displayedModels = useMemo(
+    () => verifiedSafeModels.slice(0, visibleCount),
+    [verifiedSafeModels, visibleCount]
+  );
+
+  // Continuous background visual pre-scanner (scans unverified candidates in batches of 6)
+  useEffect(() => {
+    if (verifiedSafeModels.length >= visibleCount) {
+      setIsScanningGrid(false);
+      return;
+    }
+
+    const now = Date.now();
+    const pendingBatch = filteredCandidates
+      .filter(m => {
+        if (isModelVisuallyVerifiedSafe(m)) return false;
+        if (scannedInFlightIdsRef.current.has(m.id)) return false;
+        const lastFail = retryFailedAtRef.current[m.id] || 0;
+        if (now - lastFail < 20000) return false;
+        return true;
+      })
+      .slice(0, 6);
+
+    if (pendingBatch.length === 0) {
+      setIsScanningGrid(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsScanningGrid(true);
+
+    pendingBatch.forEach(m => scannedInFlightIdsRef.current.add(m.id));
+
+    Promise.all(
+      pendingBatch.map(async (candidate) => {
+        const result = await scanFrameWithServer({ imageUrl: candidate.profilePic });
+        scannedInFlightIdsRef.current.delete(candidate.id);
+        if (cancelled) return;
+
+        if (result.verified) {
+          setScannerErrorMsg('');
+          if (result.safe && !result.undressingOrBold) {
+            markModelSafe(candidate.id, candidate.profilePic);
+          } else {
+            markModelUnsafe(candidate.id);
+          }
+        } else {
+          retryFailedAtRef.current[candidate.id] = Date.now();
+          if (result.error && result.error.includes('GEMINI_API_KEY')) {
+            setScannerErrorMsg(result.error);
+          }
+        }
+      })
+    ).finally(() => {
+      if (!cancelled) {
+        setIsScanningGrid(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    filteredCandidates,
+    verifiedSafeModels.length,
+    visibleCount,
+    isModelVisuallyVerifiedSafe,
+    markModelSafe,
+    markModelUnsafe
+  ]);
+
   const activeRoomIndex = activeRoomModel
-    ? filteredModels.findIndex(m => m.id === activeRoomModel.id)
+    ? verifiedSafeModels.findIndex(m => m.id === activeRoomModel.id)
     : -1;
 
+  const openVerifiedRoom = useCallback((model: DatingModelSource) => {
+    if (blockedUnsafeIds[model.id]) return;
+    consecutiveVerifyErrorsRef.current = 0;
+    setStreamShieldState('checking');
+    setShieldNotice(`Safety Interceptor: Verifying ${model.stageName}'s live stream...`);
+    setActiveRoomModel(model);
+  }, [blockedUnsafeIds]);
+
+  const autoSwitchToSafeModel = useCallback(
+    (unsafeModel: DatingModelSource, reason: string) => {
+      // Immediately mute & pause underlying video so zero additional unsafe frames/audio render
+      const vid = liveVideoElRef.current;
+      if (vid) {
+        vid.muted = true;
+        vid.pause();
+      }
+      setStreamShieldState('switching');
+      setShieldNotice(`Unsafe live stream blocked (${reason}). Switching to a safe host...`);
+      markModelUnsafe(unsafeModel.id);
+
+      const pool = (verifiedSafeModels.length > 0 ? verifiedSafeModels : allVerifiedSafeModels)
+        .filter(m => m.id !== unsafeModel.id && !blockedUnsafeIds[m.id]);
+
+      const preferredWithStream = pool.find(m => Boolean(m.streamUrl)) || pool[0];
+
+      if (preferredWithStream) {
+        onToast(
+          `Safety Interceptor: Automatically switched to ${preferredWithStream.stageName} because the previous broadcast was flagged.`,
+          'success'
+        );
+        consecutiveVerifyErrorsRef.current = 0;
+        setStreamShieldState('checking');
+        setShieldNotice(`Safety Interceptor: Verifying replacement host ${preferredWithStream.stageName}...`);
+        setActiveRoomModel(preferredWithStream);
+      } else {
+        setActiveRoomModel(null);
+        onToast('Safety Interceptor: Broadcast blocked. Screening new clothed hosts now...', 'error');
+      }
+    },
+    [verifiedSafeModels, allVerifiedSafeModels, blockedUnsafeIds, markModelUnsafe, onToast]
+  );
+
+  const autoSwitchRef = useRef(autoSwitchToSafeModel);
+  autoSwitchRef.current = autoSwitchToSafeModel;
+
+  // Pre-display curtain check + continuous 2.0s real-time live stream undressing interceptor
+  useEffect(() => {
+    if (!activeRoomModel) return;
+
+    let cancelled = false;
+    const targetModel = activeRoomModel;
+    const openedAt = Date.now();
+    let hasRevealedSafe = false;
+    activeRoomScanInFlightRef.current = false;
+    consecutiveVerifyErrorsRef.current = 0;
+    setStreamShieldState('checking');
+    setShieldNotice(`Safety Interceptor: Verifying ${targetModel.stageName}'s live feed...`);
+
+    const inspectLiveStream = async (isInitialGate: boolean) => {
+      if (cancelled || activeRoomScanInFlightRef.current) return;
+
+      const frameBase64 = captureVideoFrameBase64(
+        liveVideoElRef.current,
+        offscreenCanvasRef.current
+      );
+
+      // For HLS streams on initial entry, wait up to 2.4s for the first decoded live video frame
+      // so we inspect the actual live stream pixels before revealing the video to viewers
+      if (isInitialGate && targetModel.streamUrl && !frameBase64 && Date.now() - openedAt < 2400) {
+        return;
+      }
+
+      activeRoomScanInFlightRef.current = true;
+
+      try {
+        const result = frameBase64
+          ? await scanFrameWithServer({ imageBase64: frameBase64, bypassCache: true })
+          : await scanFrameWithServer({
+              imageUrl: appendCacheBust(targetModel.profilePic),
+              bypassCache: true,
+            });
+
+        if (cancelled) return;
+
+        if (result.verified) {
+          consecutiveVerifyErrorsRef.current = 0;
+          if (result.safe && !result.undressingOrBold) {
+            hasRevealedSafe = true;
+            setStreamShieldState('safe');
+          } else {
+            autoSwitchRef.current(
+              targetModel,
+              result.reason || 'Nudity, undressing, or bold pose detected'
+            );
+          }
+        } else {
+          consecutiveVerifyErrorsRef.current += 1;
+          if (!hasRevealedSafe) {
+            // Fail-closed before reveal: if repeated verification failures occur, switch away
+            if (consecutiveVerifyErrorsRef.current >= 2) {
+              autoSwitchRef.current(
+                targetModel,
+                result.error || 'Could not confirm safe stream'
+              );
+            } else {
+              setStreamShieldState('checking');
+              setShieldNotice('Safety Interceptor: Confirming modest live stream...');
+            }
+          } else if (consecutiveVerifyErrorsRef.current >= 2) {
+            autoSwitchRef.current(
+              targetModel,
+              result.error || 'Could not confirm safe stream'
+            );
+          }
+        }
+      } finally {
+        activeRoomScanInFlightRef.current = false;
+      }
+    };
+
+    // Poll quickly (250ms) until first frame/snapshot clears pre-open gate, then run every 2.0s continuously
+    const initialPollId = window.setInterval(() => {
+      if (!hasRevealedSafe) {
+        void inspectLiveStream(true);
+      }
+    }, 250);
+
+    void inspectLiveStream(true);
+
+    const continuousIntervalId = window.setInterval(() => {
+      if (hasRevealedSafe) {
+        void inspectLiveStream(false);
+      }
+    }, 2000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(initialPollId);
+      window.clearInterval(continuousIntervalId);
+    };
+  }, [activeRoomModel?.id]);
+
   const handleStepRoom = (delta: number) => {
-    if (filteredModels.length === 0) return;
+    if (verifiedSafeModels.length === 0) return;
     const baseIdx = activeRoomIndex >= 0 ? activeRoomIndex : 0;
-    const nextIdx = (baseIdx + delta + filteredModels.length) % filteredModels.length;
-    setActiveRoomModel(filteredModels[nextIdx]);
+    const nextIdx = (baseIdx + delta + verifiedSafeModels.length) % verifiedSafeModels.length;
+    openVerifiedRoom(verifiedSafeModels[nextIdx]);
   };
 
   const handleToggleFullscreen = () => {
@@ -325,7 +700,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onOpenAvailCall(sfwModels[0])}
+            onClick={() => onOpenAvailCall(verifiedSafeModels[0] || allVerifiedSafeModels[0])}
             className="hover:text-zinc-950 underline-offset-4 hover:underline whitespace-nowrap shrink-0 cursor-pointer py-2"
           >
             Video Call (₱150)
@@ -434,7 +809,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => onOpenAvailCall(sfwModels[0])}
+                onClick={() => onOpenAvailCall(verifiedSafeModels[0] || allVerifiedSafeModels[0])}
                 className="min-h-[44px] px-5 py-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs sm:text-sm font-black flex items-center gap-2 shadow-lg whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Video className="w-4 h-4 text-yellow-400 shrink-0" />
@@ -469,7 +844,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                 </span>
               </div>
               <span className="text-xs font-black text-amber-700 tabular-nums">
-                {sfwModels.length.toLocaleString()} Safe Hosts Online
+                {verifiedSafeModels.length.toLocaleString()} Verified Safe Hosts
               </span>
             </div>
 
@@ -573,7 +948,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
               Live Dating &amp; Chat Rooms
             </h2>
             <span className="bg-yellow-300 border border-yellow-500/60 text-zinc-950 text-[11px] font-black px-2.5 py-0.5 rounded-lg tabular-nums">
-              {filteredModels.length.toLocaleString()} Available
+              {verifiedSafeModels.length.toLocaleString()} Verified Safe
             </span>
           </div>
 
@@ -589,19 +964,35 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
 
         {displayedModels.length === 0 ? (
           <div className="bg-white border-2 border-yellow-300 rounded-3xl p-8 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-yellow-400 text-zinc-950 mx-auto flex items-center justify-center">
+              {isScanningGrid ? (
+                <RefreshCw className="w-6 h-6 animate-spin" />
+              ) : (
+                <ShieldCheck className="w-6 h-6" />
+              )}
+            </div>
             <p className="text-sm font-black text-zinc-900">
-              No safe dating hosts matched your filter right now.
+              {isScanningGrid
+                ? 'Live Safety Interceptor: Screening hosts so only clothed, friendly streams appear...'
+                : scannerErrorMsg
+                  ? `Safety Interceptor Paused: ${scannerErrorMsg}`
+                  : 'No safe clothed hosts matched your current filter.'}
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                setSearchTerm('');
-                setActiveFilter('ALL');
-              }}
-              className="min-h-[42px] px-5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-xs font-black cursor-pointer"
-            >
-              Show All Live Hosts
-            </button>
+            <p className="text-xs text-zinc-600 max-w-md mx-auto">
+              Any room with nudity, undressing, or bold attire is automatically blocked before displaying on screen.
+            </p>
+            {!isScanningGrid && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  setActiveFilter('ALL');
+                }}
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-xs font-black cursor-pointer"
+              >
+                Show All Verified Hosts
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -612,7 +1003,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
               return (
                 <article
                   key={model.id}
-                  onClick={() => setActiveRoomModel(model)}
+                  onClick={() => openVerifiedRoom(model)}
                   className="group bg-white rounded-2xl border-2 border-yellow-300/90 hover:border-zinc-950 overflow-hidden shadow-sm hover:shadow-xl transition-all cursor-pointer flex flex-col"
                 >
                   {/* Portrait Bigo Card Thumbnail — Pictures ALWAYS clearly visible */}
@@ -675,7 +1066,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setActiveRoomModel(model);
+                        openVerifiedRoom(model);
                       }}
                       className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
                     >
@@ -700,14 +1091,19 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
           </div>
         )}
 
-        {filteredModels.length > visibleCount && (
+        {(verifiedSafeModels.length > visibleCount || isScanningGrid) && (
           <div className="flex justify-center pt-2">
             <button
               type="button"
               onClick={() => setVisibleCount(v => v + 48)}
-              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs font-black shadow-md cursor-pointer tabular-nums"
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs font-black shadow-md cursor-pointer tabular-nums flex items-center gap-2"
             >
-              Load More Hosts ({displayedModels.length.toLocaleString()} / {filteredModels.length.toLocaleString()})
+              {isScanningGrid && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+              <span>
+                {verifiedSafeModels.length > visibleCount
+                  ? `Load More Verified Hosts (${displayedModels.length.toLocaleString()} / ${verifiedSafeModels.length.toLocaleString()})`
+                  : `Screening more safe hosts (${verifiedSafeModels.length.toLocaleString()} ready)...`}
+              </span>
             </button>
           </div>
         )}
@@ -846,6 +1242,10 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                       alt={activeRoomModel.stageName}
                       fitMode="contain"
                       className="w-full h-full"
+                      muted={streamShieldState !== 'safe' ? true : undefined}
+                      onVideoRef={(el) => {
+                        liveVideoElRef.current = el;
+                      }}
                     />
                   ) : (
                     <div className="relative w-full h-full flex items-center justify-center">
@@ -863,8 +1263,36 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                     </div>
                   )}
 
+                  {/* OPAQUE SAFETY INTERCEPTOR CURTAIN: Blocks unverified frames and covers stream instantly if undressing is detected */}
+                  {streamShieldState !== 'safe' && (
+                    <div className="absolute inset-0 z-30 bg-zinc-950 flex flex-col items-center justify-center p-6 text-center space-y-3">
+                      <div className="w-14 h-14 rounded-2xl bg-yellow-400 text-zinc-950 flex items-center justify-center shadow-xl">
+                        {streamShieldState === 'switching' ? (
+                          <ShieldAlert className="w-7 h-7 animate-pulse" />
+                        ) : (
+                          <ShieldCheck className="w-7 h-7 animate-pulse" />
+                        )}
+                      </div>
+                      <p className="text-sm font-black text-yellow-300">
+                        {streamShieldState === 'switching'
+                          ? 'Unsafe Broadcast Intercepted'
+                          : 'Live Safety Shield Checking...'}
+                      </p>
+                      <p className="text-xs font-medium text-zinc-300 max-w-sm">
+                        {shieldNotice}
+                      </p>
+                    </div>
+                  )}
+
+                  {streamShieldState === 'safe' && (
+                    <div className="absolute top-3 left-3 z-20 bg-zinc-950/80 border border-yellow-400/50 text-yellow-300 px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1.5 pointer-events-none">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>SFW Guard Active</span>
+                    </div>
+                  )}
+
                   {customGiftFeedback && (
-                    <div className="absolute top-3 left-1/2 -translate-x-1/2 bg-yellow-400 text-zinc-950 px-4 py-2 rounded-2xl text-xs font-black shadow-xl border-2 border-white animate-bounce z-20 whitespace-nowrap">
+                    <div className="absolute top-3 left-1/2 -translate-x-1/2 bg-yellow-400 text-zinc-950 px-4 py-2 rounded-2xl text-xs font-black shadow-xl border-2 border-white animate-bounce z-40 whitespace-nowrap">
                       {customGiftFeedback}
                     </div>
                   )}

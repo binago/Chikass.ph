@@ -14,6 +14,7 @@ interface HlsLivePlayerProps {
   videoStyle?: React.CSSProperties;
   audioButtonClassName?: string;
   compactAudioButton?: boolean;
+  onVideoRef?: (el: HTMLVideoElement | null) => void;
 }
 
 export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
@@ -28,6 +29,7 @@ export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
   videoStyle,
   audioButtonClassName,
   compactAudioButton = false,
+  onVideoRef,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [internalMuted, setInternalMuted] = useState(true);
@@ -150,7 +152,10 @@ export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
         />
       )}
       <video
-        ref={videoRef}
+        ref={(el) => {
+          videoRef.current = el;
+          onVideoRef?.(el);
+        }}
         autoPlay
         muted={isMuted}
         playsInline

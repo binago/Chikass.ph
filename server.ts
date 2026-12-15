@@ -6,6 +6,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
+import moderateFrameHandler from './api/moderate-frame.js';
 
 interface ChatMessage {
   id: string;
@@ -255,7 +256,7 @@ function basicAuthHeader(secretKey: string): string {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '256kb' }));
+  app.use(express.json({ limit: '1500kb' }));
 
   // Server-authoritative payment order ledger (idempotent crediting guard)
   const paymentOrders = new Map<string, PaymentOrderRecord>();
@@ -657,6 +658,11 @@ async function startServer() {
         total: 0,
       });
     }
+  });
+
+  // Live Stream Visual Safety Interceptor (Gemini Vision SFW Frame/Image Check)
+  app.post('/api/moderate-frame', (req, res) => {
+    void moderateFrameHandler(req, res);
   });
 
   // Payment Gateway Status (never exposes secret key values)

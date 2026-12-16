@@ -18,6 +18,8 @@ import {
   Minimize2,
   Plus,
   Share2,
+  Volume2,
+  VolumeX,
   X,
   ZoomIn,
   ZoomOut,
@@ -71,7 +73,7 @@ interface SwipeableLiveViewerProps {
   onSendTokens: (amount: number, creator: string) => void;
   onShare: () => void;
   chatName: string;
-  chatRole: 'user' | 'model';
+  chatRole: 'user' | 'model' | 'admin';
   isAuthenticated: boolean;
   latestGiftEvent: { id: string; text: string; senderName: string } | null;
   freePreviewSecondsLeft?: number | null;
@@ -110,7 +112,7 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState<boolean>(false);
   const [isCleanView, setIsCleanView] = useState<boolean>(false);
   const [showChatOverlay, setShowChatOverlay] = useState<boolean>(true);
-  const [isMuted, setIsMuted] = useState<boolean>(true);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
 
   // Swipe gesture state
   const [dragOffsetY, setDragOffsetY] = useState<number>(0);
@@ -549,8 +551,7 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
               fitMode={fitMode}
               muted={isMuted}
               onMutedChange={setIsMuted}
-              showAudioToggle={!isCleanView}
-              audioButtonClassName="absolute top-16 left-3 sm:left-5 z-30 flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-full bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/20 text-white text-[11px] font-bold shadow-lg cursor-pointer transition-colors"
+              showAudioToggle={false}
               videoStyle={{
                 transform: `scale(${videoZoom})`,
                 transformOrigin: 'center center',
@@ -627,6 +628,20 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                     <span>{freePreviewSecondsLeft}s Free</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setIsMuted((m) => !m)}
+                  className={`min-h-[44px] px-3 rounded-full backdrop-blur-md border text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg ${
+                    isMuted
+                      ? 'bg-pink-600/90 border-pink-300 text-white animate-pulse'
+                      : 'bg-black/65 hover:bg-black/85 border-emerald-400/50 text-emerald-300'
+                  }`}
+                  title={isMuted ? 'Tap to unmute live sound' : 'Sound On (Tap to mute)'}
+                  aria-label={isMuted ? 'Tap to unmute sound' : 'Mute sound'}
+                >
+                  {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  <span className="hidden sm:inline">{isMuted ? 'Sound Off' : 'Sound On'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setFitMode((m) => (m === 'contain' ? 'cover' : 'contain'))}
@@ -840,9 +855,33 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
               </div>
             </div>
 
-            {/* SECONDARY COMPACT TOOLBAR: Video Fit/Fill + Zoom (- / +) + Clean View + Chat Toggle */}
+            {/* SECONDARY COMPACT TOOLBAR: Sound Toggle + Video Fit/Fill + Zoom (- / +) + Chat + Clear View */}
             <div className="relative z-20 flex items-center justify-end px-3 sm:px-5 pt-2 pointer-events-none">
-              <div className="flex items-center gap-1 bg-black/55 backdrop-blur-xl border border-white/15 rounded-full px-1.5 py-1 pointer-events-auto shadow-lg">
+              <div className="flex items-center gap-1 bg-black/60 backdrop-blur-xl border border-white/15 rounded-full px-1.5 py-1 pointer-events-auto shadow-lg overflow-x-auto scrollbar-none max-w-full">
+                <button
+                  type="button"
+                  onClick={() => setIsMuted((m) => !m)}
+                  className={`h-8 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                    isMuted
+                      ? 'bg-pink-600 hover:bg-pink-500 text-white animate-pulse'
+                      : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/40'
+                  }`}
+                  title={isMuted ? 'Tap to turn on live audio' : 'Live audio on (Tap to mute)'}
+                  aria-label={isMuted ? 'Tap for Sound' : 'Mute Sound'}
+                >
+                  {isMuted ? (
+                    <>
+                      <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                      <span>Tap for Sound</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Sound</span>
+                    </>
+                  )}
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setFitMode((m) => (m === 'contain' ? 'cover' : 'contain'))}
@@ -860,20 +899,20 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                   type="button"
                   onClick={() => adjustZoom(-0.25)}
                   disabled={videoZoom <= 0.75}
-                  className="w-8 h-8 rounded-full hover:bg-white/15 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 rounded-full hover:bg-white/15 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer shrink-0"
                   title="Zoom Out (-)"
                   aria-label="Zoom Out"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                <span className="text-[11px] font-bold text-white/90 tabular-nums px-1 min-w-[38px] text-center">
+                <span className="text-[11px] font-bold text-white/90 tabular-nums px-1 min-w-[38px] text-center shrink-0">
                   {Math.round(videoZoom * 100)}%
                 </span>
                 <button
                   type="button"
                   onClick={() => adjustZoom(0.25)}
                   disabled={videoZoom >= 2}
-                  className="w-8 h-8 rounded-full hover:bg-white/15 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 rounded-full hover:bg-white/15 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer shrink-0"
                   title="Zoom In (+)"
                   aria-label="Zoom In"
                 >
@@ -883,7 +922,7 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowChatOverlay((v) => !v)}
-                  className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                  className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                     showChatOverlay ? 'text-cyan-300 bg-white/10' : 'text-white/60 hover:text-white'
                   }`}
                   title={showChatOverlay ? 'Hide Chat' : 'Show Chat'}
@@ -895,7 +934,7 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsCleanView(true)}
-                  className="h-8 px-2.5 rounded-full hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  className="h-8 px-2.5 rounded-full hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                   title="Hide overlays para kitang-kita ang model"
                 >
                   <EyeOff className="w-3.5 h-3.5 text-pink-300" />

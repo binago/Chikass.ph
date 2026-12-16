@@ -622,7 +622,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
       : maleUser.isRegistered && maleUser.username
         ? `@${maleUser.username}`
         : '';
-  const activeChatRole: 'user' | 'model' = (loggedInModel || isAdminSession) ? 'model' : 'user';
+  const activeChatRole: 'user' | 'model' | 'admin' = isAdminSession ? 'admin' : loggedInModel ? 'model' : 'user';
 
   return (
     <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#FFFDF2] text-zinc-900 flex flex-col font-sans selection:bg-yellow-400 selection:text-zinc-950">
@@ -1546,9 +1546,9 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
 
                 <div className="flex-1 min-h-0 overflow-hidden">
                   <LiveStreamChat
-                    roomName={`chikas_dating_${activeRoomModel.id}`}
+                    roomName={activeRoomModel.stageName}
                     title={`Chat with ${activeRoomModel.stageName}`}
-                    subtitle="Safe Yellow Dating & Chat Room"
+                    subtitle="Live chat room synced with Model & Admin"
                     currentUserName={activeChatName}
                     currentUserRole={activeChatRole}
                     isAuthenticated={isAuthed}

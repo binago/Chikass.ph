@@ -5,7 +5,7 @@ export interface LiveChatMessage {
   id: string;
   roomId: string;
   senderName: string;
-  senderRole: 'user' | 'model';
+  senderRole: 'user' | 'model' | 'admin';
   text: string;
   timestamp: string;
 }
@@ -13,7 +13,7 @@ export interface LiveChatMessage {
 interface LiveStreamChatProps {
   roomName: string;
   currentUserName: string;
-  currentUserRole: 'user' | 'model';
+  currentUserRole: 'user' | 'model' | 'admin';
   isAuthenticated: boolean;
   onRequestAuth?: () => void;
   title?: string;
@@ -22,11 +22,42 @@ interface LiveStreamChatProps {
   variant?: 'default' | 'tiktok-overlay';
   latestGiftEvent?: { id: string; text: string; senderName: string } | null;
   actionBarExtra?: React.ReactNode;
+  onMessagesCountChange?: (count: number) => void;
 }
 
 function normalizeRoomId(raw: string): string {
   const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
   return cleaned || 'general';
+}
+
+function loadCachedRoomMessages(roomId: string): LiveChatMessage[] {
+  try {
+    const raw = localStorage.getItem(`chikas_room_chat_${roomId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedRoomMessages(roomId: string, list: LiveChatMessage[]) {
+  try {
+    localStorage.setItem(`chikas_room_chat_${roomId}`, JSON.stringify(list.slice(-100)));
+  } catch {}
+}
+
+function mergeRoomMessages(primary: LiveChatMessage[], secondary: LiveChatMessage[]): LiveChatMessage[] {
+  const map = new Map<string, LiveChatMessage>();
+  for (const m of primary) {
+    if (m && m.id) map.set(m.id, m);
+  }
+  for (const m of secondary) {
+    if (m && m.id && !map.has(m.id)) {
+      map.set(m.id, m);
+    }
+  }
+  return Array.from(map.values()).slice(-120);
 }
 
 export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
@@ -41,9 +72,10 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
   variant = 'default',
   latestGiftEvent = null,
   actionBarExtra,
+  onMessagesCountChange,
 }) => {
   const roomId = normalizeRoomId(roomName);
-  const [messages, setMessages] = useState<LiveChatMessage[]>([]);
+  const [messages, setMessages] = useState<LiveChatMessage[]>(() => loadCachedRoomMessages(roomId));
   const [draft, setDraft] = useState('');
   const [guestName, setGuestName] = useState(() => {
     try {
@@ -67,13 +99,20 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
   const unmountedRef = useRef(false);
   const lastBroadcastGiftIdRef = useRef<string | null>(null);
 
-  const effectiveName = isAuthenticated
-    ? currentUserName
-    : guestName.trim() || 'Male Viewer';
+  const effectiveName = isAuthenticated && currentUserName.trim()
+    ? currentUserName.trim()
+    : currentUserRole === 'admin'
+    ? 'Admin Edwin'
+    : guestName.trim() || 'Audience Viewer';
+
+  useEffect(() => {
+    saveCachedRoomMessages(roomId, messages);
+    onMessagesCountChange?.(messages.length);
+  }, [messages, roomId, onMessagesCountChange]);
 
   useEffect(() => {
     unmountedRef.current = false;
-    setMessages([]);
+    setMessages(loadCachedRoomMessages(roomId));
     setConnectionState('connecting');
 
     let retryAttempt = 0;
@@ -88,20 +127,12 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
         if (res.ok && ctype.includes('application/json')) {
           const data = await res.json();
           if (Array.isArray(data.messages)) {
-            setMessages((prev) => {
-              const seen = new Set(prev.map((m) => m.id));
-              const merged = [...(data.messages as LiveChatMessage[])];
-              for (const localMsg of prev) {
-                if (!seen.has(localMsg.id) && !merged.some((m) => m.id === localMsg.id)) {
-                  merged.push(localMsg);
-                }
-              }
-              return merged;
-            });
+            setMessages((prev) => mergeRoomMessages(data.messages as LiveChatMessage[], prev));
           }
           if (typeof data.activeCount === 'number') {
             setActiveCount(data.activeCount);
           }
+          setConnectionState('connected');
         }
       } catch {}
     };
@@ -122,10 +153,20 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
           }).catch(() => {});
         });
       }
-      httpPollTimer = window.setInterval(() => {
-        void fetchHttpHistory();
-      }, 6000);
+      if (httpPollTimer === null) {
+        httpPollTimer = window.setInterval(() => {
+          void fetchHttpHistory();
+        }, 2500);
+      }
     };
+
+    // Always load room history immediately on mount so audience, user & admin messages appear right away
+    void fetchHttpHistory();
+    httpPollTimer = window.setInterval(() => {
+      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+        void fetchHttpHistory();
+      }
+    }, 2500);
 
     const connect = () => {
       if (unmountedRef.current || usingHttpFallback) return;
@@ -170,16 +211,7 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
           if (data.roomId && data.roomId !== roomId) return;
 
           if (data.type === 'room:history' && Array.isArray(data.messages)) {
-            setMessages((prev) => {
-              const seen = new Set(prev.map((m) => m.id));
-              const merged = [...data.messages];
-              for (const localMsg of prev) {
-                if (!seen.has(localMsg.id) && !merged.some((m) => m.id === localMsg.id)) {
-                  merged.push(localMsg);
-                }
-              }
-              return merged;
-            });
+            setMessages((prev) => mergeRoomMessages(data.messages as LiveChatMessage[], prev));
           } else if (data.type === 'chat:message' && data.message) {
             const incoming = data.message as LiveChatMessage;
             setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
@@ -317,6 +349,7 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
           ) : (
             messages.map((m) => {
               const isModel = m.senderRole === 'model';
+              const isAdmin = m.senderRole === 'admin';
               const isGift = m.text.startsWith('🎁');
               return (
                 <div
@@ -324,6 +357,8 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
                   className={`self-start max-w-[92%] rounded-2xl px-3 py-1.5 text-xs backdrop-blur-md shadow-sm transition-all ${
                     isGift
                       ? 'bg-gradient-to-r from-amber-500/80 to-pink-600/80 border border-amber-300/60 text-white font-bold'
+                      : isAdmin
+                      ? 'bg-amber-600/65 border border-amber-300/60 text-white'
                       : isModel
                       ? 'bg-pink-600/55 border border-pink-400/50 text-white'
                       : 'bg-black/45 border border-white/10 text-white'
@@ -333,12 +368,14 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
                     className={`font-extrabold mr-1.5 ${
                       isGift
                         ? 'text-yellow-200'
+                        : isAdmin
+                        ? 'text-amber-200'
                         : isModel
                         ? 'text-pink-200'
                         : 'text-cyan-300'
                     }`}
                   >
-                    {isModel ? `${m.senderName} 👑` : m.senderName}
+                    {isAdmin ? `👑 ${m.senderName} (Admin)` : isModel ? `${m.senderName} 👑` : m.senderName}
                   </span>
                   <span className="text-white/95 break-words leading-snug">{m.text}</span>
                 </div>
@@ -397,8 +434,10 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
               onChange={(e) => setDraft(e.target.value)}
               placeholder={
                 currentUserRole === 'model'
-                  ? 'Reply live to viewers...'
-                  : `Mag-chat kay ${roomName}...`
+                  ? 'Reply live to audience, users & admin...'
+                  : currentUserRole === 'admin'
+                  ? `Message ${roomName} & audience as Admin...`
+                  : `Mag-chat & mag-request kay ${roomName}...`
               }
               maxLength={500}
               className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-white placeholder-white/60 focus:outline-none"
@@ -474,12 +513,15 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
         ) : (
           messages.map((m) => {
             const isModel = m.senderRole === 'model';
+            const isAdmin = m.senderRole === 'admin';
             const isSelf = m.senderName === effectiveName && m.senderRole === currentUserRole;
             return (
               <div
                 key={m.id}
                 className={`rounded-xl px-3 py-2 text-xs border transition-colors ${
-                  isModel
+                  isAdmin
+                    ? 'bg-amber-950/35 border-amber-500/45'
+                    : isModel
                     ? 'bg-pink-950/35 border-pink-500/40'
                     : isSelf
                     ? 'bg-cyan-950/35 border-cyan-500/40'
@@ -488,17 +530,19 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
               >
                 <div className="flex items-center justify-between gap-2 mb-0.5">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    {isModel ? (
+                    {isAdmin ? (
+                      <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    ) : isModel ? (
                       <ShieldCheck className="w-3.5 h-3.5 text-pink-400 shrink-0" />
                     ) : (
                       <User className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                     )}
                     <span
                       className={`font-bold truncate ${
-                        isModel ? 'text-pink-300' : 'text-cyan-300'
+                        isAdmin ? 'text-amber-300' : isModel ? 'text-pink-300' : 'text-cyan-300'
                       }`}
                     >
-                      {isModel ? `${m.senderName} (Model)` : m.senderName}
+                      {isAdmin ? `👑 ${m.senderName} (Admin)` : isModel ? `${m.senderName} (Model)` : m.senderName}
                     </span>
                   </div>
                   <span className="text-[10px] text-slate-500 shrink-0 tabular-nums">
@@ -547,8 +591,10 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
             onChange={(e) => setDraft(e.target.value)}
             placeholder={
               currentUserRole === 'model'
-                ? 'Reply live to viewers...'
-                : `Chat live with ${roomName}...`
+                ? 'Reply live to audience, users & admin...'
+                : currentUserRole === 'admin'
+                ? `Message ${roomName} & viewers as Admin...`
+                : `Chat live & request to ${roomName}...`
             }
             maxLength={500}
             className="flex-1 min-w-0 bg-[#10141d] border border-[#2d374f] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-pink-500"

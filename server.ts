@@ -12,7 +12,7 @@ interface ChatMessage {
   id: string;
   roomId: string;
   senderName: string;
-  senderRole: 'user' | 'model';
+  senderRole: 'user' | 'model' | 'admin';
   text: string;
   timestamp: string;
 }
@@ -20,7 +20,7 @@ interface ChatMessage {
 interface ClientMeta {
   roomId: string | null;
   senderName: string;
-  senderRole: 'user' | 'model';
+  senderRole: 'user' | 'model' | 'admin';
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -289,7 +289,7 @@ async function startServer() {
   const broadcastPresence = (roomId: string) => {
     const clients = roomClients.get(roomId);
     const activeCount = clients ? clients.size : 0;
-    const participants: { name: string; role: 'user' | 'model' }[] = [];
+    const participants: { name: string; role: 'user' | 'model' | 'admin' }[] = [];
     if (clients) {
       for (const ws of clients) {
         const meta = clientMeta.get(ws);
@@ -349,7 +349,7 @@ async function startServer() {
           typeof body.senderName === 'string' && body.senderName.trim()
             ? body.senderName.trim().slice(0, 48)
             : 'Viewer',
-        senderRole: body.senderRole === 'model' ? 'model' : 'user',
+        senderRole: body.senderRole === 'admin' ? 'admin' : body.senderRole === 'model' ? 'model' : 'user',
         text: rawText.slice(0, 500),
         timestamp:
           typeof body.timestamp === 'string' && body.timestamp.trim()
@@ -1244,7 +1244,8 @@ async function startServer() {
           typeof data.senderName === 'string' && data.senderName.trim()
             ? data.senderName.trim().slice(0, 48)
             : 'Viewer';
-        const senderRole: 'user' | 'model' = data.senderRole === 'model' ? 'model' : 'user';
+        const senderRole: 'user' | 'model' | 'admin' =
+          data.senderRole === 'admin' ? 'admin' : data.senderRole === 'model' ? 'model' : 'user';
 
         leaveCurrentRoom(ws);
 
@@ -1279,8 +1280,12 @@ async function startServer() {
           typeof data.senderName === 'string' && data.senderName.trim()
             ? data.senderName.trim().slice(0, 48)
             : meta?.senderName || 'Viewer';
-        const senderRole: 'user' | 'model' =
-          data.senderRole === 'model' || meta?.senderRole === 'model' ? 'model' : 'user';
+        const senderRole: 'user' | 'model' | 'admin' =
+          data.senderRole === 'admin' || meta?.senderRole === 'admin'
+            ? 'admin'
+            : data.senderRole === 'model' || meta?.senderRole === 'model'
+              ? 'model'
+              : 'user';
 
         const msgId =
           typeof data.id === 'string' && data.id.trim()

@@ -552,6 +552,8 @@ export default function App() {
   const [isUserRegisterModalOpen, setIsUserRegisterModalOpen] = useState(false);
   const [isModelRegisterModalOpen, setIsModelRegisterModalOpen] = useState(false);
   const [isModelDashboardOpen, setIsModelDashboardOpen] = useState(false);
+  const [isModelChatDrawerOpen, setIsModelChatDrawerOpen] = useState(false);
+  const [modelChatMessageCount, setModelChatMessageCount] = useState(0);
   const [isBuyTokensModalOpen, setIsBuyTokensModalOpen] = useState(false);
   const [isGiftDrawerOpen, setIsGiftDrawerOpen] = useState(false);
   const [privatePlayerSize, setPrivatePlayerSize] = useState<'small' | 'medium' | 'full'>('medium');
@@ -2217,6 +2219,43 @@ export default function App() {
       }
     } catch {}
   }, [loggedInModelId]);
+
+  // Keep audience message count fresh when a Model is logged in (even outside Model Studio)
+  useEffect(() => {
+    if (!loggedInModelId || maleUser.isRegistered) {
+      setModelChatMessageCount(0);
+      return;
+    }
+    const modelAcc = modelsList.find((m) => m.id === loggedInModelId);
+    if (!modelAcc) return;
+    const cleanedRoomId =
+      modelAcc.stageName
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'general';
+
+    let active = true;
+    const checkAudienceChatCount = async () => {
+      try {
+        const res = await fetch(`/api/live-chat/${encodeURIComponent(cleanedRoomId)}`);
+        const ctype = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.ok && ctype.includes('application/json')) {
+          const data = await res.json();
+          if (active && Array.isArray(data.messages)) {
+            setModelChatMessageCount(data.messages.length);
+          }
+        }
+      } catch {}
+    };
+
+    void checkAudienceChatCount();
+    const timer = window.setInterval(checkAudienceChatCount, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [loggedInModelId, maleUser.isRegistered, modelsList]);
 
   const isTrialLocked = !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn && freePreviewSecondsLeft <= 0;
 
@@ -4225,15 +4264,29 @@ export default function App() {
             <span className="hidden sm:inline">{isAdminLoggedIn ? 'Admin Free Watch ✅' : hasAvailVideoCall ? 'VIP Active ✅' : 'AVAIL VIDEO CALL'}</span>
           </button>
 
-          {/* REGISTER AS MODEL / GO LIVE (MODELS ONLY) */}
+          {/* REGISTER AS MODEL / GO LIVE & AUDIENCE CHAT (MODELS ONLY) */}
           {loggedInModelId && !maleUser.isRegistered ? (
-            <button 
-              onClick={handleOpenModelDashboard}
-              className="hidden lg:flex items-center gap-2 bg-[#1f2636] hover:bg-[#2a3348] text-amber-400 px-3.5 py-2 min-h-[40px] rounded-xl font-bold text-xs lg:text-sm border border-amber-500/40 transition-all whitespace-nowrap shrink-0"
-            >
-              <Radio className="w-4 h-4 text-red-500 animate-pulse shrink-0" />
-              <span>{isModelLiveBroadcast ? '🔴 LIVE NOW (Model)' : 'Go Live / Model Studio'}</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsModelChatDrawerOpen(true)}
+                className="flex items-center gap-1.5 bg-[#1b2234] hover:bg-[#253049] border border-pink-500/50 text-pink-200 px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl font-bold text-[11px] sm:text-xs shadow transition-all whitespace-nowrap cursor-pointer"
+                title="View & Reply to Audience, Users & Admin Live Chat"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-pink-400 shrink-0" />
+                <span className="hidden sm:inline">Audience Chat</span>
+                <span className="bg-pink-600 text-white text-[10px] font-black px-1.5 py-0.5 rounded-full tabular-nums">
+                  {modelChatMessageCount}
+                </span>
+              </button>
+              <button 
+                onClick={handleOpenModelDashboard}
+                className="hidden lg:flex items-center gap-2 bg-[#1f2636] hover:bg-[#2a3348] text-amber-400 px-3.5 py-2 min-h-[40px] rounded-xl font-bold text-xs lg:text-sm border border-amber-500/40 transition-all whitespace-nowrap shrink-0"
+              >
+                <Radio className="w-4 h-4 text-red-500 animate-pulse shrink-0" />
+                <span>{isModelLiveBroadcast ? '🔴 LIVE NOW (Model)' : 'Go Live / Model Studio'}</span>
+              </button>
+            </div>
           ) : !maleUser.isRegistered ? (
             <button 
               onClick={() => setIsModelRegisterModalOpen(true)}
@@ -6448,7 +6501,17 @@ export default function App() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {/* Remote Match Feed */}
                   <div className="relative aspect-video bg-[#0c1018] rounded-2xl overflow-hidden border border-pink-500/40 flex items-center justify-center">
-                    {randomMatch.avatar ? (
+                    {randomMatch.modelRef?.streamUrl ? (
+                      <HlsLivePlayer
+                        streamUrl={randomMatch.modelRef.streamUrl}
+                        fallbackImage={randomMatch.avatar || MODEL_ONLINE_PROMO_PIC}
+                        alt={randomMatch.name}
+                        muted={false}
+                        fitMode="cover"
+                        className="w-full h-full"
+                        audioButtonClassName="absolute top-2 right-2 z-30 flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/70 hover:bg-black/90 border border-white/20 text-white text-[10px] font-bold shadow cursor-pointer"
+                      />
+                    ) : randomMatch.avatar ? (
                       <img
                         src={randomMatch.avatar}
                         alt={randomMatch.name}
@@ -7185,15 +7248,15 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* LIVE CHAT WITH STREAM VIEWERS (Real-time WebSocket) */}
+                  {/* LIVE AUDIENCE, USERS & ADMIN CHAT (Prominent Top View for Model) */}
                   <LiveStreamChat
                     roomName={currentModel.stageName}
                     currentUserName={currentModel.stageName}
                     currentUserRole="model"
                     isAuthenticated={true}
-                    title={`Live Stream Chat — ${currentModel.stageName}`}
-                    subtitle="Chat live with users watching your stream or booking your 1-on-1 video call"
-                    compact
+                    title={`Live Audience, Users & Admin Chat — ${currentModel.stageName}`}
+                    subtitle="Nababasa mo rito lahat ng live messages & requests mula sa audience, users, at Admin"
+                    onMessagesCountChange={setModelChatMessageCount}
                   />
 
                   {/* UNLIMITED PHOTO ALBUM UPLOAD MANAGER */}
@@ -7261,6 +7324,52 @@ export default function App() {
             </div>
           </div>
         </div>
+        );
+      })()}
+
+      {/* 4B. MODEL AUDIENCE CHAT DRAWER (Accessible from Header anytime Model is logged in) */}
+      {isModelChatDrawerOpen && loggedInModelId && !maleUser.isRegistered && (() => {
+        const currentModel = modelsList.find(m => m.id === loggedInModelId);
+        if (!currentModel) return null;
+        return (
+          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+            <div className="bg-[#121620] border border-pink-500/45 rounded-2xl w-full max-w-xl h-[86dvh] flex flex-col overflow-hidden shadow-2xl">
+              <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#212635] bg-[#0f131c] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsModelChatDrawerOpen(false)}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" /> Back
+                </button>
+                <div className="text-center min-w-0">
+                  <h3 className="text-xs sm:text-sm font-black text-white truncate">
+                    Live Audience &amp; Admin Chat
+                  </h3>
+                  <p className="text-[10px] text-pink-300 truncate">{currentModel.stageName}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsModelChatDrawerOpen(false)}
+                  className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] cursor-pointer"
+                  aria-label="Close Chat"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 p-3 sm:p-4">
+                <LiveStreamChat
+                  roomName={currentModel.stageName}
+                  currentUserName={currentModel.stageName}
+                  currentUserRole="model"
+                  isAuthenticated={true}
+                  title={`Audience, Users & Admin — ${currentModel.stageName}`}
+                  subtitle="Nababasa at nasasagot mo rito lahat ng messages ng viewers at admin"
+                  onMessagesCountChange={setModelChatMessageCount}
+                />
+              </div>
+            </div>
+          </div>
         );
       })()}
 
@@ -8884,10 +8993,10 @@ export default function App() {
                           <LiveStreamChat
                             roomName={adminWatchModel.stageName}
                             currentUserName="Admin Edwin"
-                            currentUserRole="model"
+                            currentUserRole="admin"
                             isAuthenticated={true}
                             title={`Admin Live Chat — ${adminWatchModel.stageName}`}
-                            subtitle="Talk to models & users in real-time chat"
+                            subtitle="Talk to models & audience in real-time chat"
                             compact
                           />
                         </div>
@@ -9322,13 +9431,19 @@ export default function App() {
         const activeModelAccount = loggedInModelId
           ? modelsList.find(m => m.id === loggedInModelId)
           : null;
-        const chatRole: 'user' | 'model' = activeModelAccount ? 'model' : 'user';
+        const chatRole: 'user' | 'model' | 'admin' = activeModelAccount
+          ? 'model'
+          : isAdminLoggedIn
+          ? 'admin'
+          : 'user';
         const chatName = activeModelAccount
           ? activeModelAccount.stageName
-          : maleUser.isRegistered && maleUser.username
-            ? `@${maleUser.username}`
-            : '';
-        const isAuthed = Boolean(activeModelAccount || (maleUser.isRegistered && maleUser.username));
+          : isAdminLoggedIn
+            ? 'Admin Edwin'
+            : maleUser.isRegistered && maleUser.username
+              ? `@${maleUser.username}`
+              : '';
+        const isAuthed = Boolean(activeModelAccount || isAdminLoggedIn || (maleUser.isRegistered && maleUser.username));
 
         return (
           <SwipeableLiveViewer
@@ -9504,13 +9619,19 @@ export default function App() {
                   const activeModelAccount = loggedInModelId
                     ? modelsList.find(m => m.id === loggedInModelId)
                     : null;
-                  const chatRole: 'user' | 'model' = activeModelAccount ? 'model' : 'user';
+                  const chatRole: 'user' | 'model' | 'admin' = activeModelAccount
+                    ? 'model'
+                    : isAdminLoggedIn
+                    ? 'admin'
+                    : 'user';
                   const chatName = activeModelAccount
                     ? activeModelAccount.stageName
-                    : maleUser.isRegistered && maleUser.username
-                      ? `@${maleUser.username}`
-                      : '';
-                  const isAuthed = Boolean(activeModelAccount || (maleUser.isRegistered && maleUser.username));
+                    : isAdminLoggedIn
+                      ? 'Admin Edwin'
+                      : maleUser.isRegistered && maleUser.username
+                        ? `@${maleUser.username}`
+                        : '';
+                  const isAuthed = Boolean(activeModelAccount || isAdminLoggedIn || (maleUser.isRegistered && maleUser.username));
 
                   return (
                     <LiveStreamChat

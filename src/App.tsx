@@ -16,6 +16,12 @@ import { SwipeableLiveViewer } from './components/SwipeableLiveViewer';
 import { ChikasDatingPortal } from './components/ChikasDatingPortal';
 import { AdminThemeSelector } from './components/AdminThemeSelector';
 import {
+  NetflixBentoStage,
+  NetflixEditorialSplit,
+  NetflixHeroBillboard,
+  NetflixHorizontalRow,
+} from './components/NetflixCatalogSection';
+import {
   getSiteThemeById,
   LAYOUT_VARIANT_LABELS,
   SITE_DESIGN_THEMES,
@@ -643,7 +649,11 @@ export default function App() {
   const [adminActiveTab, setAdminActiveTab] = useState<AdminTab>('notifications');
   const [activeThemeId, setActiveThemeId] = useState<string>(() => {
     try {
-      return localStorage.getItem('chikas_site_theme_id') || SITE_DESIGN_THEMES[0].id;
+      const saved = localStorage.getItem('chikas_site_theme_id');
+      if (saved && SITE_DESIGN_THEMES.some((t) => t.id === saved)) {
+        return saved;
+      }
+      return SITE_DESIGN_THEMES[0].id;
     } catch {
       return SITE_DESIGN_THEMES[0].id;
     }
@@ -651,7 +661,10 @@ export default function App() {
   const [layoutOverride, setLayoutOverride] = useState<ThemeLayoutVariant | null>(() => {
     try {
       const saved = localStorage.getItem('chikas_site_layout_override');
-      return saved ? (saved as ThemeLayoutVariant) : null;
+      if (saved && saved in LAYOUT_VARIANT_LABELS) {
+        return saved as ThemeLayoutVariant;
+      }
+      return null;
     } catch {
       return null;
     }
@@ -2599,6 +2612,7 @@ export default function App() {
     root.style.setProperty('--theme-accent', c.accent);
     root.style.setProperty('--theme-accent2', c.accent2);
     root.style.setProperty('--theme-accent3', c.accent3);
+    root.style.setProperty('--theme-cta-text', c.ctaText);
     root.style.setProperty('--theme-cta-gradient', c.ctaGradient);
     root.style.setProperty('--theme-banner-gradient', c.bannerGradient);
     if (activeSiteTheme.mode === 'light') {
@@ -2633,7 +2647,7 @@ export default function App() {
         if (!localSaved && SITE_DESIGN_THEMES.some((t) => t.id === data.themeId)) {
           setActiveThemeId(data.themeId);
           setLayoutOverride(
-            typeof data.layoutOverride === 'string' && data.layoutOverride
+            typeof data.layoutOverride === 'string' && data.layoutOverride in LAYOUT_VARIANT_LABELS
               ? (data.layoutOverride as ThemeLayoutVariant)
               : null
           );
@@ -3997,7 +4011,7 @@ export default function App() {
       data-layout={effectiveSiteLayout}
       data-card-shape={activeSiteTheme.cardShape}
       data-font-style={activeSiteTheme.fontStyle}
-      className="min-h-[100dvh] w-full overflow-x-clip flex flex-col font-sans selection:bg-[#ff007f] selection:text-white"
+      className="min-h-[100dvh] w-full overflow-x-clip flex flex-col font-sans selection:bg-yellow-400 selection:text-black"
     >
       
       {/* IN-APP TOAST NOTIFICATION */}
@@ -4136,7 +4150,7 @@ export default function App() {
             <div className="flex flex-col min-w-0">
               <span className="text-sm sm:text-xl lg:text-2xl font-black tracking-tight flex items-center whitespace-nowrap">
                 <span className="text-white bg-slate-900 px-1.5 sm:px-2 py-0.5 rounded-l-lg border-y border-l border-slate-700">CHIKAS</span>
-                <span className="text-white bg-gradient-to-r from-[#ff007f] to-[#00a2ff] px-1.5 sm:px-2.5 py-0.5 rounded-r-lg shadow-sm">.PH</span>
+                <span className="theme-cta px-1.5 sm:px-2.5 py-0.5 rounded-r-lg shadow-sm font-black">.PH</span>
               </span>
               {isAdminLoggedIn ? (
                 <span className="text-[9px] sm:text-[10px] text-emerald-400 font-bold tracking-wider uppercase truncate flex items-center gap-1">
@@ -4250,7 +4264,7 @@ export default function App() {
             )}
             <button
               type="submit"
-              className="bg-gradient-to-r from-[#ff007f] to-[#ff3399] hover:from-[#e0006f] hover:to-[#e02888] text-white px-6 py-2.5 rounded-r-full font-semibold flex items-center justify-center transition-all shadow-md shadow-[#ff007f]/20 shrink-0 cursor-pointer"
+              className="theme-cta px-6 py-2.5 rounded-r-full font-black flex items-center justify-center transition-all shadow-md shrink-0 cursor-pointer hover:opacity-95"
             >
               <Search className="w-4 h-4" />
             </button>
@@ -4383,9 +4397,9 @@ export default function App() {
           {/* AVAIL VIDEO CALL */}
           <button 
             onClick={() => handleAvailVideoCall()}
-            className="flex items-center justify-center gap-1 sm:gap-2 bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-90 text-white px-2 sm:px-4 py-1.5 sm:py-2 min-h-[34px] sm:min-h-[40px] rounded-lg sm:rounded-xl font-bold text-[10px] sm:text-xs lg:text-sm shadow-lg shadow-pink-600/30 transition-all hover:scale-105 animate-pulse whitespace-nowrap shrink-0"
+            className="theme-cta flex items-center justify-center gap-1 sm:gap-2 hover:opacity-95 px-2 sm:px-4 py-1.5 sm:py-2 min-h-[34px] sm:min-h-[40px] rounded-lg sm:rounded-xl font-black text-[10px] sm:text-xs lg:text-sm shadow-lg transition-transform hover:scale-105 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Video className="w-3 h-3 sm:w-4 sm:h-4 fill-white shrink-0" />
+            <Video className="w-3 h-3 sm:w-4 sm:h-4 fill-current shrink-0" />
             <span className="sm:hidden">{isAdminLoggedIn ? 'FREE ✅' : hasAvailVideoCall ? 'VIP ✅' : 'CALL'}</span>
             <span className="hidden sm:inline">{isAdminLoggedIn ? 'Admin Free Watch ✅' : hasAvailVideoCall ? 'VIP Active ✅' : 'AVAIL VIDEO CALL'}</span>
           </button>
@@ -4432,10 +4446,10 @@ export default function App() {
                   setAdminActiveTab('themes');
                   setIsAdminDashboardOpen(true);
                 }}
-                className="flex items-center gap-1.5 bg-[#1b2234] hover:bg-[#26314a] border border-cyan-400/50 text-cyan-200 px-2.5 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl font-bold text-xs shadow transition-all whitespace-nowrap cursor-pointer"
-                title="Change Website Theme & Layout Design (20 UI/UX Presets)"
+                className="flex items-center gap-1.5 bg-[#1b1910] hover:bg-[#2a2515] border border-yellow-400/50 text-yellow-200 px-2.5 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl font-bold text-xs shadow transition-all whitespace-nowrap cursor-pointer"
+                title="Change Website Theme & Netflix Layout Design (20 Yellow Presets)"
               >
-                <Palette className="w-3.5 h-3.5 text-cyan-300" />
+                <Palette className="w-3.5 h-3.5 text-yellow-400" />
                 <span className="hidden xl:inline">Themes ({activeSiteTheme.number})</span>
               </button>
               <button
@@ -4829,6 +4843,13 @@ export default function App() {
           const showFreeLiveSection = selectedCategory !== '🔒 Private Model';
           const showPrivateSection = selectedCategory === '🔒 Private Model' || selectedCategory === 'All';
 
+          const cardAspectClass =
+            activeSiteTheme.cardAspect === 'poster'
+              ? 'aspect-[4/5]'
+              : activeSiteTheme.cardAspect === 'square'
+              ? 'aspect-square'
+              : 'aspect-video';
+
           const renderModelCard = (model: ModelAccount) => {
             const isOwnModelAccount = loggedInModelId === model.id;
             const hasFullFreeAccess = Boolean(loggedInModelId || isAdminLoggedIn);
@@ -4890,16 +4911,10 @@ export default function App() {
                     handleAvailVideoCall(model);
                   }
                 }}
-                className={`theme-card group rounded-xl overflow-hidden border transition-all shadow-lg flex flex-col cursor-pointer hover:scale-[1.01] min-w-0 ${
-                  isTrialCardLocked
-                    ? 'border-amber-500/45 hover:border-pink-500'
-                    : model.isPrivate
-                      ? 'border-purple-500/35 hover:border-pink-500'
-                      : 'hover:border-emerald-400'
-                }`}
+                className="theme-card group rounded-xl overflow-hidden border transition-all shadow-lg flex flex-col cursor-pointer hover:scale-[1.01] min-w-0"
               >
                 {/* Clean Model Photo Frame — ZERO buttons or badges covering the model */}
-                <div className="relative aspect-video bg-[#0b0e17] overflow-hidden flex items-center justify-center">
+                <div className={`relative ${cardAspectClass} bg-[#0b0e17] overflow-hidden flex items-center justify-center`}>
                   {model.profilePic ? (
                     <img
                       src={model.profilePic}
@@ -4911,7 +4926,7 @@ export default function App() {
                     />
                   ) : (
                     <div className="flex flex-col items-center justify-center text-slate-400 p-2 text-center">
-                      <User className="w-8 h-8 text-pink-400 mb-1" />
+                      <User className="w-8 h-8 theme-accent-text mb-1" />
                       <span className="text-[9px] text-slate-400">No Photo Yet</span>
                     </div>
                   )}
@@ -4935,7 +4950,7 @@ export default function App() {
                               ? 'bg-rose-900/95 text-amber-200 border border-amber-400/50'
                               : model.isPrivate
                                 ? 'bg-purple-900/95 text-purple-200 border border-purple-500/40'
-                                : 'bg-emerald-900/95 text-emerald-200 border border-emerald-500/40'
+                                : 'bg-yellow-500/20 text-yellow-300 border border-yellow-400/45'
                         }`}>
                           {isAdminLoggedIn
                             ? 'Admin Free'
@@ -4948,52 +4963,52 @@ export default function App() {
                                   : 'Free Live'}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0 text-slate-300 font-bold tabular-nums">
+                      <div className="flex items-center gap-1 shrink-0 theme-muted font-bold tabular-nums">
                         {model.countryCode && (
-                          <span className="uppercase text-[9px] text-slate-400">{model.countryCode}</span>
+                          <span className="uppercase text-[9px]">{model.countryCode}</span>
                         )}
-                        <span className="text-cyan-300">👁️ {displayViewers.toLocaleString()}</span>
+                        <span className="theme-accent-text">{displayViewers.toLocaleString()}</span>
                       </div>
                     </div>
 
                     {/* Model Name & Subtitle */}
                     <div className="min-w-0">
-                      <h4 className="font-bold text-white text-xs sm:text-sm truncate">
+                      <h4 className="font-bold text-xs sm:text-sm truncate">
                         {model.stageName}
                       </h4>
-                      <span className="theme-card-sub text-[10px] text-pink-400 block truncate">
+                      <span className="theme-card-sub text-[10px] block truncate">
                         {isAdminLoggedIn
-                          ? 'Admin Free Watch • Walang Bayad'
+                          ? 'Admin Free Watch · Walang Bayad'
                           : model.isPrivate
-                            ? '15M/₱150 • 1H/₱500 + 1D Free'
+                            ? '15M/₱150 · 1H/₱500 + 1D Free'
                             : isTrialCardLocked
                               ? 'Avail for 1-Day Free Live'
                               : hasAvailVideoCall && !loggedInModelId
                                 ? '1-Day Free Live Active'
-                                : 'FREE 15s • Gift Tokens 🪙'}
+                                : 'FREE 15s · Gift Tokens'}
                       </span>
                     </div>
                   </div>
 
                   {isOwnModelAccount ? (
-                    <button type="button" className="w-full bg-amber-500 hover:bg-amber-400 text-black px-2.5 py-1.5 rounded-lg text-[11px] font-bold">
+                    <button type="button" className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black">
                       My Account
                     </button>
                   ) : hasFullFreeAccess ? (
-                    <button type="button" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1.5 rounded-lg text-[11px] font-bold shadow">
+                    <button type="button" className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow">
                       {isAdminLoggedIn ? 'Watch Free' : model.isPrivate ? 'Watch VIP' : 'Watch Live'}
                     </button>
                   ) : model.isPrivate ? (
-                    <button type="button" className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-bold shadow text-white ${hasAvailVideoCall ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-pink-600 hover:bg-pink-500'}`}>
+                    <button type="button" className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow ${hasAvailVideoCall ? 'theme-cta' : 'bg-pink-600 hover:bg-pink-500 text-white'}`}>
                       {hasAvailVideoCall ? 'Watch VIP' : 'Avail VIP'}
                     </button>
                   ) : isTrialCardLocked ? (
-                    <button type="button" className="w-full bg-gradient-to-r from-amber-500 to-pink-600 hover:opacity-95 text-white px-2.5 py-1.5 rounded-lg text-[11px] font-bold shadow flex items-center justify-center gap-1">
+                    <button type="button" className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow flex items-center justify-center gap-1">
                       <Lock className="w-3 h-3 shrink-0" />
                       <span>Unlock</span>
                     </button>
                   ) : (
-                    <button type="button" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1.5 rounded-lg text-[11px] font-bold shadow flex items-center justify-center gap-1">
+                    <button type="button" className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow flex items-center justify-center gap-1">
                       Watch Free
                     </button>
                   )}
@@ -5012,376 +5027,380 @@ export default function App() {
           const spotlightLead = freeLiveModels[0] || privateVipModels[0] || null;
           const secondarySpotlight = freeLiveModels[1] || privateVipModels[1] || null;
 
-          const openCatalogModel = (target: ModelAccount) => {
+          const openCatalogModel = (target: { id: string; stageName: string; realName: string; profilePic?: string; streamUrl?: string; isOnline: boolean; isPrivate?: boolean; isExternalApi?: boolean; viewersCount?: number }) => {
+            const fullTarget: ModelAccount =
+              [...modelsList, ...externalModelsList].find((m) => m.id === target.id) || {
+                id: target.id,
+                stageName: target.stageName,
+                realName: target.realName,
+                profilePic: target.profilePic || '',
+                streamUrl: target.streamUrl,
+                isOnline: target.isOnline,
+                isPrivate: target.isPrivate,
+                isExternalApi: target.isExternalApi,
+                viewersCount: target.viewersCount,
+                password: '',
+                gcashNumber: '',
+                age: 21,
+                balance: 0,
+                isUpgraded: false,
+                status: 'Active',
+                album: [],
+                withdrawalRequests: [],
+              };
+
             const matched =
-              videoByCreatorMap.get(target.stageName.toLowerCase()) ||
-              videoByCreatorMap.get(target.realName.toLowerCase());
+              videoByCreatorMap.get(fullTarget.stageName.toLowerCase()) ||
+              videoByCreatorMap.get(fullTarget.realName.toLowerCase());
             if (isAdminLoggedIn || loggedInModelId) {
               if (matched) {
-                openModelStream(matched, target);
+                openModelStream(matched, fullTarget);
               } else {
                 setActiveVideo({
-                  id: target.isExternalApi ? target.id : `model_stream_${target.id}`,
-                  title: target.isPrivate ? `🔒 [PRIVATE LIVE] ${target.stageName}` : `🔴 [FREE LIVE] ${target.stageName}`,
-                  creator: target.stageName,
-                  views: (target.viewersCount || 1200).toLocaleString(),
-                  timeAgo: target.isOnline ? 'Live Now' : 'Offline',
-                  duration: target.isOnline ? 'LIVE' : 'OFFLINE',
-                  category: target.isPrivate ? 'Private Model' : 'Live Model',
-                  thumbnail: target.profilePic || MODEL_ONLINE_PROMO_PIC,
-                  avatar: target.profilePic || MODEL_ONLINE_PROMO_PIC,
+                  id: fullTarget.isExternalApi ? fullTarget.id : `model_stream_${fullTarget.id}`,
+                  title: fullTarget.isPrivate ? `🔒 [PRIVATE LIVE] ${fullTarget.stageName}` : `🔴 [FREE LIVE] ${fullTarget.stageName}`,
+                  creator: fullTarget.stageName,
+                  views: (fullTarget.viewersCount || 1200).toLocaleString(),
+                  timeAgo: fullTarget.isOnline ? 'Live Now' : 'Offline',
+                  duration: fullTarget.isOnline ? 'LIVE' : 'OFFLINE',
+                  category: fullTarget.isPrivate ? 'Private Model' : 'Live Model',
+                  thumbnail: fullTarget.profilePic || MODEL_ONLINE_PROMO_PIC,
+                  avatar: fullTarget.profilePic || MODEL_ONLINE_PROMO_PIC,
                   likes: '1.8K',
                   isVerified: true,
                   isHot: true,
                   isLiveModel: true,
-                  isPrivateModel: Boolean(target.isPrivate),
-                  streamUrl: target.streamUrl,
-                  description: `${target.stageName} Live Broadcast`,
+                  isPrivateModel: Boolean(fullTarget.isPrivate),
+                  streamUrl: fullTarget.streamUrl,
+                  description: `${fullTarget.stageName} Live Broadcast`,
                 });
               }
               return;
             }
-            if (target.isPrivate && !hasAvailVideoCall) {
-              handleAvailVideoCall(target);
+            if (fullTarget.isPrivate && !hasAvailVideoCall) {
+              handleAvailVideoCall(fullTarget);
             } else if (isTrialLocked) {
-              setLockedTargetModel(target);
+              setLockedTargetModel(fullTarget);
               setIsPreviewLockedModalOpen(true);
             } else if (matched) {
-              openModelStream(matched, target);
+              openModelStream(matched, fullTarget);
             } else {
-              handleAvailVideoCall(target);
+              handleAvailVideoCall(fullTarget);
             }
           };
 
+          const top10Models = freeLiveModels.slice(0, 10);
+          const trendingStripModels = freeLiveModels.slice(0, 20);
+          const pinaySpotlightModels = freeLiveModels
+            .filter(
+              (m) =>
+                m.countryCode?.toLowerCase() === 'ph' ||
+                m.stageName.toLowerCase().includes('pinay') ||
+                m.realName.toLowerCase().includes('pinay') ||
+                (m.tags || []).some((t) => t.toLowerCase().includes('pinay'))
+            )
+            .slice(0, 18);
+          const asianSpotlightModels = freeLiveModels
+            .filter(
+              (m) =>
+                ['jp', 'kr', 'th', 'vn', 'id'].includes((m.countryCode || '').toLowerCase()) ||
+                (m.tags || []).some((t) =>
+                  ['asian', 'japanese', 'korean', 'thai', 'vietnamese'].includes(t.toLowerCase())
+                )
+            )
+            .slice(0, 18);
+
+          const filterToolbarBlock = (
+            <div className="flex flex-col gap-3 border-b pb-3.5" style={{ borderColor: 'var(--theme-border)' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="theme-cta text-[11px] sm:text-xs font-black px-2.5 sm:px-3 py-1 rounded-full truncate tabular-nums">
+                    {(externalModelsTotal > 0 ? externalModelsTotal : simulatedLiveCount).toLocaleString()} Models Live Now
+                  </span>
+                  {isAdminLoggedIn ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-yellow-500/15 border border-yellow-400/50 text-yellow-200 px-2.5 py-1 rounded-full">
+                      <Unlock className="w-3 h-3 text-yellow-300" />
+                      <span>Admin Free Access · Libre Lahat ng Models</span>
+                    </span>
+                  ) : loggedInModelId ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-yellow-500/15 border border-yellow-400/40 text-yellow-200 px-2.5 py-1 rounded-full">
+                      <Unlock className="w-3 h-3 text-yellow-300" />
+                      <span>Model Access · Kita Lahat ng Kapwa Models</span>
+                    </span>
+                  ) : hasAvailVideoCall ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2.5 py-1 rounded-full tabular-nums">
+                      <Unlock className="w-3 h-3" />
+                      <span>
+                        1-Day Free Live Active
+                        {vipExpiresAt ? ` (${Math.max(1, Math.ceil((vipExpiresAt - Date.now()) / 3600000))}h left)` : ''}
+                      </span>
+                    </span>
+                  ) : isTrialLocked ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsPreviewLockedModalOpen(true)}
+                      className="inline-flex items-center gap-1 text-[11px] font-black bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 px-2.5 py-1 rounded-full cursor-pointer transition-colors"
+                    >
+                      <Lock className="w-3 h-3" />
+                      <span>Live Locked · Avail 1-Day Pass</span>
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-black bg-amber-500/15 border border-amber-500/40 text-amber-300 px-2.5 py-1 rounded-full tabular-nums">
+                      <Clock className="w-3 h-3" />
+                      <span>Free Live Timer: {freePreviewSecondsLeft}s</span>
+                    </span>
+                  )}
+                  {isSyncingAllModels && syncAllProgress ? (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-yellow-500/15 border border-yellow-400/40 text-yellow-200 px-2.5 py-1 rounded-full tabular-nums">
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                      <span>Syncing All Models: {syncAllProgress.synced.toLocaleString()} / {syncAllProgress.total.toLocaleString()}...</span>
+                    </span>
+                  ) : externalModelsList.length > 0 ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold theme-surface border px-2.5 py-1 rounded-full tabular-nums">
+                      <CheckCircle className="w-3 h-3 theme-accent-text" />
+                      <span>{externalModelsList.length.toLocaleString()} Live Models Synced</span>
+                    </span>
+                  ) : null}
+                  {activeSmartSearchLabel && (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-yellow-500/20 border border-yellow-400/50 text-yellow-200 px-2.5 py-1 rounded-full">
+                      <span>Showing: {activeSmartSearchLabel}</span>
+                      <button
+                        type="button"
+                        onClick={() => applySmartSearchOrFilter('')}
+                        className="hover:text-white cursor-pointer"
+                        title="Reset filter"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  )}
+                </div>
+                <button
+                  onClick={handleOpenRandomCall}
+                  className="theme-cta flex items-center gap-2 hover:opacity-95 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-black shadow-md transition-all shrink-0 cursor-pointer"
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                  <span>Random Video Call</span>
+                </button>
+              </div>
+
+              {/* DICTIONARY FILTER BAR POWERED BY /api/external-dicts */}
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { label: '🌍 All Live', query: '' },
+                  { label: '🇵🇭 Pinay', query: 'pinay' },
+                  { label: '🇯🇵 Japanese', query: 'japanese' },
+                  { label: '🇰🇷 Korean', query: 'korean' },
+                  { label: '🇹🇭 Thai', query: 'thai' },
+                  { label: '🇻🇳 Vietnam', query: 'vietnam' },
+                  { label: '🇺🇸 USA', query: 'usa' },
+                  { label: '💃 Latina', query: 'latina' }
+                ].map(chip => {
+                  const isChipActive =
+                    (!chip.query && !externalApiConfig.modelsCountry && !externalApiConfig.tag && !externalApiConfig.profileEthnicity) ||
+                    (chip.query && searchQuery.trim().toLowerCase() === chip.query);
+                  return (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => {
+                        if (!chip.query) {
+                          setSearchQuery('');
+                          setActiveSmartSearchLabel('');
+                          const resetCfg = { ...externalApiConfig, modelsCountry: '', tag: '', profileEthnicity: '' };
+                          setExternalApiConfig(resetCfg);
+                          try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(resetCfg)); } catch {}
+                          void syncAllExternalModels(resetCfg);
+                        } else {
+                          applySmartSearchOrFilter(chip.query);
+                        }
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        isChipActive
+                          ? 'theme-cta shadow font-black'
+                          : 'theme-surface border hover:opacity-90'
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  );
+                })}
+
+                <select
+                  value={externalApiConfig.modelsCountry}
+                  onChange={(e) => {
+                    const nextCountry = e.target.value;
+                    setActiveSmartSearchLabel(nextCountry ? formatCountryLabel(nextCountry) : '');
+                    const nextCfg = { ...externalApiConfig, modelsCountry: nextCountry, tag: '' };
+                    setExternalApiConfig(nextCfg);
+                    try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(nextCfg)); } catch {}
+                    if (!nextCountry) {
+                      void syncAllExternalModels(nextCfg);
+                    } else {
+                      void fetchExternalLiveModels(nextCfg, { offsetOverride: 0 });
+                    }
+                  }}
+                  className="theme-input bg-[#151a27] border border-[#273044] text-slate-200 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg focus:outline-none max-w-full sm:max-w-[180px] min-w-0"
+                  title="Filter Live Feed by Country (from API Dicts)"
+                >
+                  <option value="">🌍 Country: All ({externalDicts.country.length})</option>
+                  {['ph', 'jp', 'kr', 'th', 'vn', 'id', 'us', 'co', 'ro', 'ru', 'ua', 'br', 'es', 'gb', ...externalDicts.country.filter(c => !['ph', 'jp', 'kr', 'th', 'vn', 'id', 'us', 'co', 'ro', 'ru', 'ua', 'br', 'es', 'gb'].includes(c))].map(code => (
+                    <option key={code} value={code}>
+                      {formatCountryLabel(code)}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={externalApiConfig.profileEthnicity}
+                  onChange={(e) => {
+                    const nextEth = e.target.value;
+                    setActiveSmartSearchLabel(nextEth ? `${formatDictTokenLabel(nextEth, 'ethnicity')}` : '');
+                    const nextCfg = { ...externalApiConfig, profileEthnicity: nextEth, tag: '' };
+                    setExternalApiConfig(nextCfg);
+                    try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(nextCfg)); } catch {}
+                    void fetchExternalLiveModels(nextCfg, { offsetOverride: 0 });
+                  }}
+                  className="theme-input bg-[#151a27] border border-[#273044] text-slate-200 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg focus:outline-none max-w-full min-w-0"
+                  title="Filter by Ethnicity"
+                >
+                  <option value="">Ethnicity: All</option>
+                  {externalDicts.profileEthnicity.map(eth => (
+                    <option key={eth} value={eth}>
+                      {formatDictTokenLabel(eth, 'ethnicity')}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={externalApiConfig.sortBy}
+                  onChange={(e) => {
+                    const nextSort = e.target.value;
+                    const nextCfg = { ...externalApiConfig, sortBy: nextSort };
+                    setExternalApiConfig(nextCfg);
+                    try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(nextCfg)); } catch {}
+                    void syncAllExternalModels(nextCfg);
+                  }}
+                  className="theme-input bg-[#151a27] border border-[#273044] text-slate-200 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg focus:outline-none max-w-full min-w-0"
+                  title="Sort Live Models"
+                >
+                  <option value="">📊 Sort: Default</option>
+                  {externalDicts.sortBy.map(s => (
+                    <option key={s} value={s}>
+                      {formatDictTokenLabel(s, '')}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => void syncAllExternalModels()}
+                  disabled={isSyncingAllModels}
+                  className="theme-cta flex items-center gap-1.5 hover:opacity-95 px-3 py-1.5 rounded-lg text-[11px] font-black transition-colors disabled:opacity-60 cursor-pointer shadow"
+                  title="Sync ALL live models so you can scroll & search anyone"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isSyncingAllModels ? 'animate-spin' : ''}`} />
+                  <span>{isSyncingAllModels ? 'Syncing All...' : 'Sync All Models'}</span>
+                </button>
+              </div>
+            </div>
+          );
+
           const catalogSectionContent = (
             <section className="space-y-6 min-w-0">
-              {/* LAYOUT-SPECIFIC SHOWCASE TOP STAGE (Hero Spotlight / Bento / Masonry Editorial / Cinema Wide) */}
-              {effectiveSiteLayout === 'hero-spotlight' && spotlightLead && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-                  <div
-                    onClick={() => openCatalogModel(spotlightLead)}
-                    className="lg:col-span-7 theme-card rounded-2xl overflow-hidden border cursor-pointer group flex flex-col min-w-0"
-                  >
-                    <div className="aspect-video bg-black overflow-hidden">
-                      <img
-                        src={spotlightLead.profilePic || MODEL_ONLINE_PROMO_PIC}
-                        alt={spotlightLead.stageName}
-                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
-                        referrerPolicy="no-referrer"
-                      />
-                    </div>
-                    <div className="p-4 flex flex-wrap items-center justify-between gap-3 min-w-0">
-                      <div className="space-y-1 min-w-0">
-                        <span className="text-[11px] font-black uppercase tracking-wider text-pink-400 block">
-                          Featured Live Spotlight · {activeSiteTheme.name}
-                        </span>
-                        <h2 className="theme-heading text-xl sm:text-2xl font-black text-white truncate">
-                          {spotlightLead.stageName}
-                        </h2>
-                        <p className="theme-card-sub text-xs text-slate-300">
-                          {(spotlightLead.viewersCount || 1280).toLocaleString()} watching now · Tap to enter live room
-                        </p>
-                      </div>
-                      <span className="theme-cta px-4 py-2.5 rounded-xl text-xs font-black shadow-lg shrink-0">
-                        {isAdminLoggedIn ? 'Watch Free' : 'Watch Live Now'}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="lg:col-span-5 theme-banner rounded-2xl border p-5 flex flex-col justify-between gap-4 min-w-0">
-                    <div className="space-y-2 min-w-0">
-                      <span className="text-[11px] font-black uppercase tracking-wider text-amber-400 block">
-                        VIP Private Video Call · 1-Day Free Live
-                      </span>
-                      <h3 className="theme-heading text-xl sm:text-2xl font-black [text-wrap:balance]">
-                        15 Mins (₱150) or 1 Hour Private Solo (₱500)
-                      </h3>
-                      <p className="theme-muted text-xs leading-relaxed">
-                        Unlock all private &amp; live models with full audio, live chat, and token gifting across {activeSiteTheme.layoutLabel}.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleAvailVideoCall()}
-                        className="theme-cta px-5 py-3 rounded-xl text-xs font-black shadow-lg cursor-pointer"
-                      >
-                        {isAdminLoggedIn ? 'Admin Free Watch' : hasAvailVideoCall ? 'Start VIP Call' : 'Avail Private Call'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleOpenRandomCall}
-                        className="theme-surface border px-4 py-3 rounded-xl text-xs font-bold cursor-pointer"
-                      >
-                        Random Call
-                      </button>
-                    </div>
-                  </div>
-                </div>
+              {/* 1. NETFLIX-STYLE TOP STAGE BY ACTIVE LAYOUT ARCHITECTURE */}
+              {effectiveSiteLayout === 'netflix-rows' && spotlightLead && (
+                <NetflixHeroBillboard
+                  leadModel={spotlightLead}
+                  switcherModels={freeLiveModels.slice(0, 4)}
+                  theme={activeSiteTheme}
+                  isAdminLoggedIn={isAdminLoggedIn}
+                  hasAvailVideoCall={hasAvailVideoCall}
+                  fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                  onWatchModel={openCatalogModel}
+                  onAvailVideoCall={(m) => handleAvailVideoCall(m ? freeLiveModels.find(x => x.id === m.id) || privateVipModels.find(x => x.id === m.id) : undefined)}
+                  onOpenRandomCall={handleOpenRandomCall}
+                />
               )}
 
-              {effectiveSiteLayout === 'masonry-editorial' && spotlightLead && secondarySpotlight && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {[spotlightLead, secondarySpotlight].map((spot, idx) => (
-                    <div
-                      key={spot.id}
-                      onClick={() => openCatalogModel(spot)}
-                      className="theme-card overflow-hidden border cursor-pointer group flex flex-col min-w-0"
-                    >
-                      <div className="aspect-video bg-black overflow-hidden">
-                        <img
-                          src={spot.profilePic || MODEL_ONLINE_PROMO_PIC}
-                          alt={spot.stageName}
-                          className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
-                          referrerPolicy="no-referrer"
-                        />
-                      </div>
-                      <div className="p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2 min-w-0">
-                        <div className="min-w-0">
-                          <span className="text-[11px] font-bold text-amber-400 block truncate">
-                            0{idx + 1}. Editorial Feature · {spot.countryCode || 'PH'}
-                          </span>
-                          <h3 className="theme-heading text-lg sm:text-xl font-black text-white truncate">
-                            {spot.stageName}
-                          </h3>
-                        </div>
-                        <span className="theme-cta px-3.5 py-2 rounded-lg text-xs font-black shrink-0">
-                          Watch Live
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              {effectiveSiteLayout === 'netflix-top10' && (
+                <>
+                  <NetflixHorizontalRow
+                    title="Top 10 Live Models Today"
+                    badgeText="TOP 10"
+                    subtitle="Most watched streams on CHIKAS.PH right now"
+                    models={top10Models}
+                    cardAspect={activeSiteTheme.cardAspect}
+                    rankedTop10
+                    isAdminLoggedIn={isAdminLoggedIn}
+                    loggedInModelId={loggedInModelId}
+                    hasAvailVideoCall={hasAvailVideoCall}
+                    isTrialLocked={isTrialLocked}
+                    fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                    onSelectModel={openCatalogModel}
+                  />
+                  {spotlightLead && secondarySpotlight && (
+                    <NetflixEditorialSplit
+                      spotlights={[spotlightLead, secondarySpotlight]}
+                      fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                      onSelectModel={openCatalogModel}
+                    />
+                  )}
+                </>
               )}
 
-              {effectiveSiteLayout === 'cinema-wide' && freeLiveModels.length > 0 && (
-                <div className="space-y-2.5 min-w-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="theme-heading text-base sm:text-lg font-black">
-                      Cinema Widescreen Live Strip
-                    </h2>
-                    <span className="theme-muted text-xs">Swipe horizontally to preview</span>
-                  </div>
-                  <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-none">
-                    {freeLiveModels.slice(0, 10).map((m) => (
-                      <div
-                        key={`cinema_${m.id}`}
-                        onClick={() => openCatalogModel(m)}
-                        className="theme-card w-60 sm:w-80 shrink-0 overflow-hidden border cursor-pointer group flex flex-col"
-                      >
-                        <div className="aspect-video bg-black overflow-hidden">
-                          <img
-                            src={m.profilePic || MODEL_ONLINE_PROMO_PIC}
-                            alt={m.stageName}
-                            className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
-                            referrerPolicy="no-referrer"
-                          />
-                        </div>
-                        <div className="px-3 py-2 flex items-center justify-between gap-2">
-                          <span className="text-xs font-black text-white truncate">{m.stageName}</span>
-                          <span className="text-[10px] font-bold text-emerald-400 shrink-0 tabular-nums">
-                            {(m.viewersCount || 450).toLocaleString()} live
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+              {effectiveSiteLayout === 'netflix-rail' && spotlightLead && (
+                <NetflixHeroBillboard
+                  leadModel={spotlightLead}
+                  switcherModels={freeLiveModels.slice(0, 4)}
+                  theme={activeSiteTheme}
+                  isAdminLoggedIn={isAdminLoggedIn}
+                  hasAvailVideoCall={hasAvailVideoCall}
+                  fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                  onWatchModel={openCatalogModel}
+                  onAvailVideoCall={(m) => handleAvailVideoCall(m ? freeLiveModels.find(x => x.id === m.id) || privateVipModels.find(x => x.id === m.id) : undefined)}
+                  onOpenRandomCall={handleOpenRandomCall}
+                />
               )}
 
-              <div className="flex flex-col gap-3 border-b pb-3.5" style={{ borderColor: 'var(--theme-border)' }}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <div className="w-3 h-3 rounded-full bg-red-600 animate-pulse shrink-0"></div>
-                    <span className="text-[11px] sm:text-xs text-emerald-400 font-bold bg-emerald-500/10 px-2.5 sm:px-3 py-1 rounded-full border border-emerald-500/30 truncate tabular-nums">
-                      {(externalModelsTotal > 0 ? externalModelsTotal : simulatedLiveCount).toLocaleString()} Models Broadcasting Live
-                    </span>
-                    {isAdminLoggedIn ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-pink-500/20 border border-pink-400/50 text-pink-200 px-2.5 py-1 rounded-full">
-                        <Unlock className="w-3 h-3 text-emerald-300" />
-                        <span>Admin Free Access · Libre Panoorin Lahat ng Models</span>
-                      </span>
-                    ) : loggedInModelId ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-pink-500/15 border border-pink-500/40 text-pink-200 px-2.5 py-1 rounded-full">
-                        <Unlock className="w-3 h-3 text-emerald-300" />
-                        <span>Model Access · Kita Lahat ng Kapwa Models (Walang Oras)</span>
-                      </span>
-                    ) : hasAvailVideoCall ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2.5 py-1 rounded-full tabular-nums">
-                        <Unlock className="w-3 h-3" />
-                        <span>
-                          1-Day Free Live Active
-                          {vipExpiresAt ? ` (${Math.max(1, Math.ceil((vipExpiresAt - Date.now()) / 3600000))}h left)` : ''}
-                        </span>
-                      </span>
-                    ) : isTrialLocked ? (
-                      <button
-                        type="button"
-                        onClick={() => setIsPreviewLockedModalOpen(true)}
-                        className="inline-flex items-center gap-1 text-[11px] font-black bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 px-2.5 py-1 rounded-full cursor-pointer transition-colors"
-                      >
-                        <Lock className="w-3 h-3" />
-                        <span>Live Locked · Avail for 1-Day Free Live</span>
-                      </button>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-black bg-amber-500/15 border border-amber-500/40 text-amber-300 px-2.5 py-1 rounded-full tabular-nums">
-                        <Clock className="w-3 h-3" />
-                        <span>Free Live Timer: {freePreviewSecondsLeft}s</span>
-                      </span>
-                    )}
-                    {isSyncingAllModels && syncAllProgress ? (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 px-2.5 py-1 rounded-full tabular-nums">
-                        <RefreshCw className="w-3 h-3 animate-spin" />
-                        <span>Syncing All Models: {syncAllProgress.synced.toLocaleString()} / {syncAllProgress.total.toLocaleString()}...</span>
-                      </span>
-                    ) : externalModelsList.length > 0 ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 px-2.5 py-1 rounded-full tabular-nums">
-                        <CheckCircle className="w-3 h-3" />
-                        <span>{externalModelsList.length.toLocaleString()} Live Models Synced</span>
-                      </span>
-                    ) : null}
-                    {activeSmartSearchLabel && (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-pink-500/20 border border-pink-500/40 text-pink-200 px-2.5 py-1 rounded-full">
-                        <span>Showing: {activeSmartSearchLabel}</span>
-                        <button
-                          type="button"
-                          onClick={() => applySmartSearchOrFilter('')}
-                          className="hover:text-white cursor-pointer"
-                          title="Reset filter"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    onClick={handleOpenRandomCall}
-                    className="flex items-center gap-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:opacity-95 text-white px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-extrabold shadow-md shadow-cyan-500/20 transition-all shrink-0"
-                  >
-                    <Shuffle className="w-3.5 h-3.5" />
-                    <span>Random Video Call</span>
-                  </button>
-                </div>
+              {effectiveSiteLayout === 'netflix-bento' && spotlightLead && (
+                <NetflixBentoStage
+                  spotlightLead={spotlightLead}
+                  miniFeatures={freeLiveModels.slice(1, 3)}
+                  isAdminLoggedIn={isAdminLoggedIn}
+                  hasAvailVideoCall={hasAvailVideoCall}
+                  fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                  onSelectModel={openCatalogModel}
+                  onAvailVideoCall={(m) => handleAvailVideoCall(m ? freeLiveModels.find(x => x.id === m.id) || privateVipModels.find(x => x.id === m.id) : undefined)}
+                />
+              )}
 
-                {/* DICTIONARY FILTER BAR POWERED BY /api/external-dicts */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {[
-                    { label: '🌍 All Live', query: '' },
-                    { label: '🇵🇭 Pinay', query: 'pinay' },
-                    { label: '🇯🇵 Japanese', query: 'japanese' },
-                    { label: '🇰🇷 Korean', query: 'korean' },
-                    { label: '🇹🇭 Thai', query: 'thai' },
-                    { label: '🇻🇳 Vietnam', query: 'vietnam' },
-                    { label: '🇺🇸 USA', query: 'usa' },
-                    { label: '💃 Latina', query: 'latina' }
-                  ].map(chip => {
-                    const isChipActive =
-                      (!chip.query && !externalApiConfig.modelsCountry && !externalApiConfig.tag && !externalApiConfig.profileEthnicity) ||
-                      (chip.query && searchQuery.trim().toLowerCase() === chip.query);
-                    return (
-                      <button
-                        key={chip.label}
-                        type="button"
-                        onClick={() => {
-                          if (!chip.query) {
-                            setSearchQuery('');
-                            setActiveSmartSearchLabel('');
-                            const resetCfg = { ...externalApiConfig, modelsCountry: '', tag: '', profileEthnicity: '' };
-                            setExternalApiConfig(resetCfg);
-                            try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(resetCfg)); } catch {}
-                            void syncAllExternalModels(resetCfg);
-                          } else {
-                            applySmartSearchOrFilter(chip.query);
-                          }
-                        }}
-                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
-                          isChipActive
-                            ? 'theme-cta shadow'
-                            : 'theme-surface border hover:opacity-90'
-                        }`}
-                      >
-                        {chip.label}
-                      </button>
-                    );
-                  })}
+              {effectiveSiteLayout === 'netflix-editorial' && spotlightLead && secondarySpotlight && (
+                <NetflixEditorialSplit
+                  spotlights={[spotlightLead, secondarySpotlight]}
+                  fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                  onSelectModel={openCatalogModel}
+                />
+              )}
 
-                  <select
-                    value={externalApiConfig.modelsCountry}
-                    onChange={(e) => {
-                      const nextCountry = e.target.value;
-                      setActiveSmartSearchLabel(nextCountry ? formatCountryLabel(nextCountry) : '');
-                      const nextCfg = { ...externalApiConfig, modelsCountry: nextCountry, tag: '' };
-                      setExternalApiConfig(nextCfg);
-                      try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(nextCfg)); } catch {}
-                      if (!nextCountry) {
-                        void syncAllExternalModels(nextCfg);
-                      } else {
-                        void fetchExternalLiveModels(nextCfg, { offsetOverride: 0 });
-                      }
-                    }}
-                    className="theme-input bg-[#151a27] border border-[#273044] text-slate-200 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg focus:outline-none focus:border-pink-500 max-w-full sm:max-w-[180px] min-w-0"
-                    title="Filter Live Feed by Country (from API Dicts)"
-                  >
-                    <option value="">🌍 Country: All ({externalDicts.country.length})</option>
-                    {['ph', 'jp', 'kr', 'th', 'vn', 'id', 'us', 'co', 'ro', 'ru', 'ua', 'br', 'es', 'gb', ...externalDicts.country.filter(c => !['ph', 'jp', 'kr', 'th', 'vn', 'id', 'us', 'co', 'ro', 'ru', 'ua', 'br', 'es', 'gb'].includes(c))].map(code => (
-                      <option key={code} value={code}>
-                        {formatCountryLabel(code)}
-                      </option>
-                    ))}
-                  </select>
+              {effectiveSiteLayout === 'netflix-grid' && top10Models.length > 0 && (
+                <NetflixHorizontalRow
+                  title="Trending Live Quick Watch"
+                  badgeText="LIVE NOW"
+                  models={top10Models}
+                  cardAspect={activeSiteTheme.cardAspect}
+                  rankedTop10
+                  isAdminLoggedIn={isAdminLoggedIn}
+                  loggedInModelId={loggedInModelId}
+                  hasAvailVideoCall={hasAvailVideoCall}
+                  isTrialLocked={isTrialLocked}
+                  fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                  onSelectModel={openCatalogModel}
+                />
+              )}
 
-                  <select
-                    value={externalApiConfig.profileEthnicity}
-                    onChange={(e) => {
-                      const nextEth = e.target.value;
-                      setActiveSmartSearchLabel(nextEth ? `${formatDictTokenLabel(nextEth, 'ethnicity')}` : '');
-                      const nextCfg = { ...externalApiConfig, profileEthnicity: nextEth, tag: '' };
-                      setExternalApiConfig(nextCfg);
-                      try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(nextCfg)); } catch {}
-                      void fetchExternalLiveModels(nextCfg, { offsetOverride: 0 });
-                    }}
-                    className="theme-input bg-[#151a27] border border-[#273044] text-slate-200 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg focus:outline-none focus:border-pink-500 max-w-full min-w-0"
-                    title="Filter by Ethnicity"
-                  >
-                    <option value="">Ethnicity: All</option>
-                    {externalDicts.profileEthnicity.map(eth => (
-                      <option key={eth} value={eth}>
-                        {formatDictTokenLabel(eth, 'ethnicity')}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={externalApiConfig.sortBy}
-                    onChange={(e) => {
-                      const nextSort = e.target.value;
-                      const nextCfg = { ...externalApiConfig, sortBy: nextSort };
-                      setExternalApiConfig(nextCfg);
-                      try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(nextCfg)); } catch {}
-                      void syncAllExternalModels(nextCfg);
-                    }}
-                    className="theme-input bg-[#151a27] border border-[#273044] text-slate-200 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg focus:outline-none focus:border-pink-500 max-w-full min-w-0"
-                    title="Sort Live Models"
-                  >
-                    <option value="">📊 Sort: Default</option>
-                    {externalDicts.sortBy.map(s => (
-                      <option key={s} value={s}>
-                        {formatDictTokenLabel(s, '')}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button
-                    type="button"
-                    onClick={() => void syncAllExternalModels()}
-                    disabled={isSyncingAllModels}
-                    className="flex items-center gap-1.5 bg-gradient-to-r from-cyan-700 to-blue-700 hover:opacity-95 border border-cyan-500/40 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-60 cursor-pointer shadow"
-                    title="Sync ALL live models so you can scroll & search anyone"
-                  >
-                    <RefreshCw className={`w-3 h-3 text-cyan-200 ${isSyncingAllModels ? 'animate-spin' : ''}`} />
-                    <span>{isSyncingAllModels ? 'Syncing All...' : 'Sync All Models'}</span>
-                  </button>
-                </div>
-              </div>
+              {/* FILTER BAR & DICTIONARY CONTROLS */}
+              {filterToolbarBlock}
 
               {externalModelsError && (
                 <div className="bg-amber-950/30 border border-amber-500/30 text-amber-200 text-[11px] px-3 py-2 rounded-xl flex items-center justify-between gap-2">
@@ -5392,45 +5411,154 @@ export default function App() {
                 </div>
               )}
 
-              {/* FREE LIVE + PRIVATE MODELS (Dual-Column Bento Stage vs Stacked) */}
-              <div className={effectiveSiteLayout === 'bento-showcase' && showFreeLiveSection && showPrivateSection ? 'grid grid-cols-1 xl:grid-cols-12 gap-5 items-start' : 'space-y-6'}>
-                {/* SECTION A: FREE LIVE MODELS ONLY (Full Scrollable Catalog) */}
+              {/* 2. NETFLIX HORIZONTAL SWIMLANE ROWS (Hero + Rows & Sidebar + Rows & Editorial) */}
+              {effectiveSiteLayout === 'netflix-rows' && (
+                <div className="space-y-6">
+                  {showFreeLiveSection && top10Models.length > 0 && (
+                    <NetflixHorizontalRow
+                      title="Top 10 Trending on CHIKAS.PH"
+                      badgeText="TOP 10"
+                      subtitle="Ranked live rooms"
+                      models={top10Models}
+                      cardAspect={activeSiteTheme.cardAspect}
+                      rankedTop10
+                      isAdminLoggedIn={isAdminLoggedIn}
+                      loggedInModelId={loggedInModelId}
+                      hasAvailVideoCall={hasAvailVideoCall}
+                      isTrialLocked={isTrialLocked}
+                      fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                      onSelectModel={openCatalogModel}
+                    />
+                  )}
+                  {showFreeLiveSection && trendingStripModels.length > 0 && (
+                    <NetflixHorizontalRow
+                      title="Trending Live Now"
+                      badgeText="FREE 15S"
+                      subtitle="Swipe or scroll right for more channels"
+                      models={trendingStripModels}
+                      cardAspect={activeSiteTheme.cardAspect}
+                      isAdminLoggedIn={isAdminLoggedIn}
+                      loggedInModelId={loggedInModelId}
+                      hasAvailVideoCall={hasAvailVideoCall}
+                      isTrialLocked={isTrialLocked}
+                      fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                      onSelectModel={openCatalogModel}
+                    />
+                  )}
+                  {showFreeLiveSection && pinaySpotlightModels.length > 0 && (
+                    <NetflixHorizontalRow
+                      title="Pinay & Manila Spotlight"
+                      badgeText="PINAY"
+                      models={pinaySpotlightModels}
+                      cardAspect={activeSiteTheme.cardAspect}
+                      isAdminLoggedIn={isAdminLoggedIn}
+                      loggedInModelId={loggedInModelId}
+                      hasAvailVideoCall={hasAvailVideoCall}
+                      isTrialLocked={isTrialLocked}
+                      fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                      onSelectModel={openCatalogModel}
+                    />
+                  )}
+                  {showPrivateSection && privateVipModels.length > 0 && (
+                    <NetflixHorizontalRow
+                      title="VIP Private Solo Collection"
+                      badgeText="VIP SOLO"
+                      subtitle="15 Mins ₱150 · 1 Hour ₱500 + 1-Day Free Live"
+                      models={privateVipModels}
+                      cardAspect={activeSiteTheme.cardAspect}
+                      isAdminLoggedIn={isAdminLoggedIn}
+                      loggedInModelId={loggedInModelId}
+                      hasAvailVideoCall={hasAvailVideoCall}
+                      isTrialLocked={isTrialLocked}
+                      fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                      onSelectModel={openCatalogModel}
+                    />
+                  )}
+                  {showFreeLiveSection && asianSpotlightModels.length > 0 && (
+                    <NetflixHorizontalRow
+                      title="Asian & Global Live Channels"
+                      badgeText="GLOBAL"
+                      models={asianSpotlightModels}
+                      cardAspect={activeSiteTheme.cardAspect}
+                      isAdminLoggedIn={isAdminLoggedIn}
+                      loggedInModelId={loggedInModelId}
+                      hasAvailVideoCall={hasAvailVideoCall}
+                      isTrialLocked={isTrialLocked}
+                      fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                      onSelectModel={openCatalogModel}
+                    />
+                  )}
+                </div>
+              )}
+
+              {(effectiveSiteLayout === 'netflix-rail' || effectiveSiteLayout === 'netflix-editorial' || effectiveSiteLayout === 'netflix-top10') && (
+                <div className="space-y-6">
+                  {effectiveSiteLayout !== 'netflix-top10' && showFreeLiveSection && pinaySpotlightModels.length > 0 && (
+                    <NetflixHorizontalRow
+                      title="Pinay & Trending Spotlight Row"
+                      badgeText="HOT ROW"
+                      models={pinaySpotlightModels.length > 2 ? pinaySpotlightModels : trendingStripModels}
+                      cardAspect={activeSiteTheme.cardAspect}
+                      isAdminLoggedIn={isAdminLoggedIn}
+                      loggedInModelId={loggedInModelId}
+                      hasAvailVideoCall={hasAvailVideoCall}
+                      isTrialLocked={isTrialLocked}
+                      fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                      onSelectModel={openCatalogModel}
+                    />
+                  )}
+                  {showPrivateSection && privateVipModels.length > 0 && (
+                    <NetflixHorizontalRow
+                      title="VIP Private Models Shelf"
+                      badgeText="PRIVATE VIP"
+                      models={privateVipModels}
+                      cardAspect={activeSiteTheme.cardAspect}
+                      isAdminLoggedIn={isAdminLoggedIn}
+                      loggedInModelId={loggedInModelId}
+                      hasAvailVideoCall={hasAvailVideoCall}
+                      isTrialLocked={isTrialLocked}
+                      fallbackImage={MODEL_ONLINE_PROMO_PIC}
+                      onSelectModel={openCatalogModel}
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* 3. FULL SCROLLABLE CATALOG WALL (Bento Dual Split vs Catalog Grids) */}
+              <div className={effectiveSiteLayout === 'netflix-bento' && showFreeLiveSection && showPrivateSection ? 'grid grid-cols-1 xl:grid-cols-12 gap-5 items-start' : 'space-y-6'}>
+                {/* SECTION A: FREE LIVE MODELS CATALOG */}
                 {showFreeLiveSection && (
-                  <div className={`${effectiveSiteLayout === 'bento-showcase' && showPrivateSection ? 'xl:col-span-8' : ''} space-y-3`}>
+                  <div className={`${effectiveSiteLayout === 'netflix-bento' && showPrivateSection ? 'xl:col-span-8' : ''} space-y-3`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className={`px-2.5 py-1 rounded-lg border text-xs font-black ${
-                          isTrialLocked
-                            ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                            : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                        }`}>
+                        <span className="theme-cta px-2.5 py-1 rounded-lg text-xs font-black">
                           {isAdminLoggedIn
-                            ? '👑 Live Models (Admin Free Watch)'
+                            ? '👑 All Live Models (Admin Free Watch)'
                             : loggedInModelId
                               ? '🔴 Live Models (Model Open View)'
                               : isTrialLocked
                                 ? '🔒 Live Models (Temporarily Locked)'
-                                : '🔴 Live Models (Free 15s Preview)'}
+                                : '🔴 Browse All Live Models'}
                         </span>
-                        <span className="theme-muted text-[11px] text-slate-400">
+                        <span className="theme-muted text-[11px]">
                           {isAdminLoggedIn
-                            ? '✅ Naka-log in bilang Admin — Libreng panoorin lahat ng synced models nang walang bayad at walang oras.'
+                            ? 'Naka-log in bilang Admin — Libreng panoorin lahat ng synced models.'
                             : loggedInModelId
-                              ? '✅ Naka-log in bilang Model — Walang lock, walang 15s timer, at kita lahat ng kapwa models.'
+                              ? 'Naka-log in bilang Model — Walang lock at kita lahat ng kapwa models.'
                               : hasAvailVideoCall
-                                ? '✅ 1-Day Free Live Unlocked! Malayang makapanood • Mag-chat at mag-gift ng Tokens'
+                                ? '1-Day Free Live Unlocked — Malayang makapanood at mag-chat.'
                                 : isTrialLocked
-                                  ? 'Kita pa rin ang mga picture, pero naka-lock ang live stream. Mag-avail para sa 1-Day Free Live.'
-                                  : `Libre ang 15s live view sa unang bukas (${freePreviewSecondsLeft}s natitira) — Mag-avail para sa 1-Day Free Live.`}
+                                  ? 'Kita ang mga picture, pero naka-lock ang stream. Mag-avail ng 1-Day Pass.'
+                                  : `Libre ang ${freePreviewSecondsLeft}s preview — Mag-avail para sa 1-Day Free Live.`}
                         </span>
                       </div>
-                      <span className="text-[11px] font-bold text-emerald-400 tabular-nums">
-                        Showing {visibleFreeLiveModels.length.toLocaleString()} of {freeLiveModels.length.toLocaleString()} Free Live Models
+                      <span className="theme-accent-text text-[11px] font-black tabular-nums">
+                        Showing {visibleFreeLiveModels.length.toLocaleString()} / {freeLiveModels.length.toLocaleString()} Models
                       </span>
                     </div>
                     {freeLiveModels.length === 0 ? (
                       <div className="theme-surface py-10 text-center rounded-xl border space-y-2">
-                        <p className="theme-muted text-xs text-slate-300">No live models matched your search right now.</p>
+                        <p className="theme-muted text-xs">No live models matched your search right now.</p>
                         <button
                           type="button"
                           onClick={() => {
@@ -5440,14 +5568,14 @@ export default function App() {
                             setExternalApiConfig(resetCfg);
                             void syncAllExternalModels(resetCfg);
                           }}
-                          className="theme-cta px-3.5 py-1.5 text-white text-xs font-bold rounded-lg cursor-pointer"
+                          className="theme-cta px-3.5 py-1.5 text-xs font-black rounded-lg cursor-pointer"
                         >
                           Show All Live Models
                         </button>
                       </div>
                     ) : (
                       <>
-                        <div className={effectiveSiteLayout === 'bento-showcase' && showPrivateSection ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3' : modelGridClass}>
+                        <div className={effectiveSiteLayout === 'netflix-bento' && showPrivateSection ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3' : modelGridClass}>
                           {visibleFreeLiveModels.map(renderModelCard)}
                         </div>
                         {visibleFreeLiveModels.length < freeLiveModels.length && (
@@ -5457,7 +5585,7 @@ export default function App() {
                               onClick={() => setVisibleLiveCount(prev => prev + 120)}
                               className="theme-surface px-5 py-2.5 rounded-xl border text-xs font-extrabold flex items-center gap-2 shadow cursor-pointer"
                             >
-                              <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
+                              <RefreshCw className="w-3.5 h-3.5 theme-accent-text" />
                               <span>
                                 Scroll Down or Tap to Show More ({visibleFreeLiveModels.length.toLocaleString()} / {freeLiveModels.length.toLocaleString()} models)
                               </span>
@@ -5469,27 +5597,27 @@ export default function App() {
                   </div>
                 )}
 
-                {/* SECTION B: PRIVATE MODELS ONLY (PICTURES VISIBLE, LIVE LOCKED UNTIL AVAILED) */}
-                {showPrivateSection && (
-                  <div className={`${effectiveSiteLayout === 'bento-showcase' && showFreeLiveSection ? 'xl:col-span-4' : ''} theme-surface-alt space-y-3 border rounded-2xl p-3.5 sm:p-4`}>
+                {/* SECTION B: PRIVATE MODELS ONLY */}
+                {showPrivateSection && (effectiveSiteLayout === 'netflix-bento' || effectiveSiteLayout === 'netflix-grid' || selectedCategory === '🔒 Private Model') && (
+                  <div className={`${effectiveSiteLayout === 'netflix-bento' && showFreeLiveSection ? 'xl:col-span-4' : ''} theme-surface-alt space-y-3 border rounded-2xl p-3.5 sm:p-4`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="px-2.5 py-1 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-200 text-xs font-black">
                           🔒 Private Models (VIP Paid Only)
                         </span>
-                        <span className="theme-muted text-[11px] text-slate-400">
+                        <span className="theme-muted text-[11px]">
                           {isAdminLoggedIn
-                            ? '✅ Admin Free Access — Bukas at libre panoorin lahat ng Private Models.'
+                            ? 'Admin Free Access — Bukas lahat ng Private Models.'
                             : loggedInModelId
-                              ? '✅ Naka-log in bilang Model — Kita at bukas din ang mga kapwa Private Models (walang lock).'
+                              ? 'Model Access — Walang lock sa Private Models.'
                               : hasAvailVideoCall
-                                ? '✅ 1-Day Free Live Unlocked! Bukas na lahat ng Private Models.'
-                                : 'Kita ang mga picture, pero naka-lock ang live stream hanggang hindi pa naka-avail (15M ₱150 / 1H ₱500 + 1-Day Free Live).'}
+                                ? '1-Day Free Live Unlocked.'
+                                : '15M ₱150 / 1H ₱500 + 1-Day Free Live.'}
                         </span>
                       </div>
-                      <span className="text-[11px] font-bold text-pink-400">{privateVipModels.length} Private Models</span>
+                      <span className="theme-accent-text text-[11px] font-black">{privateVipModels.length} Private</span>
                     </div>
-                    <div className={effectiveSiteLayout === 'bento-showcase' && showFreeLiveSection ? 'grid grid-cols-2 gap-2.5' : modelGridClass}>
+                    <div className={effectiveSiteLayout === 'netflix-bento' && showFreeLiveSection ? 'grid grid-cols-2 gap-2.5' : modelGridClass}>
                       {privateVipModels.map(renderModelCard)}
                     </div>
                   </div>
@@ -5498,13 +5626,13 @@ export default function App() {
             </section>
           );
 
-          return effectiveSiteLayout === 'sidebar-rail' ? (
+          return effectiveSiteLayout === 'netflix-rail' ? (
             <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-6 items-start">
-              {/* LEFT SIDEBAR PORTAL RAIL (Sidebar-Rail Layout Architecture) */}
+              {/* LEFT NETFLIX SIDEBAR NAVIGATION RAIL */}
               <aside className="hidden lg:flex flex-col gap-4 sticky top-20 theme-surface rounded-2xl border p-4">
                 <div className="space-y-1 border-b pb-3" style={{ borderColor: 'var(--theme-border)' }}>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-pink-400">
-                    Portal Navigation
+                  <span className="theme-accent-text text-[10px] font-black uppercase tracking-wider">
+                    Netflix Hub Navigation
                   </span>
                   <h3 className="theme-heading text-sm font-black">
                     {activeSiteTheme.name}
@@ -5518,7 +5646,7 @@ export default function App() {
                       onClick={() => setSelectedCategory(cat)}
                       className={`w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                         selectedCategory === cat
-                          ? 'theme-cta shadow'
+                          ? 'theme-cta shadow font-black'
                           : 'hover:bg-white/5 theme-ink'
                       }`}
                     >
@@ -5566,12 +5694,12 @@ export default function App() {
         {/* PROMINENT AVAIL VIDEO CALL BANNER */}
         <section className="theme-banner rounded-2xl border p-4 sm:p-6 lg:p-8 shadow-2xl flex flex-col md:flex-row items-center justify-between gap-5 sm:gap-6 relative overflow-hidden">
           <div className="space-y-3 z-10 text-center md:text-left min-w-0">
-            <div className="inline-flex items-center justify-center gap-2 px-3 py-1 rounded-2xl bg-pink-500/15 border border-pink-500/30 text-pink-400 text-[10px] sm:text-xs font-bold uppercase tracking-wider max-w-full">
+            <div className="inline-flex items-center justify-center gap-2 px-3 py-1 rounded-2xl bg-yellow-400/15 border border-yellow-400/35 theme-accent-text text-[10px] sm:text-xs font-bold uppercase tracking-wider max-w-full">
               <Video className="w-3.5 h-3.5 shrink-0" />
-              <span className="break-words text-center md:text-left">PRIVATE SOLO 1 HOUR (₱500) OR 15 MINUTES (₱150) • + 1-DAY FREE LIVE</span>
+              <span className="break-words text-center md:text-left">PRIVATE SOLO 1 HOUR (₱500) OR 15 MINUTES (₱150) · + 1-DAY FREE LIVE</span>
             </div>
             <h2 className="theme-heading text-xl sm:text-2xl lg:text-4xl font-black text-white leading-tight [text-wrap:balance]">
-              Choose an Online & Live Model for a <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#ff007f] to-[#00a2ff]">Private Video Call</span>!
+              Choose an Online &amp; Live Model for a <span className="theme-accent-text">Private Video Call</span>!
             </h2>
             <p className="text-xs lg:text-sm text-slate-300 max-w-xl mx-auto md:mx-0">
               {isAdminLoggedIn

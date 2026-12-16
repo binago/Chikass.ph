@@ -368,7 +368,7 @@ async function startServer() {
 
   // Global active website theme & layout preset (configured via Admin Dashboard)
   let activeSiteThemeState: { themeId: string; layoutOverride: string | null } = {
-    themeId: 'chikas-classic-neon',
+    themeId: 'chikas-yellowflix-noir',
     layoutOverride: null,
   };
 
@@ -381,7 +381,7 @@ async function startServer() {
     const themeId =
       typeof body.themeId === 'string' && body.themeId.trim()
         ? body.themeId.trim().slice(0, 64)
-        : 'chikas-classic-neon';
+        : 'chikas-yellowflix-noir';
     const layoutOverride =
       typeof body.layoutOverride === 'string' && body.layoutOverride.trim()
         ? body.layoutOverride.trim().slice(0, 40)

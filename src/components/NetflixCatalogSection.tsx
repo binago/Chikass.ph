@@ -1,0 +1,562 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  Lock,
+  Play,
+  Shuffle,
+  User,
+  Video,
+} from 'lucide-react';
+import { SiteDesignTheme, ThemeCardAspect } from '../themes/siteThemes';
+
+export interface CatalogModelItem {
+  id: string;
+  stageName: string;
+  realName: string;
+  profilePic?: string;
+  streamUrl?: string;
+  country?: string;
+  countryCode?: string;
+  isOnline: boolean;
+  isPrivate?: boolean;
+  isExternalApi?: boolean;
+  viewersCount?: number;
+  tags?: string[];
+}
+
+interface NetflixHorizontalRowProps {
+  title: string;
+  subtitle?: string;
+  badgeText?: string;
+  models: CatalogModelItem[];
+  cardAspect: ThemeCardAspect;
+  rankedTop10?: boolean;
+  emptyText?: string;
+  isAdminLoggedIn: boolean;
+  loggedInModelId: string | null;
+  hasAvailVideoCall: boolean;
+  isTrialLocked: boolean;
+  fallbackImage: string;
+  onSelectModel: (model: CatalogModelItem) => void;
+}
+
+const getAspectClass = (aspect: ThemeCardAspect) => {
+  if (aspect === 'poster') return 'aspect-[4/5]';
+  if (aspect === 'square') return 'aspect-square';
+  return 'aspect-video';
+};
+
+const getDisplayViewers = (m: CatalogModelItem) =>
+  typeof m.viewersCount === 'number' && m.viewersCount > 0
+    ? m.viewersCount
+    : ((m.id.charCodeAt(0) * 137 + m.stageName.length * 43) % 1500) + 320;
+
+export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
+  title,
+  subtitle,
+  badgeText,
+  models,
+  cardAspect,
+  rankedTop10 = false,
+  emptyText,
+  isAdminLoggedIn,
+  loggedInModelId,
+  hasAvailVideoCall,
+  isTrialLocked,
+  fallbackImage,
+  onSelectModel,
+}) => {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  if (models.length === 0 && !emptyText) return null;
+
+  const scrollByAmount = (dir: -1 | 1) => {
+    if (!scrollRef.current) return;
+    const step = Math.max(260, Math.round(scrollRef.current.clientWidth * 0.78));
+    scrollRef.current.scrollBy({ left: dir * step, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="space-y-2.5 min-w-0">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <div className="min-w-0 flex items-baseline gap-2.5 flex-wrap">
+          <h3 className="theme-heading text-base sm:text-lg lg:text-xl font-black tracking-tight truncate">
+            {title}
+          </h3>
+          {badgeText && (
+            <span
+              className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded border shrink-0"
+              style={{
+                borderColor: 'var(--theme-accent)',
+                color: 'var(--theme-accent)',
+              }}
+            >
+              {badgeText}
+            </span>
+          )}
+          {subtitle && (
+            <span className="theme-muted text-[11px] hidden sm:inline truncate">{subtitle}</span>
+          )}
+        </div>
+
+        {models.length > 2 && (
+          <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => scrollByAmount(-1)}
+              aria-label={`Scroll ${title} left`}
+              className="theme-surface border w-8 h-8 rounded-lg flex items-center justify-center hover:opacity-85 cursor-pointer transition-opacity"
+            >
+              <ChevronLeft className="w-4 h-4 theme-accent-text" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollByAmount(1)}
+              aria-label={`Scroll ${title} right`}
+              className="theme-surface border w-8 h-8 rounded-lg flex items-center justify-center hover:opacity-85 cursor-pointer transition-opacity"
+            >
+              <ChevronRight className="w-4 h-4 theme-accent-text" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {models.length === 0 ? (
+        <div className="theme-surface rounded-xl border p-4 text-xs theme-muted">{emptyText}</div>
+      ) : (
+        <div
+          ref={scrollRef}
+          className="flex gap-3 sm:gap-3.5 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory min-w-0"
+        >
+          {models.map((model, idx) => {
+            const hasFullFreeAccess = Boolean(loggedInModelId || isAdminLoggedIn);
+            const isPrivateHidden = Boolean(
+              model.isPrivate && !hasAvailVideoCall && !hasFullFreeAccess
+            );
+            const isTrialCardLocked = Boolean(
+              isTrialLocked && !isPrivateHidden && !hasFullFreeAccess
+            );
+            const viewers = getDisplayViewers(model);
+
+            return (
+              <div
+                key={`${title}_${model.id}`}
+                onClick={() => onSelectModel(model)}
+                className={`theme-card group shrink-0 snap-start border overflow-hidden cursor-pointer flex flex-col transition-transform duration-200 hover:-translate-y-0.5 ${
+                  rankedTop10
+                    ? 'w-[200px] sm:w-[238px] lg:w-[260px]'
+                    : cardAspect === 'poster'
+                    ? 'w-[154px] sm:w-[186px] lg:w-[208px]'
+                    : 'w-[182px] sm:w-[228px] lg:w-[258px]'
+                }`}
+              >
+                {/* Uncovered Model Photo Frame — ZERO buttons or badges covering the model */}
+                <div
+                  className={`${getAspectClass(
+                    cardAspect
+                  )} bg-[#09090b] overflow-hidden flex items-center justify-center`}
+                >
+                  {model.profilePic ? (
+                    <img
+                      src={model.profilePic}
+                      alt={model.stageName}
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center text-slate-400 p-3">
+                      <User className="w-8 h-8 theme-accent-text mb-1" />
+                      <span className="text-[10px]">No Photo</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Clean Info + CTA Strip Placed Strictly Below Photo */}
+                <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2 min-w-0">
+                  <div className="flex items-start gap-2 min-w-0">
+                    {rankedTop10 && (
+                      <span className="theme-netflix-rank text-2xl sm:text-3xl font-black leading-none tabular-nums shrink-0 -mt-0.5">
+                        {idx + 1}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center justify-between gap-1 text-[10px]">
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-black text-white shrink-0 ${
+                            model.isOnline ? 'bg-red-600' : 'bg-slate-700'
+                          }`}
+                        >
+                          {model.isOnline ? 'LIVE' : 'AVAIL'}
+                        </span>
+                        <span className="theme-muted font-bold tabular-nums truncate">
+                          {model.countryCode ? `${model.countryCode.toUpperCase()} · ` : ''}
+                          {viewers.toLocaleString()}
+                        </span>
+                      </div>
+                      <h4 className="font-black text-xs sm:text-sm truncate">{model.stageName}</h4>
+                      <span className="theme-card-sub text-[10px] block truncate">
+                        {isAdminLoggedIn
+                          ? 'Admin Free Watch'
+                          : isPrivateHidden
+                          ? 'VIP Private · ₱150 / ₱500'
+                          : isTrialCardLocked
+                          ? 'Avail for 1-Day Live'
+                          : model.isPrivate
+                          ? 'VIP Unlocked'
+                          : 'Free Live · Gift Tokens'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-black flex items-center justify-center gap-1 shadow cursor-pointer ${
+                      isPrivateHidden || isTrialCardLocked
+                        ? 'theme-surface-alt border theme-accent-text'
+                        : 'theme-cta'
+                    }`}
+                  >
+                    {isPrivateHidden || isTrialCardLocked ? (
+                      <>
+                        <Lock className="w-3 h-3 shrink-0" />
+                        <span>{isPrivateHidden ? 'Avail VIP' : 'Unlock Live'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3 h-3 fill-current shrink-0" />
+                        <span>{isAdminLoggedIn ? 'Watch Free' : 'Watch Now'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface NetflixHeroBillboardProps {
+  leadModel: CatalogModelItem | null;
+  switcherModels: CatalogModelItem[];
+  theme: SiteDesignTheme;
+  isAdminLoggedIn: boolean;
+  hasAvailVideoCall: boolean;
+  fallbackImage: string;
+  onWatchModel: (model: CatalogModelItem) => void;
+  onAvailVideoCall: (model?: CatalogModelItem) => void;
+  onOpenRandomCall: () => void;
+}
+
+export const NetflixHeroBillboard: React.FC<NetflixHeroBillboardProps> = ({
+  leadModel,
+  switcherModels,
+  theme,
+  isAdminLoggedIn,
+  hasAvailVideoCall,
+  fallbackImage,
+  onWatchModel,
+  onAvailVideoCall,
+  onOpenRandomCall,
+}) => {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedId(null);
+  }, [leadModel?.id]);
+
+  const activeFeature = useMemo(() => {
+    if (selectedId) {
+      const found = switcherModels.find((m) => m.id === selectedId);
+      if (found) return found;
+    }
+    return leadModel || switcherModels[0] || null;
+  }, [leadModel, selectedId, switcherModels]);
+
+  if (!activeFeature) return null;
+
+  const viewers = getDisplayViewers(activeFeature);
+
+  return (
+    <section className="theme-banner rounded-2xl border overflow-hidden shadow-2xl">
+      <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+        {/* Left/Main Widescreen Spotlight Photo — 100% Uncovered */}
+        <div
+          onClick={() => onWatchModel(activeFeature)}
+          className="lg:col-span-7 bg-[#09090b] overflow-hidden cursor-pointer group flex items-center justify-center"
+        >
+          <div className="w-full aspect-video lg:h-full lg:min-h-[340px] overflow-hidden">
+            <img
+              src={activeFeature.profilePic || fallbackImage}
+              alt={activeFeature.stageName}
+              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+              referrerPolicy="no-referrer"
+            />
+          </div>
+        </div>
+
+        {/* Right Editorial Netflix Info & Control Panel (Zero Overlap on Photo) */}
+        <div className="lg:col-span-5 p-4 sm:p-6 flex flex-col justify-between gap-4 min-w-0">
+          <div className="space-y-2.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-black uppercase tracking-wider">
+              <span className="theme-cta px-2 py-0.5 rounded">CHIKAS FEATURED</span>
+              <span className="theme-accent-text truncate">
+                {activeFeature.isOnline ? 'LIVE NOW' : 'AVAILABLE'} · {viewers.toLocaleString()} VIEWING
+              </span>
+            </div>
+
+            <h2 className="theme-heading text-2xl sm:text-3xl lg:text-4xl font-black leading-tight truncate">
+              {activeFeature.stageName}
+            </h2>
+
+            <p className="theme-muted text-xs sm:text-sm leading-relaxed [text-wrap:balance]">
+              {activeFeature.isPrivate
+                ? 'Exclusive VIP Private Solo Room • Book 15 Mins (₱150) or 1 Hour (₱500) + 1-Day Free Live Pass.'
+                : 'Streaming live with interactive audience chat, live audio & instant token gifting across CHIKAS.PH.'}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold theme-muted">
+              <span>{activeFeature.country || 'Philippines / Global'}</span>
+              <span aria-hidden="true">·</span>
+              <span>{theme.name}</span>
+              <span aria-hidden="true">·</span>
+              <span>HD Live + Audio</span>
+            </div>
+          </div>
+
+          {/* Primary Actions */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onWatchModel(activeFeature)}
+                className="theme-cta px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black flex items-center gap-2 shadow-lg cursor-pointer hover:opacity-95 transition-opacity"
+              >
+                <Play className="w-4 h-4 fill-current shrink-0" />
+                <span>{isAdminLoggedIn ? 'Watch Free Now' : 'Play Live Stream'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onAvailVideoCall(activeFeature)}
+                className="theme-surface border px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer hover:opacity-90"
+              >
+                <Crown className="w-4 h-4 theme-accent-text shrink-0" />
+                <span>{hasAvailVideoCall || isAdminLoggedIn ? 'VIP Call' : 'Avail 1-Day Pass'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenRandomCall}
+                className="theme-surface-alt border px-3 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:opacity-90"
+                title="Random Live Video Call"
+              >
+                <Shuffle className="w-3.5 h-3.5 theme-accent-text shrink-0" />
+                <span className="hidden sm:inline">Random</span>
+              </button>
+            </div>
+
+            {/* Netflix Billboard Queue Switcher */}
+            {switcherModels.length > 1 && (
+              <div className="pt-2 border-t space-y-1.5" style={{ borderColor: 'var(--theme-border)' }}>
+                <span className="theme-muted text-[10px] font-bold uppercase tracking-wider block">
+                  Up Next on Spotlight
+                </span>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {switcherModels.slice(0, 4).map((item) => {
+                    const isActive = item.id === activeFeature.id;
+                    return (
+                      <button
+                        key={`bb_sw_${item.id}`}
+                        type="button"
+                        onClick={() => setSelectedId(item.id)}
+                        className={`rounded-lg overflow-hidden border text-left cursor-pointer transition-all ${
+                          isActive ? 'ring-2 ring-yellow-400 border-yellow-400' : 'opacity-75 hover:opacity-100'
+                        }`}
+                        style={!isActive ? { borderColor: 'var(--theme-border)' } : undefined}
+                      >
+                        <div className="aspect-video bg-black overflow-hidden">
+                          <img
+                            src={item.profilePic || fallbackImage}
+                            alt={item.stageName}
+                            className="w-full h-full object-cover object-top"
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
+                        <div className="px-1.5 py-1 theme-surface-alt">
+                          <span className="text-[9px] font-bold block truncate">{item.stageName}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+interface NetflixBentoStageProps {
+  spotlightLead: CatalogModelItem | null;
+  miniFeatures: CatalogModelItem[];
+  isAdminLoggedIn: boolean;
+  hasAvailVideoCall: boolean;
+  fallbackImage: string;
+  onSelectModel: (model: CatalogModelItem) => void;
+  onAvailVideoCall: (model?: CatalogModelItem) => void;
+}
+
+export const NetflixBentoStage: React.FC<NetflixBentoStageProps> = ({
+  spotlightLead,
+  miniFeatures,
+  isAdminLoggedIn,
+  hasAvailVideoCall,
+  fallbackImage,
+  onSelectModel,
+  onAvailVideoCall,
+}) => {
+  if (!spotlightLead) return null;
+
+  return (
+    <section className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+      <div
+        onClick={() => onSelectModel(spotlightLead)}
+        className="lg:col-span-6 theme-card border overflow-hidden cursor-pointer group flex flex-col min-w-0"
+      >
+        <div className="aspect-video bg-black overflow-hidden">
+          <img
+            src={spotlightLead.profilePic || fallbackImage}
+            alt={spotlightLead.stageName}
+            className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+            referrerPolicy="no-referrer"
+          />
+        </div>
+        <div className="p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <span className="theme-accent-text text-[10px] font-black uppercase tracking-wider block">
+              Main Bento Live Stage
+            </span>
+            <h3 className="theme-heading text-lg sm:text-xl font-black truncate">
+              {spotlightLead.stageName}
+            </h3>
+          </div>
+          <span className="theme-cta px-4 py-2 rounded-xl text-xs font-black shrink-0 flex items-center gap-1.5">
+            <Play className="w-3.5 h-3.5 fill-current" />
+            <span>{isAdminLoggedIn ? 'Watch Free' : 'Watch Live'}</span>
+          </span>
+        </div>
+      </div>
+
+      <div className="lg:col-span-3 grid grid-cols-2 lg:grid-cols-1 gap-3 min-w-0">
+        {miniFeatures.slice(0, 2).map((item, idx) => (
+          <div
+            key={`bento_mini_${item.id}`}
+            onClick={() => onSelectModel(item)}
+            className="theme-card border overflow-hidden cursor-pointer group flex flex-col justify-between min-w-0"
+          >
+            <div className="aspect-video bg-black overflow-hidden">
+              <img
+                src={item.profilePic || fallbackImage}
+                alt={item.stageName}
+                className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            <div className="p-2.5 flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0">
+                <span className="theme-accent-text text-[9px] font-black uppercase block">
+                  Pick #{idx + 2}
+                </span>
+                <span className="text-xs font-black truncate block">{item.stageName}</span>
+              </div>
+              <span className="theme-cta px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0">
+                Play
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="lg:col-span-3 theme-banner border rounded-2xl p-4 flex flex-col justify-between gap-4 min-w-0">
+        <div className="space-y-2 min-w-0">
+          <span className="theme-cta px-2 py-0.5 rounded text-[10px] font-black uppercase inline-block">
+            VIP Solo Pass
+          </span>
+          <h3 className="theme-heading text-lg sm:text-xl font-black leading-snug [text-wrap:balance]">
+            15 Mins (₱150) or 1 Hour Private Solo (₱500)
+          </h3>
+          <p className="theme-muted text-xs leading-relaxed">
+            Instant 1-Day Free Live across all live &amp; private models with full audio + live chat.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onAvailVideoCall()}
+          className="theme-cta w-full py-2.5 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow cursor-pointer"
+        >
+          <Video className="w-4 h-4 shrink-0" />
+          <span>{isAdminLoggedIn ? 'Admin Free Watch' : hasAvailVideoCall ? 'Start VIP Call' : 'Avail VIP Now'}</span>
+        </button>
+      </div>
+    </section>
+  );
+};
+
+interface NetflixEditorialSplitProps {
+  spotlights: CatalogModelItem[];
+  fallbackImage: string;
+  onSelectModel: (model: CatalogModelItem) => void;
+}
+
+export const NetflixEditorialSplit: React.FC<NetflixEditorialSplitProps> = ({
+  spotlights,
+  fallbackImage,
+  onSelectModel,
+}) => {
+  if (spotlights.length < 2) return null;
+
+  return (
+    <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {spotlights.slice(0, 2).map((spot, idx) => (
+        <div
+          key={`ed_${spot.id}`}
+          onClick={() => onSelectModel(spot)}
+          className="theme-card overflow-hidden border cursor-pointer group flex flex-col min-w-0"
+        >
+          <div className="aspect-video bg-black overflow-hidden">
+            <img
+              src={spot.profilePic || fallbackImage}
+              alt={spot.stageName}
+              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+              referrerPolicy="no-referrer"
+            />
+          </div>
+          <div className="p-4 flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <div className="min-w-0">
+              <span className="theme-accent-text text-[11px] font-black block truncate">
+                0{idx + 1}. Magazine Feature · {spot.countryCode?.toUpperCase() || 'PH'} ·{' '}
+                {getDisplayViewers(spot).toLocaleString()} live
+              </span>
+              <h3 className="theme-heading text-lg sm:text-xl font-black truncate">
+                {spot.stageName}
+              </h3>
+            </div>
+            <span className="theme-cta px-4 py-2 rounded-xl text-xs font-black shrink-0 flex items-center gap-1.5">
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>Watch Live</span>
+            </span>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+};

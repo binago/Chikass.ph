@@ -5,25 +5,157 @@
   --breakpoint-xs: 25rem;
 }
 
+:root {
+  --theme-bg: #0b0d12;
+  --theme-bg-solid: #0b0d12;
+  --theme-header: rgba(15, 18, 25, 0.94);
+  --theme-surface: #131722;
+  --theme-surface-alt: #0f1219;
+  --theme-border: #242b3d;
+  --theme-text: #f1f5f9;
+  --theme-muted: #94a3b8;
+  --theme-accent: #ff007f;
+  --theme-accent2: #00a2ff;
+  --theme-accent3: #f59e0b;
+  --theme-cta-gradient: linear-gradient(90deg, #ff007f 0%, #ff3399 50%, #00a2ff 100%);
+  --theme-banner-gradient: linear-gradient(135deg, #1c1226 0%, #161b28 50%, #121b2b 100%);
+}
+
 @layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
     overflow-x: clip;
+    max-width: 100%;
   }
 
   body {
     font-family: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
-    background-color: #0d0f14;
-    color: #f1f5f9;
+    background-color: var(--theme-bg-solid);
+    color: var(--theme-text);
     overflow-x: clip;
+    max-width: 100%;
     min-height: 100dvh;
     -webkit-tap-highlight-color: transparent;
   }
 
   img,
-  video {
+  video,
+  svg,
+  canvas {
     max-width: 100%;
   }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  p {
+    overflow-wrap: break-word;
+  }
+}
+
+/* Global Theme & Layout Engine Hooks */
+[data-chikas-shell] {
+  background: var(--theme-bg);
+  color: var(--theme-text);
+  transition: background 240ms ease, color 200ms ease;
+}
+
+[data-font-style="editorial"] .theme-heading,
+[data-font-style="editorial"] main h2,
+[data-font-style="editorial"] main h3 {
+  font-family: 'Playfair Display', Georgia, serif;
+}
+
+[data-font-style="condensed"] .theme-heading,
+[data-font-style="condensed"] main h2,
+[data-font-style="condensed"] main h3 {
+  font-family: 'Oswald', 'Outfit', sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.theme-header {
+  background: var(--theme-header) !important;
+  border-color: var(--theme-border) !important;
+}
+
+.theme-surface {
+  background: var(--theme-surface) !important;
+  border-color: var(--theme-border) !important;
+  color: var(--theme-text);
+}
+
+.theme-surface-alt {
+  background: var(--theme-surface-alt) !important;
+  border-color: var(--theme-border) !important;
+  color: var(--theme-text);
+}
+
+.theme-banner {
+  background: var(--theme-banner-gradient) !important;
+  border-color: var(--theme-border) !important;
+}
+
+.theme-cta {
+  background: var(--theme-cta-gradient) !important;
+  color: #ffffff !important;
+}
+
+.theme-card {
+  background: var(--theme-surface) !important;
+  border-color: var(--theme-border) !important;
+  color: var(--theme-text);
+}
+
+[data-card-shape="sharp"] .theme-card {
+  border-radius: 0.25rem !important;
+}
+
+[data-card-shape="rounded"] .theme-card {
+  border-radius: 0.75rem !important;
+}
+
+[data-card-shape="soft-xl"] .theme-card {
+  border-radius: 1.5rem !important;
+}
+
+[data-card-shape="asymmetric"] .theme-card {
+  border-radius: 1.5rem 0.35rem 1.5rem 0.35rem !important;
+}
+
+/* Light theme surface ink pairing (scoped strictly so photo scrims & CTA buttons stay readable) */
+[data-theme-mode="light"] .theme-ink {
+  color: var(--theme-text) !important;
+}
+
+[data-theme-mode="light"] .theme-muted {
+  color: var(--theme-muted) !important;
+}
+
+[data-theme-mode="light"] .theme-card h3,
+[data-theme-mode="light"] .theme-card h4,
+[data-theme-mode="light"] .theme-banner h2,
+[data-theme-mode="light"] .theme-banner p,
+[data-theme-mode="light"] main h2,
+[data-theme-mode="light"] main h3 {
+  color: var(--theme-text) !important;
+}
+
+[data-theme-mode="light"] .theme-card .theme-card-sub,
+[data-theme-mode="light"] .theme-footer {
+  color: var(--theme-muted) !important;
+}
+
+[data-theme-mode="light"] .theme-input {
+  background: #ffffff !important;
+  color: var(--theme-text) !important;
+  border-color: var(--theme-border) !important;
 }
 
 .scrollbar-none {
@@ -48,14 +180,14 @@
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #0d0f14;
+  background: var(--theme-bg-solid);
 }
 ::-webkit-scrollbar-thumb {
-  background: #272a37;
+  background: var(--theme-border);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #ff007f;
+  background: var(--theme-accent);
 }
 
 @keyframes pulse-glow {

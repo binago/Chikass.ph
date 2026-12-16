@@ -338,13 +338,13 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
 
   if (variant === 'tiktok-overlay') {
     return (
-      <div className="flex flex-col justify-end w-full h-full pointer-events-none">
-        {/* Floating Transparent TikTok-style Live Chat Feed */}
-        <div className="w-full max-w-md max-h-[34vh] sm:max-h-[40vh] overflow-y-auto px-3 sm:px-5 pb-2 space-y-1.5 pointer-events-auto scrollbar-none flex flex-col">
+      <div className="flex flex-col justify-end w-full pointer-events-auto">
+        {/* Compact Docked Live Chat Feed (Sits cleanly below the video stage) */}
+        <div className="w-full max-h-[19dvh] sm:max-h-[22dvh] overflow-y-auto px-2.5 sm:px-4 py-1.5 space-y-1.5 scrollbar-none flex flex-col">
           {messages.length === 0 ? (
-            <div className="inline-flex items-center gap-2 self-start bg-black/40 backdrop-blur-md border border-white/10 rounded-full px-3.5 py-1.5 text-[11px] text-white/85">
+            <div className="inline-flex items-center gap-2 self-start bg-white/5 border border-white/10 rounded-full px-3 py-1 text-[11px] text-white/85 max-w-full">
               <MessageSquare className="w-3.5 h-3.5 text-pink-400 shrink-0" />
-              <span>Welcome to {roomName}'s Live! Mag-chat na sa ibaba 💬</span>
+              <span className="truncate">Welcome to {roomName}'s Live! Mag-chat na sa ibaba 💬</span>
             </div>
           ) : (
             messages.map((m) => {
@@ -354,14 +354,14 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
               return (
                 <div
                   key={m.id}
-                  className={`self-start max-w-[92%] rounded-2xl px-3 py-1.5 text-xs backdrop-blur-md shadow-sm transition-all ${
+                  className={`self-start max-w-full rounded-xl px-2.5 py-1 text-xs shadow-sm transition-all ${
                     isGift
                       ? 'bg-gradient-to-r from-amber-500/80 to-pink-600/80 border border-amber-300/60 text-white font-bold'
                       : isAdmin
                       ? 'bg-amber-600/65 border border-amber-300/60 text-white'
                       : isModel
                       ? 'bg-pink-600/55 border border-pink-400/50 text-white'
-                      : 'bg-black/45 border border-white/10 text-white'
+                      : 'bg-white/10 border border-white/10 text-white'
                   }`}
                 >
                   <span
@@ -387,10 +387,10 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
 
         {/* Clean Guest Name Bar (Only shown if not signed in & tapped to edit) */}
         {!isAuthenticated && (
-          <div className="px-3 sm:px-5 pb-1.5 pointer-events-auto flex items-center gap-2 flex-wrap">
+          <div className="px-2.5 sm:px-4 pb-1 flex items-center gap-2 flex-wrap">
             {isEditingGuestName ? (
-              <div className="inline-flex items-center gap-1.5 bg-black/70 backdrop-blur-md border border-white/20 rounded-full px-3 py-1">
-                <span className="text-[10px] text-slate-300">Name:</span>
+              <div className="inline-flex items-center gap-1.5 bg-white/10 border border-white/20 rounded-full px-3 py-0.5 max-w-full">
+                <span className="text-[10px] text-slate-300 shrink-0">Name:</span>
                 <input
                   type="text"
                   value={guestName}
@@ -399,12 +399,12 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
                   onKeyDown={(e) => e.key === 'Enter' && setIsEditingGuestName(false)}
                   autoFocus
                   maxLength={24}
-                  className="w-28 bg-transparent text-[11px] text-white font-bold focus:outline-none"
+                  className="w-24 sm:w-28 min-w-0 bg-transparent text-[11px] text-white font-bold focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setIsEditingGuestName(false)}
-                  className="text-[10px] text-emerald-400 font-bold"
+                  className="text-[10px] text-emerald-400 font-bold shrink-0 cursor-pointer"
                 >
                   OK
                 </button>
@@ -413,21 +413,21 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
               <button
                 type="button"
                 onClick={() => setIsEditingGuestName(true)}
-                className="inline-flex items-center gap-1 bg-black/45 hover:bg-black/65 backdrop-blur-md border border-white/15 rounded-full px-2.5 py-0.5 text-[10px] text-slate-200 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 bg-white/5 hover:bg-white/15 border border-white/15 rounded-full px-2.5 py-0.5 text-[10px] text-slate-200 transition-colors cursor-pointer max-w-full"
               >
-                <span>Chatting as <strong className="text-cyan-300">{effectiveName}</strong></span>
-                <Pencil className="w-2.5 h-2.5 text-slate-400" />
+                <span className="truncate">Chatting as <strong className="text-cyan-300">{effectiveName}</strong></span>
+                <Pencil className="w-2.5 h-2.5 text-slate-400 shrink-0" />
               </button>
             )}
-            <span className="text-[10px] text-emerald-300/90 font-semibold">
+            <span className="text-[10px] text-emerald-300/90 font-semibold shrink-0">
               • {activeCount || 1} online
             </span>
           </div>
         )}
 
-        {/* Bottom Clean TikTok Composer + Extra Action Buttons Row */}
-        <div className="px-3 sm:px-5 pb-3 sm:pb-5 pt-1 flex items-center gap-2 pointer-events-auto">
-          <form onSubmit={handleSend} className="flex-1 min-w-0 flex items-center gap-1.5 bg-black/55 backdrop-blur-xl border border-white/20 rounded-full pl-4 pr-1.5 py-1.5 shadow-xl">
+        {/* Bottom Clean Composer + Extra Action Buttons Row */}
+        <div className="px-2.5 sm:px-4 pb-2.5 sm:pb-3 pt-1 flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <form onSubmit={handleSend} className="flex-1 min-w-0 flex items-center gap-1.5 bg-white/10 border border-white/20 rounded-full pl-3.5 pr-1.5 py-1 shadow-xl">
             <input
               type="text"
               value={draft}

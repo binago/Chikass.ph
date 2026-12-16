@@ -643,29 +643,29 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
         </div>
       )}
 
-      {/* STICKY HEADER — 3 ZONES, SINGLE LINE */}
-      <header className="sticky top-0 z-40 bg-yellow-400 border-b-2 border-yellow-500/80 shadow-sm px-3 sm:px-5 lg:px-8 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
+      {/* STICKY HEADER — 3 ZONES, RESPONSIVE */}
+      <header className="sticky top-0 z-40 bg-yellow-400 border-b-2 border-yellow-500/80 shadow-sm px-2.5 sm:px-5 lg:px-8 py-2.5 flex items-center justify-between gap-1.5 sm:gap-4 w-full max-w-full">
         {/* Brand Zone */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 lg:flex-initial">
           {onBackToAdminOrMain && (
             <button
               type="button"
               onClick={onBackToAdminOrMain}
-              className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs font-black flex items-center gap-1 shrink-0 shadow cursor-pointer"
+              className="min-h-[36px] sm:min-h-[38px] px-2 sm:px-3 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs font-black flex items-center gap-1 shrink-0 shadow cursor-pointer"
               title={isPreviewModeFromAdmin ? 'Back to Admin Dashboard' : 'Back'}
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span className="hidden xs:inline">Back</span>
             </button>
           )}
-          <div className="w-10 h-10 rounded-2xl bg-zinc-950 text-yellow-400 flex items-center justify-center shadow-md shrink-0">
-            <Heart className="w-5 h-5 fill-yellow-400" />
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-zinc-950 text-yellow-400 flex items-center justify-center shadow-md shrink-0">
+            <Heart className="w-4 h-4 sm:w-5 sm:h-5 fill-yellow-400" />
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="text-base sm:text-xl font-black tracking-tight text-zinc-950 whitespace-nowrap leading-none">
+            <span className="text-sm sm:text-xl font-black tracking-tight text-zinc-950 truncate leading-none">
               chikas.ph.com
             </span>
-            <span className="text-[10px] sm:text-[11px] font-bold text-zinc-800 whitespace-nowrap mt-0.5">
+            <span className="text-[9px] sm:text-[11px] font-bold text-zinc-800 truncate mt-0.5">
               Yellow Live Dating &amp; Chat
             </span>
           </div>
@@ -795,11 +795,11 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
             </p>
 
             {/* Primary CTA Buttons */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => onOpenAvailCall(filteredCandidates[0] || sfwCandidates[0])}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs sm:text-sm font-black flex items-center gap-2 shadow-lg whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[42px] px-4 sm:px-5 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-xs sm:text-sm font-black flex items-center gap-2 shadow-lg max-w-full cursor-pointer"
               >
                 <Video className="w-4 h-4 text-yellow-400 shrink-0" />
                 <span>{hasAvailVideoCall ? 'VIP Video Date Active' : 'Avail Video Date (₱150)'}</span>
@@ -807,7 +807,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
               <button
                 type="button"
                 onClick={onOpenBuyTokens}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-yellow-50 border-2 border-zinc-900/15 text-zinc-950 text-xs sm:text-sm font-black flex items-center gap-2 shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-white hover:bg-yellow-50 border-2 border-zinc-900/15 text-zinc-950 text-xs sm:text-sm font-black flex items-center gap-2 shadow-sm max-w-full cursor-pointer"
               >
                 <Coins className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>Buy Tokens (₱10 each)</span>
@@ -815,7 +815,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenCashIn(150)}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-500/30 hover:bg-amber-500/45 border border-zinc-900/20 text-zinc-950 text-xs sm:text-sm font-black flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-amber-500/30 hover:bg-amber-500/45 border border-zinc-900/20 text-zinc-950 text-xs sm:text-sm font-black flex items-center gap-2 max-w-full cursor-pointer"
               >
                 <Wallet className="w-4 h-4 shrink-0" />
                 <span>Cash In via GCash</span>
@@ -986,7 +986,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
                 {pinayVerifiedModels.map((model, idx) => {
                   const vibeLabel = getFriendlyTag(model, idx);
                   const viewers = model.viewersCount ?? ((idx * 17 + 42) % 480 + 25);
@@ -995,8 +995,9 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                     <article
                       key={`pinay_${model.id}`}
                       onClick={() => openVerifiedRoom(model)}
-                      className="group bg-white rounded-2xl border-2 border-yellow-400 hover:border-zinc-950 overflow-hidden shadow-sm hover:shadow-xl transition-all cursor-pointer flex flex-col"
+                      className="group bg-white rounded-2xl border-2 border-yellow-400 hover:border-zinc-950 overflow-hidden shadow-sm hover:shadow-xl transition-all cursor-pointer flex flex-col min-w-0"
                     >
+                      {/* Clean Portrait Frame — ZERO badges or buttons covering the model */}
                       <div className="relative aspect-[3/4] bg-yellow-100 overflow-hidden">
                         <img
                           src={model.profilePic || model.avatarUrl || ''}
@@ -1011,22 +1012,24 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                             }
                           }}
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950/90 via-zinc-950/15 to-transparent" />
+                      </div>
 
-                        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
-                          <span className="bg-yellow-400 text-zinc-950 px-2 py-0.5 rounded-lg text-[10px] font-black flex items-center gap-1 shadow">
-                            <Radio className="w-3 h-3 text-rose-600 animate-pulse" />
-                            <span>LIVE PINAY</span>
-                          </span>
-                          <span className="bg-zinc-950/80 text-yellow-200 px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 tabular-nums">
-                            <Eye className="w-3 h-3" />
-                            <span>{viewers.toLocaleString()}</span>
-                          </span>
-                        </div>
+                      {/* Clean Card Info & Actions Below Photo */}
+                      <div className="p-2.5 flex-1 flex flex-col justify-between gap-2 min-w-0">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center justify-between gap-1 text-[10px]">
+                            <span className="bg-yellow-400 text-zinc-950 px-1.5 py-0.5 rounded font-black flex items-center gap-1 shrink-0">
+                              <Radio className="w-2.5 h-2.5 text-rose-600 animate-pulse" />
+                              <span>PINAY</span>
+                            </span>
+                            <span className="text-zinc-600 font-bold flex items-center gap-1 tabular-nums truncate">
+                              <Eye className="w-3 h-3 shrink-0" />
+                              <span>{viewers.toLocaleString()}</span>
+                            </span>
+                          </div>
 
-                        <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <h3 className="text-sm font-black truncate text-yellow-300">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <h3 className="text-xs sm:text-sm font-black truncate text-zinc-950">
                               {model.stageName}
                             </h3>
                             <button
@@ -1035,48 +1038,49 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                                 e.stopPropagation();
                                 setLikedIds(prev => ({ ...prev, [model.id]: !prev[model.id] }));
                               }}
-                              className="min-w-[32px] min-h-[32px] rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+                              className="w-7 h-7 rounded-full bg-yellow-100 hover:bg-yellow-200 flex items-center justify-center shrink-0 cursor-pointer"
                               aria-label={`Favorite ${model.stageName}`}
                             >
-                              <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-yellow-400 text-yellow-400' : 'text-white'}`} />
+                              <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-rose-500 text-rose-500' : 'text-zinc-700'}`} />
                             </button>
                           </div>
-                          <p className="text-[11px] font-semibold text-zinc-200 truncate">
+
+                          <p className="text-[11px] font-semibold text-zinc-600 truncate">
                             {vibeLabel}
                           </p>
-                          <div className="flex items-center justify-between text-[10px] font-bold text-yellow-100/90">
+                          <div className="flex items-center justify-between text-[10px] font-bold text-zinc-700">
                             <span className="truncate">🇵🇭 Philippines</span>
-                            <span className="flex items-center gap-1 text-yellow-300 shrink-0 tabular-nums">
+                            <span className="flex items-center gap-0.5 text-amber-700 shrink-0 tabular-nums">
                               <Coins className="w-3 h-3" />
                               <span>{model.tokensReceived ?? 0}</span>
                             </span>
                           </div>
                         </div>
-                      </div>
 
-                      <div className="p-2.5 bg-yellow-50/80 border-t border-yellow-200 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openVerifiedRoom(model);
-                          }}
-                          className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span>Chat &amp; Gift</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenAvailCall(model);
-                          }}
-                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
-                        >
-                          <PhoneCall className="w-3 h-3 shrink-0" />
-                          <span>₱150</span>
-                        </button>
+                        <div className="flex flex-col xs:flex-row items-stretch xs:items-center gap-1.5 pt-1 border-t border-yellow-200">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openVerifiedRoom(model);
+                            }}
+                            className="flex-1 min-h-[34px] px-2 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <MessageCircle className="w-3 h-3 shrink-0" />
+                            <span>Chat</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenAvailCall(model);
+                            }}
+                            className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-[11px] font-black flex items-center justify-center gap-1 shrink-0 tabular-nums cursor-pointer"
+                          >
+                            <PhoneCall className="w-3 h-3 shrink-0" />
+                            <span>₱150</span>
+                          </button>
+                        </div>
                       </div>
                     </article>
                   );
@@ -1143,7 +1147,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
                 {displayedModels.map((model, idx) => {
                   const vibeLabel = getFriendlyTag(model, idx);
                   const viewers = model.viewersCount ?? ((idx * 17 + 42) % 480 + 25);
@@ -1152,9 +1156,9 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                     <article
                       key={model.id}
                       onClick={() => openVerifiedRoom(model)}
-                      className="group bg-white rounded-2xl border-2 border-yellow-300/90 hover:border-zinc-950 overflow-hidden shadow-sm hover:shadow-xl transition-all cursor-pointer flex flex-col"
+                      className="group bg-white rounded-2xl border-2 border-yellow-300/90 hover:border-zinc-950 overflow-hidden shadow-sm hover:shadow-xl transition-all cursor-pointer flex flex-col min-w-0"
                     >
-                      {/* Portrait Card Thumbnail — Pictures ALWAYS clearly visible */}
+                      {/* Portrait Card Thumbnail — Pictures ALWAYS 100% clearly visible with ZERO overlay buttons */}
                       <div className="relative aspect-[3/4] bg-yellow-100 overflow-hidden">
                         <img
                           src={model.profilePic || model.avatarUrl || ''}
@@ -1169,24 +1173,24 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                             }
                           }}
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950/90 via-zinc-950/15 to-transparent" />
+                      </div>
 
-                        {/* Top Left: Live Badge + Viewer Count */}
-                        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
-                          <span className="bg-yellow-400 text-zinc-950 px-2 py-0.5 rounded-lg text-[10px] font-black flex items-center gap-1 shadow">
-                            <Radio className="w-3 h-3 text-rose-600 animate-pulse" />
-                            <span>LIVE</span>
-                          </span>
-                          <span className="bg-zinc-950/80 text-yellow-200 px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 tabular-nums">
-                            <Eye className="w-3 h-3" />
-                            <span>{viewers.toLocaleString()}</span>
-                          </span>
-                        </div>
+                      {/* Clean Card Info & Actions Below Photo */}
+                      <div className="p-2.5 flex-1 flex flex-col justify-between gap-2 min-w-0">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center justify-between gap-1 text-[10px]">
+                            <span className="bg-yellow-400 text-zinc-950 px-1.5 py-0.5 rounded font-black flex items-center gap-1 shrink-0">
+                              <Radio className="w-2.5 h-2.5 text-rose-600 animate-pulse" />
+                              <span>LIVE</span>
+                            </span>
+                            <span className="text-zinc-600 font-bold flex items-center gap-1 tabular-nums truncate">
+                              <Eye className="w-3 h-3 shrink-0" />
+                              <span>{viewers.toLocaleString()}</span>
+                            </span>
+                          </div>
 
-                        {/* Bottom Card Meta Overlay */}
-                        <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <h3 className="text-sm font-black truncate text-yellow-300">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <h3 className="text-xs sm:text-sm font-black truncate text-zinc-950">
                               {model.stageName}
                             </h3>
                             <button
@@ -1195,49 +1199,50 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                                 e.stopPropagation();
                                 setLikedIds(prev => ({ ...prev, [model.id]: !prev[model.id] }));
                               }}
-                              className="min-w-[32px] min-h-[32px] rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+                              className="w-7 h-7 rounded-full bg-yellow-100 hover:bg-yellow-200 flex items-center justify-center shrink-0 cursor-pointer"
                               aria-label={`Favorite ${model.stageName}`}
                             >
-                              <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-yellow-400 text-yellow-400' : 'text-white'}`} />
+                              <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-rose-500 text-rose-500' : 'text-zinc-700'}`} />
                             </button>
                           </div>
-                          <p className="text-[11px] font-semibold text-zinc-200 truncate">
+
+                          <p className="text-[11px] font-semibold text-zinc-600 truncate">
                             {vibeLabel}
                           </p>
-                          <div className="flex items-center justify-between text-[10px] font-bold text-yellow-100/90">
+                          <div className="flex items-center justify-between text-[10px] font-bold text-zinc-700">
                             <span className="truncate">{getCountryBadge(model.countryCode)}</span>
-                            <span className="flex items-center gap-1 text-yellow-300 shrink-0 tabular-nums">
+                            <span className="flex items-center gap-0.5 text-amber-700 shrink-0 tabular-nums">
                               <Coins className="w-3 h-3" />
                               <span>{model.tokensReceived ?? 0}</span>
                             </span>
                           </div>
                         </div>
-                      </div>
 
-                      {/* Quick Card Action Footer */}
-                      <div className="p-2.5 bg-yellow-50/70 border-t border-yellow-200 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openVerifiedRoom(model);
-                          }}
-                          className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span>Chat &amp; Gift</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenAvailCall(model);
-                          }}
-                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-[11px] font-black flex items-center justify-center gap-1 whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
-                        >
-                          <PhoneCall className="w-3 h-3 shrink-0" />
-                          <span>₱150</span>
-                        </button>
+                        {/* Quick Card Action Footer */}
+                        <div className="flex flex-col xs:flex-row items-stretch xs:items-center gap-1.5 pt-1 border-t border-yellow-200">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openVerifiedRoom(model);
+                            }}
+                            className="flex-1 min-h-[34px] px-2 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-zinc-950 text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <MessageCircle className="w-3 h-3 shrink-0" />
+                            <span>Chat</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenAvailCall(model);
+                            }}
+                            className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-yellow-300 text-[11px] font-black flex items-center justify-center gap-1 shrink-0 tabular-nums cursor-pointer"
+                          >
+                            <PhoneCall className="w-3 h-3 shrink-0" />
+                            <span>₱150</span>
+                          </button>
+                        </div>
                       </div>
                     </article>
                   );
@@ -1411,12 +1416,12 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
             <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto lg:overflow-hidden">
               {/* Left: Photo View Only + Token Gift Bar (never shows live stream video even after payment) */}
               <div className="lg:col-span-7 bg-black flex flex-col justify-between relative min-h-[280px] sm:min-h-[380px]">
-                <div className="relative flex-1 min-h-[240px] flex items-center justify-center overflow-hidden bg-zinc-950">
+                <div className="relative flex-1 min-h-[220px] flex items-center justify-center overflow-hidden bg-zinc-950">
                   <div className="relative w-full h-full flex items-center justify-center">
                     <img
                       src={activeRoomModel.profilePic || activeRoomModel.avatarUrl || ''}
                       alt={activeRoomModel.stageName}
-                      className="w-full h-full object-contain sm:object-cover object-top"
+                      className="w-full h-full object-contain object-top"
                       referrerPolicy="no-referrer"
                       onError={(e) => {
                         const fallback = activeRoomModel.avatarUrl || '';
@@ -1425,14 +1430,6 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                         }
                       }}
                     />
-                    <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
-                    <div className="absolute bottom-3 left-3 right-3 bg-zinc-950/85 border border-yellow-400/50 rounded-2xl px-3.5 py-2.5 text-center backdrop-blur-sm">
-                      <p className="text-xs font-bold text-yellow-300">
-                        {hasAvailVideoCall
-                          ? `💛 VIP Unlocked! Chat & send tokens with ${activeRoomModel.stageName}`
-                          : `📸 Profile Photo & Live Chat · Avail ₱150 to unlock VIP Chat with ${activeRoomModel.stageName}`}
-                      </p>
-                    </div>
                   </div>
 
                   {/* OPAQUE SAFETY INTERCEPTOR CURTAIN: Blocks unverified frames and covers stream instantly if undressing is detected */}
@@ -1456,31 +1453,38 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                     </div>
                   )}
 
-                  {streamShieldState === 'safe' && (
-                    <div className="absolute top-3 left-3 z-20 bg-zinc-950/80 border border-yellow-400/50 text-yellow-300 px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1.5 pointer-events-none">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Protected Room</span>
-                    </div>
-                  )}
-
                   {customGiftFeedback && (
-                    <div className="absolute top-3 left-1/2 -translate-x-1/2 bg-yellow-400 text-zinc-950 px-4 py-2 rounded-2xl text-xs font-black shadow-xl border-2 border-white animate-bounce z-40 whitespace-nowrap">
+                    <div className="absolute top-3 left-1/2 -translate-x-1/2 bg-yellow-400 text-zinc-950 px-4 py-2 rounded-2xl text-xs font-black shadow-xl border-2 border-white animate-bounce z-40 max-w-[90%] text-center">
                       {customGiftFeedback}
                     </div>
                   )}
                 </div>
 
-                {/* Token Gifting Strip + ₱150 Avail Checkout */}
+                {/* Clean Status & Token Gifting Strip (Docked Below Photo — Zero Overlay on Model) */}
                 <div className="bg-zinc-900 border-t border-yellow-400/30 p-3 space-y-2.5 shrink-0">
-                  <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="bg-zinc-950/90 border border-yellow-400/40 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] font-bold text-yellow-300">
+                      {hasAvailVideoCall
+                        ? `💛 VIP Unlocked! Chat & send tokens with ${activeRoomModel.stageName}`
+                        : `📸 Profile Photo & Live Chat · Avail ₱150 to unlock VIP Chat with ${activeRoomModel.stageName}`}
+                    </p>
+                    {streamShieldState === 'safe' && (
+                      <span className="text-[10px] font-black text-emerald-300 flex items-center gap-1 shrink-0">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>Protected Room</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-yellow-300 font-black flex items-center gap-1.5">
-                      <Gift className="w-4 h-4 text-yellow-400" />
+                      <Gift className="w-4 h-4 text-yellow-400 shrink-0" />
                       <span>Send Token Gifts (Model earns ₱5/token)</span>
                     </span>
                     <button
                       type="button"
                       onClick={onOpenBuyTokens}
-                      className="text-[11px] font-black text-zinc-950 bg-yellow-400 hover:bg-yellow-300 px-2.5 py-1 rounded-lg cursor-pointer whitespace-nowrap"
+                      className="text-[11px] font-black text-zinc-950 bg-yellow-400 hover:bg-yellow-300 px-2.5 py-1 rounded-lg cursor-pointer shrink-0"
                     >
                       + Buy Tokens ({maleUser.tokens ?? 0} 🪙)
                     </button>
@@ -1492,7 +1496,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                         key={gift.amount}
                         type="button"
                         onClick={() => handleGiftModel(gift.amount, gift.label, gift.emoji)}
-                        className="min-h-[42px] px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-yellow-400 hover:text-zinc-950 border border-yellow-400/40 text-yellow-200 text-xs font-black flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer tabular-nums"
+                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-yellow-400 hover:text-zinc-950 border border-yellow-400/40 text-yellow-200 text-xs font-black flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer tabular-nums"
                       >
                         <span>{gift.emoji}</span>
                         <span>{gift.label}</span>
@@ -1503,7 +1507,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                     ))}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
                     <button
                       type="button"
                       onClick={() => {

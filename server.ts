@@ -366,6 +366,30 @@ async function startServer() {
     return res.json({ ok: true });
   });
 
+  // Global active website theme & layout preset (configured via Admin Dashboard)
+  let activeSiteThemeState: { themeId: string; layoutOverride: string | null } = {
+    themeId: 'chikas-classic-neon',
+    layoutOverride: null,
+  };
+
+  app.get('/api/site-theme', (_req, res) => {
+    res.json(activeSiteThemeState);
+  });
+
+  app.post('/api/site-theme', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const themeId =
+      typeof body.themeId === 'string' && body.themeId.trim()
+        ? body.themeId.trim().slice(0, 64)
+        : 'chikas-classic-neon';
+    const layoutOverride =
+      typeof body.layoutOverride === 'string' && body.layoutOverride.trim()
+        ? body.layoutOverride.trim().slice(0, 40)
+        : null;
+    activeSiteThemeState = { themeId, layoutOverride };
+    res.json({ ok: true, ...activeSiteThemeState });
+  });
+
   // Strict HTTPS URL sanitizer for third-party model media/stream fields
   const sanitizeHttpsUrl = (raw: unknown): string => {
     if (typeof raw !== 'string' || !raw.trim()) return '';

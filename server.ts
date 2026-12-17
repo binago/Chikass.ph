@@ -1,11 +1,12 @@
 import dotenv from 'dotenv';
 dotenv.config({ override: process.env.NODE_ENV !== 'production' });
-import express from 'express';
+import express, { Request } from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
+import multer from 'multer';
 import moderateFrameHandler from './api/moderate-frame.js';
 
 interface ChatMessage {
@@ -155,6 +156,60 @@ async function startServer() {
     themeId: 'chikas-yellowflix-noir',
     layoutOverride: null,
   };
+
+  // App File Upload Storage & Endpoint
+  const uploadsDir = path.resolve(__dirname, 'uploads');
+  if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+  }
+  app.use('/uploads', express.static(uploadsDir));
+
+  const multerStorage = multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, uploadsDir),
+    filename: (_req, file, cb) => {
+      const safeName = file.originalname.replace(/[^a-zA-Z0-9_.-]/g, '_').toLowerCase();
+      cb(null, `${Date.now()}_${safeName}`);
+    },
+  });
+  const upload = multer({
+    storage: multerStorage,
+    limits: { fileSize: 150 * 1024 * 1024 }, // 150MB max app file size
+  });
+
+  let uploadedAppFileInfo: { name: string; url: string; size: string; uploadedAt: string } | null = null;
+  // Try to find any pre-existing uploaded apk/app file in uploads dir
+  try {
+    const existingFiles = fs.readdirSync(uploadsDir);
+    const appFile = existingFiles.find((f) => /\.(apk|ipa|app|zip|dmg|exe)$/i.test(f));
+    if (appFile) {
+      const stats = fs.statSync(path.join(uploadsDir, appFile));
+      uploadedAppFileInfo = {
+        name: appFile.replace(/^\d+_/, ''),
+        url: `/uploads/${appFile}`,
+        size: `${(stats.size / (1024 * 1024)).toFixed(1)} MB`,
+        uploadedAt: new Date(stats.mtime).toLocaleString(),
+      };
+    }
+  } catch {}
+
+  app.get('/api/app-file', (_req, res) => {
+    res.json({ appFile: uploadedAppFileInfo });
+  });
+
+  app.post('/api/upload-app-file', upload.single('appFile'), (req, res) => {
+    const uploadReq = req as Request & { file?: Express.Multer.File };
+    if (!uploadReq.file) {
+      return res.status(400).json({ error: 'No app file uploaded.' });
+    }
+    const file = uploadReq.file;
+    uploadedAppFileInfo = {
+      name: file.originalname,
+      url: `/uploads/${file.filename}`,
+      size: `${(file.size / (1024 * 1024)).toFixed(1)} MB`,
+      uploadedAt: new Date().toLocaleString(),
+    };
+    return res.json({ ok: true, appFile: uploadedAppFileInfo });
+  });
 
   app.get('/api/site-theme', (_req, res) => {
     res.json(activeSiteThemeState);

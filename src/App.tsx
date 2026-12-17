@@ -65,6 +65,7 @@ interface AdminNotificationItem {
 type AdminTab =
   | 'notifications'
   | 'admin_live_panel'
+  | 'app_file'
   | 'themes'
   | 'users'
   | 'models'
@@ -848,6 +849,8 @@ export default function App() {
   const syncSessionIdRef = useRef<number>(0);
   const [visibleLiveCount, setVisibleLiveCount] = useState<number>(1500);
   const [visibleFeaturedCount, setVisibleFeaturedCount] = useState<number>(200);
+  const [uploadedAppFile, setUploadedAppFile] = useState<{ name: string; url: string; size: string; uploadedAt: string } | null>(null);
+  const [isUploadingAppFile, setIsUploadingAppFile] = useState<boolean>(false);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [externalModelsError, setExternalModelsError] = useState<string>('');
   const [activeSmartSearchLabel, setActiveSmartSearchLabel] = useState<string>('');
@@ -2737,6 +2740,10 @@ export default function App() {
     }
     void fetchExternalDicts();
     void syncAllExternalModels();
+    fetch('/api/app-file')
+      .then(r => r.json())
+      .then(d => { if (d?.appFile) setUploadedAppFile(d.appFile); })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -7938,6 +7945,14 @@ export default function App() {
             icon: <Palette className="w-4 h-4 text-cyan-400" />
           },
           {
+            id: 'app_file',
+            label: 'App File Uploader',
+            badge: uploadedAppFile ? 1 : 0,
+            activeClass: 'bg-teal-600/25 border-teal-400 text-white',
+            badgeClass: 'bg-teal-500 text-black',
+            icon: <DownloadCloud className="w-4 h-4 text-teal-400" />
+          },
+          {
             id: 'chikas_dating',
             label: 'chikas.ph.com (Yellow)',
             badge: [...chikasPinayModels, ...modelsList, ...externalModelsList].filter(m => !m.isPrivate && Boolean(m.profilePic)).length,
@@ -9578,6 +9593,95 @@ export default function App() {
               />
             )}
 
+            {/* BOX 10: APP FILE UPLOAD & MOBILE APK MANAGEMENT */}
+            {adminActiveTab === 'app_file' && (
+              <div className="bg-[#181d2a] p-5 rounded-2xl border border-teal-500/35 space-y-4">
+                <div className="flex items-center gap-2.5 border-b border-[#252e44] pb-3">
+                  <div className="p-2.5 bg-teal-500/20 rounded-xl text-teal-400">
+                    <DownloadCloud className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-white">App File Uploader (.apk / .ipa / .app)</h3>
+                    <p className="text-xs text-slate-400">Upload mobile app files here so users can instantly download and install CHIKAS.PH app from the website</p>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  {uploadedAppFile ? (
+                    <div className="p-4 rounded-xl bg-teal-950/30 border border-teal-500/50 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="p-3 bg-teal-500/20 rounded-xl text-teal-400 shrink-0">
+                            <CheckCircle className="w-6 h-6" />
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="font-bold text-white text-sm truncate">{uploadedAppFile.name}</h4>
+                            <p className="text-xs text-teal-300">{uploadedAppFile.size} • Uploaded {uploadedAppFile.uploadedAt}</p>
+                          </div>
+                        </div>
+                        <a
+                          href={uploadedAppFile.url}
+                          download
+                          className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-black shadow-lg shadow-teal-600/30 flex items-center gap-2"
+                        >
+                          <DownloadCloud className="w-4 h-4" />
+                          <span>Download &amp; Install</span>
+                        </a>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-5 rounded-xl bg-[#121622] border border-[#26314a] text-center space-y-2">
+                      <AlertCircle className="w-8 h-8 text-amber-400 mx-auto" />
+                      <h4 className="text-xs font-bold text-white">No custom app file uploaded yet</h4>
+                      <p className="text-xs text-slate-400">Upload your mobile app file below so users can instantly download and install CHIKAS app on their phone.</p>
+                    </div>
+                  )}
+
+                  <div className="p-4 rounded-xl bg-[#121622] border border-[#26314a] space-y-3">
+                    <label className="text-xs font-bold text-teal-300 block">
+                      Select Mobile App File (.apk, .ipa, .app, .zip, .dmg):
+                    </label>
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="file"
+                        accept=".apk,.ipa,.app,.zip,.dmg,.exe"
+                        disabled={isUploadingAppFile}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setIsUploadingAppFile(true);
+                          const fd = new FormData();
+                          fd.append('appFile', file);
+                          try {
+                            const res = await fetch('/api/upload-app-file', {
+                              method: 'POST',
+                              body: fd,
+                            });
+                            const data = await res.json();
+                            if (res.ok && data?.appFile) {
+                              setUploadedAppFile(data.appFile);
+                              showToast(`Successfully uploaded ${data.appFile.name}! Users can now download and install.`, 'success');
+                            } else {
+                              showToast(data.error || 'Failed to upload app file.', 'error');
+                            }
+                          } catch {
+                            showToast('Network error while uploading app file.', 'error');
+                          } finally {
+                            setIsUploadingAppFile(false);
+                            e.target.value = '';
+                          }
+                        }}
+                        className="w-full text-xs text-slate-300 file:mr-3 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-black file:bg-teal-600 file:text-white hover:file:bg-teal-500 file:cursor-pointer bg-[#182032] border border-[#2c3752] rounded-xl cursor-pointer p-1"
+                      />
+                    </div>
+                    {isUploadingAppFile && (
+                      <p className="text-xs text-amber-400 animate-pulse text-center">Uploading app file to server (up to 150MB)...</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Bottom Back & Admin Log Out Bar */}
             <div className="pt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#212635]">
               <button
@@ -10319,14 +10423,14 @@ export default function App() {
               <button 
                 type="button"
                 onClick={() => setIsAppModalOpen(false)}
-                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold"
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" /> Back
               </button>
               <button 
                 type="button"
                 onClick={() => setIsAppModalOpen(false)}
-                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a]"
+                className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] cursor-pointer"
                 aria-label="Close"
               >
                 <X className="w-5 h-5" />
@@ -10334,49 +10438,125 @@ export default function App() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
-            <div className="text-center space-y-2">
-              <div className="w-16 h-16 bg-gradient-to-tr from-pink-500 to-cyan-400 rounded-2xl mx-auto flex items-center justify-center shadow-xl shadow-pink-500/30">
-                <Smartphone className="w-8 h-8 text-white" />
+              <div className="text-center space-y-2">
+                <div className="w-16 h-16 bg-gradient-to-tr from-pink-500 to-cyan-400 rounded-2xl mx-auto flex items-center justify-center shadow-xl shadow-pink-500/30">
+                  <Smartphone className="w-8 h-8 text-white" />
+                </div>
+                <h2 className="text-xl font-black text-white">CHIKAS.PH Mobile App &amp; APK</h2>
+                <p className="text-xs text-slate-300">Download Chikas app and install on your mobile device instantly.</p>
               </div>
-              <h2 className="text-xl font-black text-white">CHIKAS.PH Mobile App & APK</h2>
-              <p className="text-xs text-slate-300">Choose your device to download or install the official app instantly.</p>
-            </div>
 
-            <div className="space-y-3">
-              <a 
-                href="#"
-                onClick={(e) => { e.preventDefault(); showToast('Downloading CHIKAS_PH_v2.6.apk (Secure Verified Build)...', 'success'); }}
-                className="flex items-center justify-between gap-3 p-4 rounded-xl bg-[#192132] hover:bg-[#222c42] border border-[#2a3650] transition-all group"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="p-3 bg-pink-500/20 rounded-lg text-pink-400 group-hover:scale-110 transition-transform shrink-0">
-                    <DownloadCloud className="w-6 h-6" />
+              <div className="space-y-3">
+                {uploadedAppFile ? (
+                  <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-500/50 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="p-2.5 bg-emerald-500/20 rounded-lg text-emerald-400 shrink-0">
+                          <CheckCircle className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <h4 className="font-bold text-white text-xs sm:text-sm truncate">{uploadedAppFile.name}</h4>
+                          <p className="text-[10px] text-emerald-300">{uploadedAppFile.size} • Uploaded {uploadedAppFile.uploadedAt}</p>
+                        </div>
+                      </div>
+                      <a
+                        href={uploadedAppFile.url}
+                        download
+                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 text-white text-xs font-black shrink-0 shadow-lg shadow-emerald-600/30 flex items-center gap-1.5"
+                      >
+                        <DownloadCloud className="w-4 h-4" />
+                        <span>Download &amp; Install</span>
+                      </a>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <h4 className="font-bold text-white text-sm truncate">Download Android APK</h4>
-                    <p className="text-xs text-slate-400">Version 2.6 • Fast Server #1</p>
+                ) : (
+                  <div className="p-4 rounded-xl bg-[#182032] border border-[#2c3752] text-center space-y-2">
+                    <AlertCircle className="w-7 h-7 text-amber-400 mx-auto" />
+                    <h4 className="text-xs font-bold text-white">No custom app file uploaded yet</h4>
+                    <p className="text-[11px] text-slate-400">Admin can upload your .apk or .app file below so users can instantly download and install CHIKAS app.</p>
                   </div>
-                </div>
-                <span className="text-xs bg-pink-600 text-white px-3 py-1.5 rounded-lg font-bold shrink-0">Download</span>
-              </a>
+                )}
 
-              <a 
-                href="#"
-                onClick={(e) => { e.preventDefault(); showToast('PWA Web App shortcut installed successfully!', 'success'); }}
-                className="flex items-center justify-between gap-3 p-4 rounded-xl bg-[#192132] hover:bg-[#222c42] border border-[#2a3650] transition-all group"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="p-3 bg-cyan-500/20 rounded-lg text-cyan-400 group-hover:scale-110 transition-transform shrink-0">
-                    <Globe className="w-6 h-6" />
+                {isAdminLoggedIn && (
+                  <div className="pt-2 border-t border-[#222b40] space-y-2">
+                    <label className="text-[11px] font-bold text-amber-300 block">
+                      Admin App File Uploader (Upload .apk / .ipa / .app):
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="file"
+                        accept=".apk,.ipa,.app,.zip,.dmg,.exe"
+                        disabled={isUploadingAppFile}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setIsUploadingAppFile(true);
+                          const fd = new FormData();
+                          fd.append('appFile', file);
+                          try {
+                            const res = await fetch('/api/upload-app-file', {
+                              method: 'POST',
+                              body: fd,
+                            });
+                            const data = await res.json();
+                            if (res.ok && data?.appFile) {
+                              setUploadedAppFile(data.appFile);
+                              showToast(`Successfully uploaded ${data.appFile.name}! Users can now download and install.`, 'success');
+                            } else {
+                              showToast(data.error || 'Failed to upload app file.', 'error');
+                            }
+                          } catch {
+                            showToast('Network error while uploading app file.', 'error');
+                          } finally {
+                            setIsUploadingAppFile(false);
+                            e.target.value = '';
+                          }
+                        }}
+                        className="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-black file:bg-pink-600 file:text-white hover:file:bg-pink-500 file:cursor-pointer bg-[#182032] border border-[#2c3752] rounded-xl cursor-pointer p-1"
+                      />
+                    </div>
+                    {isUploadingAppFile && (
+                      <p className="text-[11px] text-amber-400 animate-pulse text-center">Uploading app file to server...</p>
+                    )}
                   </div>
-                  <div className="min-w-0">
-                    <h4 className="font-bold text-white text-sm truncate">Install PWA (iOS / PC / Mac)</h4>
-                    <p className="text-xs text-slate-400">Add directly to home screen / desktop</p>
-                  </div>
+                )}
+
+                <div className="pt-2 space-y-2">
+                  <a 
+                    href="#"
+                    onClick={(e) => { e.preventDefault(); showToast('Downloading CHIKAS_PH_v2.6.apk (Secure Verified Build)...', 'success'); }}
+                    className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#192132] hover:bg-[#222c42] border border-[#2a3650] transition-all group"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="p-2.5 bg-pink-500/20 rounded-lg text-pink-400 group-hover:scale-110 transition-transform shrink-0">
+                        <DownloadCloud className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-white text-xs sm:text-sm truncate">Download Default Android APK</h4>
+                        <p className="text-[10px] text-slate-400">Version 2.6 • Stable Build</p>
+                      </div>
+                    </div>
+                    <span className="text-[11px] bg-pink-600 text-white px-2.5 py-1 rounded-lg font-bold shrink-0">Download</span>
+                  </a>
+
+                  <a 
+                    href="#"
+                    onClick={(e) => { e.preventDefault(); showToast('PWA Web App shortcut installed successfully!', 'success'); }}
+                    className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#192132] hover:bg-[#222c42] border border-[#2a3650] transition-all group"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="p-2.5 bg-cyan-500/20 rounded-lg text-cyan-400 group-hover:scale-110 transition-transform shrink-0">
+                        <Globe className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-white text-xs sm:text-sm truncate">Install PWA (iOS / PC / Mac)</h4>
+                        <p className="text-[10px] text-slate-400">Add directly to home screen / desktop</p>
+                      </div>
+                    </div>
+                    <span className="text-[11px] bg-cyan-600 text-white px-2.5 py-1 rounded-lg font-bold shrink-0">Install</span>
+                  </a>
                 </div>
-                <span className="text-xs bg-cyan-600 text-white px-3 py-1.5 rounded-lg font-bold shrink-0">Install</span>
-              </a>
-            </div>
+              </div>
             </div>
           </div>
         </div>

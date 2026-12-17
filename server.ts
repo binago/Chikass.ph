@@ -173,7 +173,6 @@ async function startServer() {
   });
   const upload = multer({
     storage: multerStorage,
-    limits: { fileSize: 150 * 1024 * 1024 }, // 150MB max app file size
   });
 
   let uploadedAppFileInfo: { name: string; url: string; size: string; uploadedAt: string } | null = null;
@@ -196,19 +195,25 @@ async function startServer() {
     res.json({ appFile: uploadedAppFileInfo });
   });
 
-  app.post('/api/upload-app-file', upload.single('appFile'), (req, res) => {
-    const uploadReq = req as Request & { file?: Express.Multer.File };
-    if (!uploadReq.file) {
-      return res.status(400).json({ error: 'No app file uploaded.' });
-    }
-    const file = uploadReq.file;
-    uploadedAppFileInfo = {
-      name: file.originalname,
-      url: `/uploads/${file.filename}`,
-      size: `${(file.size / (1024 * 1024)).toFixed(1)} MB`,
-      uploadedAt: new Date().toLocaleString(),
-    };
-    return res.json({ ok: true, appFile: uploadedAppFileInfo });
+  app.post('/api/upload-app-file', (req, res) => {
+    upload.single('appFile')(req, res, (err) => {
+      if (err) {
+        console.error('App file upload error:', err);
+        return res.status(400).json({ error: err.message || 'Failed to upload app file.' });
+      }
+      const uploadReq = req as Request & { file?: Express.Multer.File };
+      if (!uploadReq.file) {
+        return res.status(400).json({ error: 'No app file uploaded.' });
+      }
+      const file = uploadReq.file;
+      uploadedAppFileInfo = {
+        name: file.originalname,
+        url: `/uploads/${file.filename}`,
+        size: `${(file.size / (1024 * 1024)).toFixed(1)} MB`,
+        uploadedAt: new Date().toLocaleString(),
+      };
+      return res.json({ ok: true, appFile: uploadedAppFileInfo });
+    });
   });
 
   app.get('/api/site-theme', (_req, res) => {

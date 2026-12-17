@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
-  Play, Download, Heart, Share2, Search, Smartphone, Laptop, Tablet, 
-  Flame, TrendingUp, User, Video, ShieldCheck, MessageSquare, 
+  Play, Heart, Share2, Search, Smartphone, Laptop, Tablet, 
+  Flame, User, Video, ShieldCheck, MessageSquare, 
   ThumbsUp, Eye, Menu, X, Filter, Tv, Music, Gamepad2, CheckCircle, 
-  DownloadCloud, QrCode, Star, Upload, ThumbsDown, Bookmark,
+  DownloadCloud, Star, Upload, ThumbsDown, Bookmark,
   Globe, PhoneCall, Lock, Unlock, CreditCard, UserPlus, ShieldAlert, Wallet,
   Settings, DollarSign, ArrowUpRight, Check, AlertCircle, KeyRound, Users,
   Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home, Camera, RefreshCw,
@@ -28,7 +28,6 @@ import {
   ThemeLayoutVariant,
 } from './themes/siteThemes';
 
-const GCASH_QR_IMAGE_URL = 'https://cdn.phototourl.com/anon/2026-11-28-09963c17-b835-465c-8d57-3ec6ebbb5a1c.jpg';
 const CHIKAS_SYSTEM_LOGO_URL = 'https://cdn.phototourl.com/anon/2026-11-30-dd5b7d28-41cd-4b77-80da-de67dcbc0adc.jpg';
 
 
@@ -191,6 +190,9 @@ const INITIAL_MODELS: ModelAccount[] = [
     password: 'password123',
     gcashNumber: '09171234567',
     age: 22,
+    country: 'Philippines',
+    countryCode: 'PH',
+    tags: ['pinay', 'live'],
     balance: 450,
     tokensReceived: 30,
     isPrivate: true,
@@ -211,6 +213,9 @@ const INITIAL_MODELS: ModelAccount[] = [
     password: 'password123',
     gcashNumber: '09189876543',
     age: 24,
+    country: 'Philippines',
+    countryCode: 'PH',
+    tags: ['pinay', 'live'],
     balance: 150,
     tokensReceived: 54,
     isPrivate: false,
@@ -230,6 +235,9 @@ const INITIAL_MODELS: ModelAccount[] = [
     password: 'password123',
     gcashNumber: '09195551234',
     age: 21,
+    country: 'Philippines',
+    countryCode: 'PH',
+    tags: ['pinay', 'live'],
     balance: 600,
     tokensReceived: 88,
     isPrivate: false,
@@ -249,6 +257,9 @@ const INITIAL_MODELS: ModelAccount[] = [
     password: 'password123',
     gcashNumber: '09178884455',
     age: 23,
+    country: 'Philippines',
+    countryCode: 'PH',
+    tags: ['pinay', 'live'],
     balance: 300,
     tokensReceived: 20,
     isPrivate: true,
@@ -268,6 +279,9 @@ const INITIAL_MODELS: ModelAccount[] = [
     password: 'password123',
     gcashNumber: '09179991122',
     age: 22,
+    country: 'Philippines',
+    countryCode: 'PH',
+    tags: ['pinay', 'live'],
     balance: 200,
     tokensReceived: 42,
     isPrivate: true,
@@ -287,6 +301,9 @@ const INITIAL_MODELS: ModelAccount[] = [
     password: 'password123',
     gcashNumber: '09177773344',
     age: 23,
+    country: 'Philippines',
+    countryCode: 'PH',
+    tags: ['pinay', 'live'],
     balance: 250,
     tokensReceived: 65,
     isPrivate: false,
@@ -306,6 +323,9 @@ const INITIAL_MODELS: ModelAccount[] = [
     password: 'password123',
     gcashNumber: '09176669988',
     age: 22,
+    country: 'Philippines',
+    countryCode: 'PH',
+    tags: ['pinay', 'live'],
     balance: 500,
     tokensReceived: 75,
     isPrivate: false,
@@ -442,11 +462,36 @@ const CATEGORIES = [
   'All',
   '🔴 Live Model',
   '🔒 Private Model',
-  '🔥 Trending',
-  '🎬 Pinay Vlogs',
-  '💃 Dance & Music',
-  '🎮 Gaming'
+  '🍒 Teen (18+)'
 ];
+
+const isPinayModel = (
+  m: Pick<ModelAccount, 'countryCode' | 'country' | 'stageName' | 'realName' | 'tags' | 'languages'>
+): boolean => {
+  const cc = (m.countryCode || '').trim().toUpperCase();
+  if (cc === 'PH') return true;
+  const text = `${m.country || ''} ${m.stageName || ''} ${m.realName || ''}`.toLowerCase();
+  if (/\b(philippines|pinay|filipina|filipino|pilipina|manila|cebu|davao|pinoy)\b/i.test(text)) return true;
+  if ((m.tags || []).some((t) => /pinay|filipina/i.test(t))) return true;
+  if ((m.languages || []).some((l) => /^(tl|fil)$/i.test(l))) return true;
+  return false;
+};
+
+const isTeenModel = (m: Pick<ModelAccount, 'tags' | 'stageName' | 'realName' | 'age'>): boolean => {
+  if ((m.tags || []).some((t) => /teen/i.test(t))) return true;
+  if (/teen/i.test(`${m.stageName || ''} ${m.realName || ''}`)) return true;
+  return typeof m.age === 'number' && m.age >= 18 && m.age <= 19;
+};
+
+const compareModelsPinayOnlineFirst = (a: ModelAccount, b: ModelAccount): number => {
+  const pinayDiff = Number(isPinayModel(b)) - Number(isPinayModel(a));
+  if (pinayDiff !== 0) return pinayDiff;
+  const onlineDiff = Number(Boolean(b.isOnline)) - Number(Boolean(a.isOnline));
+  if (onlineDiff !== 0) return onlineDiff;
+  const localDiff = Number(!a.isExternalApi) - Number(!b.isExternalApi);
+  if (localDiff !== 0) return localDiff;
+  return (b.viewersCount || 0) - (a.viewersCount || 0);
+};
 
 const FREE_WATCH_LIMIT_SECONDS = 15;
 const ONE_DAY_VIP_MS = 24 * 60 * 60 * 1000;
@@ -582,8 +627,6 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [toastNotice, setToastNotice] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [gcashTopUpAmount, setGcashTopUpAmount] = useState('150');
-  const [gcashReferenceInput, setGcashReferenceInput] = useState('');
-  const [gcashReceiptInput, setGcashReceiptInput] = useState('');
   const [gcashPayError, setGcashPayError] = useState('');
   const [pendingGcashPayments, setPendingGcashPayments] = useState<PendingGcashPayment[]>(() => {
     try {
@@ -593,42 +636,6 @@ export default function App() {
     return [];
   });
   const processedNotifIdsRef = useRef<Set<string>>(new Set());
-
-  // Server-Side Payment Gateway State (Checks /api/payments/* without exposing secrets)
-  const [gatewayStatus, setGatewayStatus] = useState<{
-    loading: boolean;
-    configured: boolean;
-    provider: string | null;
-    envVarName: string | null;
-    mode: string;
-    supportedMethods: string[];
-    message: string;
-  }>({
-    loading: false,
-    configured: false,
-    provider: null,
-    envVarName: null,
-    mode: 'unknown',
-    supportedMethods: [],
-    message: 'Checking server payment gateway status...'
-  });
-  const [gatewayTestResult, setGatewayTestResult] = useState<{
-    loading: boolean;
-    ok?: boolean;
-    readyForCashIn?: boolean;
-    message?: string;
-    httpStatus?: number;
-  }>({ loading: false });
-  const [gatewayCheckout, setGatewayCheckout] = useState<{
-    loading: boolean;
-    verifying: boolean;
-    sessionId?: string;
-    orderRef?: string;
-    checkoutUrl?: string;
-    provider?: string;
-    amount?: number;
-    error?: string;
-  }>({ loading: false, verifying: false });
 
   // Call duration option: 15 mins (₱150) or Private Solo 1 Hour (₱500)
   const [callPackage, setCallPackage] = useState<'15min' | '1hour'>('15min');
@@ -695,12 +702,20 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const migrated = parsed.map((m: ModelAccount) => {
+          const normalizeSavedModel = (m: ModelAccount): ModelAccount => ({
+            ...m,
+            country: m.country || 'Philippines',
+            countryCode: m.countryCode || 'PH',
+            tags: Array.isArray(m.tags) && m.tags.length > 0 ? m.tags : ['pinay', 'live'],
+            profilePic: m.profilePic || m.liveScanPic || MODEL_ONLINE_PROMO_PIC
+          });
+          const migrated = parsed.map(normalizeSavedModel).map((m: ModelAccount) => {
             if (m.id === 'm1') {
               return {
                 ...m,
                 stageName: m.stageName === 'Alexia Cruz Official' ? 'Mitz Chesca' : m.stageName,
                 realName: m.realName === 'Alexia Cruz' ? 'Mitz Chesca' : m.realName,
+                isOnline: true,
                 profilePic: m.profilePic || MODEL_ONLINE_PROMO_PIC
               };
             }
@@ -709,6 +724,7 @@ export default function App() {
                 ...m,
                 stageName: m.stageName === 'Samantha Live' ? 'Dina bay' : m.stageName,
                 realName: m.realName === 'Samantha Santos' ? 'Dina bay' : m.realName,
+                isOnline: true,
                 profilePic: (!m.profilePic || m.profilePic === MODEL_ONLINE_PROMO_PIC) ? DINA_BAY_PIC : m.profilePic
               };
             }
@@ -717,24 +733,28 @@ export default function App() {
                 ...m,
                 stageName: m.stageName === 'Khea Dance Club' ? 'Lorenza Punzalan' : m.stageName,
                 realName: m.realName === 'Khea Reyes' ? 'Lorenza Punzalan' : m.realName,
+                isOnline: true,
                 profilePic: (!m.profilePic || m.profilePic === MODEL_ONLINE_PROMO_PIC) ? LORENZA_PUNZALAN_PIC : m.profilePic
               };
             }
             if (m.id === 'm4') {
               return {
                 ...m,
+                isOnline: true,
                 profilePic: m.profilePic || JENNA_MENDOZA_PIC
               };
             }
             if (m.id === 'm5') {
               return {
                 ...m,
+                isOnline: true,
                 profilePic: m.profilePic || MIYA_MAEDA_PIC
               };
             }
             if (m.id === 'm6') {
               return {
                 ...m,
+                isOnline: true,
                 profilePic: m.profilePic || JUANNA_MEL_ABUYAN_PIC
               };
             }
@@ -819,14 +839,15 @@ export default function App() {
   });
   const [externalModelsList, setExternalModelsList] = useState<ModelAccount[]>([]);
   const [externalModelsTotal, setExternalModelsTotal] = useState<number>(0);
+  const [externalGlobalLiveTotal, setExternalGlobalLiveTotal] = useState<number>(0);
   const [externalModelsOffset, setExternalModelsOffset] = useState<number>(0);
   const [externalUserIdConfigured, setExternalUserIdConfigured] = useState<boolean>(false);
   const [isLoadingExternalModels, setIsLoadingExternalModels] = useState<boolean>(false);
   const [isSyncingAllModels, setIsSyncingAllModels] = useState<boolean>(false);
   const [syncAllProgress, setSyncAllProgress] = useState<{ synced: number; total: number } | null>(null);
   const syncSessionIdRef = useRef<number>(0);
-  const [visibleLiveCount, setVisibleLiveCount] = useState<number>(96);
-  const [visibleFeaturedCount, setVisibleFeaturedCount] = useState<number>(48);
+  const [visibleLiveCount, setVisibleLiveCount] = useState<number>(1500);
+  const [visibleFeaturedCount, setVisibleFeaturedCount] = useState<number>(200);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [externalModelsError, setExternalModelsError] = useState<string>('');
   const [activeSmartSearchLabel, setActiveSmartSearchLabel] = useState<string>('');
@@ -872,7 +893,11 @@ export default function App() {
     return '';
   };
 
-  const normalizeUpstreamModelsResponse = (rawData: Record<string, unknown>, countryParam: string) => {
+  const normalizeUpstreamModelsResponse = (
+    rawData: Record<string, unknown>,
+    countryParam: string,
+    queryTagParam = ''
+  ) => {
     const rawModels = Array.isArray(rawData?.models) ? (rawData.models as Array<Record<string, unknown>>) : [];
     const normalizedAll = rawModels
       .map((item) => {
@@ -903,9 +928,26 @@ export default function App() {
         const languages = Array.isArray(item.languages)
           ? item.languages.filter((l): l is string => typeof l === 'string').slice(0, 5)
           : [];
-        const tags = Array.isArray(item.tags)
-          ? item.tags.filter((t): t is string => typeof t === 'string').slice(0, 10)
+        const baseTags = Array.isArray(item.tags)
+          ? item.tags.filter((t): t is string => typeof t === 'string')
           : [];
+        const inferredTags = new Set<string>(baseTags);
+        if (queryTagParam) {
+          inferredTags.add(queryTagParam);
+          const slug = queryTagParam.includes('/') ? queryTagParam.split('/').pop() || '' : queryTagParam;
+          if (slug) inferredTags.add(slug);
+          if (/teen/i.test(queryTagParam)) {
+            inferredTags.add('teen');
+            inferredTags.add('teens');
+          }
+          if (/pinay|filipina/i.test(queryTagParam)) {
+            inferredTags.add('pinay');
+          }
+        }
+        if (countryCode.toLowerCase() === 'ph') {
+          inferredTags.add('pinay');
+        }
+        const tags = Array.from(inferredTags).slice(0, 12);
 
         return {
           id: `ext_${idStr}`,
@@ -915,6 +957,7 @@ export default function App() {
           streamUrl,
           countryCode,
           status,
+          isOnline: status !== 'offline',
           isPrivate,
           viewersCount,
           tags,
@@ -928,16 +971,23 @@ export default function App() {
         ? normalizedAll.filter((m) => m.countryCode.toLowerCase() === countryParam.toLowerCase())
         : normalizedAll;
 
+    const upstreamTotal = Number(rawData?.total) || normalizedModels.length;
+    const isCountryFiltered =
+      Boolean(countryParam && countryParam !== 'all') &&
+      normalizedModels.length < normalizedAll.length;
+
     return {
       count: normalizedModels.length,
       rawCount: rawModels.length,
-      total: Number(rawData?.total) || normalizedModels.length,
+      total: isCountryFiltered ? normalizedModels.length : upstreamTotal,
+      globalTotal: upstreamTotal,
       userIdConfigured: false,
       models: normalizedModels,
     };
   };
 
   const fetchModelsBatchWithFallback = async (queryString: string, countryParam: string) => {
+    const queryTagParam = new URLSearchParams(queryString).get('tag') || '';
     const parseJsonSafe = async (resp: Response) => {
       try {
         const rawText = await resp.text();
@@ -988,7 +1038,7 @@ export default function App() {
 
       return {
         ok: true,
-        data: normalizeUpstreamModelsResponse(directJson as Record<string, unknown>, countryParam),
+        data: normalizeUpstreamModelsResponse(directJson as Record<string, unknown>, countryParam, queryTagParam),
       };
     } catch {
       return {
@@ -1036,20 +1086,38 @@ export default function App() {
     } catch {}
   };
 
-  const mapApiModelItem = (item: {
-    id: string;
-    username: string;
-    avatarUrl?: string;
-    snapshotUrl?: string;
-    streamUrl?: string;
-    countryCode?: string;
-    status?: string;
-    isPrivate?: boolean;
-    viewersCount?: number;
-    tags?: string[];
-    languages?: string[];
-  }): ModelAccount => {
+  const mapApiModelItem = (
+    item: {
+      id: string;
+      username: string;
+      avatarUrl?: string;
+      snapshotUrl?: string;
+      streamUrl?: string;
+      countryCode?: string;
+      status?: string;
+      isOnline?: boolean;
+      isPrivate?: boolean;
+      viewersCount?: number;
+      tags?: string[];
+      languages?: string[];
+    },
+    extraTags?: string[]
+  ): ModelAccount => {
     const isPriv = Boolean(item.isPrivate || (item.status && item.status !== 'public'));
+    const isLiveOnline =
+      item.isOnline !== undefined
+        ? Boolean(item.isOnline)
+        : (item.status ? item.status.toLowerCase() !== 'offline' : true);
+    const mergedTags = Array.from(
+      new Set([
+        ...(Array.isArray(item.tags) ? item.tags : []),
+        ...(Array.isArray(extraTags) ? extraTags : []),
+      ])
+    );
+    const cc = (item.countryCode || '').toUpperCase();
+    if (cc === 'PH' && !mergedTags.includes('pinay')) {
+      mergedTags.push('pinay');
+    }
     return {
       id: item.id,
       stageName: item.username,
@@ -1057,13 +1125,13 @@ export default function App() {
       password: '',
       gcashNumber: '',
       age: 21,
-      country: item.countryCode ? item.countryCode.toUpperCase() : 'LIVE',
+      country: cc === 'PH' ? 'Philippines' : cc || 'LIVE',
       countryCode: item.countryCode || '',
       balance: 0,
       tokensReceived: 0,
       isPrivate: isPriv,
       isUpgraded: true,
-      isOnline: true,
+      isOnline: isLiveOnline,
       status: 'Active',
       profilePic: item.snapshotUrl || item.avatarUrl || '',
       avatarUrl: item.avatarUrl || item.snapshotUrl || '',
@@ -1072,9 +1140,31 @@ export default function App() {
       streamUrl: item.streamUrl || '',
       viewersCount: typeof item.viewersCount === 'number' ? item.viewersCount : 0,
       isExternalApi: true,
-      tags: Array.isArray(item.tags) ? item.tags : [],
+      tags: mergedTags,
       languages: Array.isArray(item.languages) ? item.languages : []
     };
+  };
+
+  const upsertModelIntoMap = (seenMap: Map<string, ModelAccount>, incoming: ModelAccount): boolean => {
+    const existing = seenMap.get(incoming.id);
+    if (!existing) {
+      seenMap.set(incoming.id, incoming);
+      return true;
+    }
+    const mergedTags = Array.from(new Set([...(existing.tags || []), ...(incoming.tags || [])]));
+    const resolvedCc =
+      existing.countryCode?.toUpperCase() === 'PH' || incoming.countryCode?.toUpperCase() === 'PH'
+        ? 'PH'
+        : existing.countryCode || incoming.countryCode;
+    seenMap.set(incoming.id, {
+      ...existing,
+      countryCode: resolvedCc,
+      country: resolvedCc === 'PH' ? 'Philippines' : existing.country || incoming.country,
+      isOnline: existing.isOnline || incoming.isOnline,
+      viewersCount: Math.max(existing.viewersCount || 0, incoming.viewersCount || 0),
+      tags: mergedTags,
+    });
+    return false;
   };
 
   const fetchExternalLiveModels = async (
@@ -1088,14 +1178,14 @@ export default function App() {
     const cfg = { ...externalApiConfig, ...override };
     const nextOffset = options?.offsetOverride ?? 0;
     const isAppend = Boolean(options?.append);
-    if (!isAppend) setVisibleLiveCount(96);
+    if (!isAppend) setVisibleLiveCount((prev) => Math.max(prev, 2500));
 
     setIsLoadingExternalModels(true);
     setExternalModelsError('');
     try {
       const buildParams = (countryVal: string, tagVal: string, customLimit?: number) => {
         const qs = new URLSearchParams();
-        const lim = customLimit ?? (tagVal && !countryVal ? 110 : Math.min(400, Math.max(1, Number(cfg.limit) || 400)));
+        const lim = customLimit ?? (tagVal && !countryVal ? 400 : Math.min(400, Math.max(1, Number(cfg.limit) || 400)));
         qs.set('limit', String(lim));
         if (nextOffset > 0) qs.set('offset', String(nextOffset));
         if (cfg.gender && cfg.gender !== 'all') qs.set('gender', cfg.gender.trim());
@@ -1123,20 +1213,21 @@ export default function App() {
       if (shouldMergePair) {
         const [countryBatch, tagBatch] = await Promise.all([
           fetchModelsBatchWithFallback(buildParams(cfg.modelsCountry, '', 400), cfg.modelsCountry),
-          fetchModelsBatchWithFallback(buildParams('', cfg.tag, 105), '')
+          fetchModelsBatchWithFallback(buildParams('', cfg.tag, 120), '')
         ]);
         const countryData = countryBatch.data;
         const tagData = tagBatch.data;
-        const mergedRaw = [
-          ...(Array.isArray(countryData.models) ? countryData.models : []),
-          ...(Array.isArray(tagData.models) ? tagData.models : [])
-        ];
-        const seenIds = new Set<string>();
-        for (const item of mergedRaw) {
-          if (!item?.id || seenIds.has(item.id)) continue;
-          seenIds.add(item.id);
-          mappedModels.push(mapApiModelItem(item));
+        const seenMap = new Map<string, ModelAccount>();
+        for (const item of Array.isArray(countryData.models) ? countryData.models : []) {
+          if (!item?.id) continue;
+          upsertModelIntoMap(seenMap, mapApiModelItem(item));
         }
+        const tagExtras = cfg.tag ? [cfg.tag, ...(cfg.tag.includes('teen') ? ['teen', 'teens'] : []), ...(cfg.tag.includes('pinay') ? ['pinay'] : [])] : [];
+        for (const item of Array.isArray(tagData.models) ? tagData.models : []) {
+          if (!item?.id) continue;
+          upsertModelIntoMap(seenMap, mapApiModelItem(item, tagExtras));
+        }
+        mappedModels = Array.from(seenMap.values());
         totalCount = Math.max(Number(countryData.total) || 0, Number(tagData.total) || 0, mappedModels.length);
         userIdActive = Boolean(countryData.userIdConfigured || tagData.userIdConfigured);
       } else {
@@ -1149,22 +1240,30 @@ export default function App() {
           setExternalModelsError(data.error || 'Could not load live models feed.');
           return;
         }
-        mappedModels = data.models.map(mapApiModelItem);
+        const tagExtras = cfg.tag ? [cfg.tag, ...(cfg.tag.includes('teen') ? ['teen', 'teens'] : []), ...(cfg.tag.includes('pinay') ? ['pinay'] : [])] : [];
+        mappedModels = data.models.map((item: Parameters<typeof mapApiModelItem>[0]) => mapApiModelItem(item, tagExtras));
         totalCount = typeof data.total === 'number' ? data.total : mappedModels.length;
         userIdActive = Boolean(data.userIdConfigured);
       }
 
       if (syncSessionIdRef.current !== mySessionId) return;
 
+      const globalFromResp = !cfg.modelsCountry.trim() && !cfg.tag.trim() && !cfg.profileEthnicity.trim()
+        ? totalCount
+        : 0;
+      if (globalFromResp > 0) {
+        setExternalGlobalLiveTotal(globalFromResp);
+      }
       setExternalModelsTotal(totalCount);
       setExternalUserIdConfigured(userIdActive);
       setExternalModelsOffset(nextOffset);
 
       if (isAppend) {
         setExternalModelsList(prev => {
-          const existingIds = new Set(prev.map(m => m.id));
-          const additions = mappedModels.filter(m => !existingIds.has(m.id));
-          return [...prev, ...additions];
+          const mergedMap = new Map<string, ModelAccount>();
+          prev.forEach(m => mergedMap.set(m.id, m));
+          mappedModels.forEach(m => upsertModelIntoMap(mergedMap, m));
+          return Array.from(mergedMap.values());
         });
       } else {
         setExternalModelsList(mappedModels);
@@ -1178,24 +1277,55 @@ export default function App() {
     }
   };
 
-  // Sync ALL live models progressively into the site so users can scroll & search anyone
+  // Sync Teen (18+) models and merge into current synced pool without discarding Pinay or global online models
+  const syncTeenModelsIntoPool = async () => {
+    try {
+      const [teenPhBatch, teenBatch0, teenBatch400] = await Promise.all([
+        fetchModelsBatchWithFallback('limit=400&gender=female&modelsCountry=ph&tag=girls%2Fteens', 'ph').catch(() => ({ ok: false, data: { models: [] } })),
+        fetchModelsBatchWithFallback('limit=400&gender=female&tag=girls%2Fteens', '').catch(() => ({ ok: false, data: { models: [] } })),
+        fetchModelsBatchWithFallback('limit=400&offset=400&gender=female&tag=girls%2Fteens', '').catch(() => ({ ok: false, data: { models: [] } })),
+      ]);
+
+      const incoming: ModelAccount[] = [];
+      for (const raw of Array.isArray(teenPhBatch.data?.models) ? teenPhBatch.data.models : []) {
+        incoming.push(mapApiModelItem({ ...raw, countryCode: 'PH' }, ['girls/teens', 'teen', 'teens', 'pinay']));
+      }
+      for (const batch of [teenBatch0, teenBatch400]) {
+        for (const raw of Array.isArray(batch.data?.models) ? batch.data.models : []) {
+          incoming.push(mapApiModelItem(raw, ['girls/teens', 'teen', 'teens']));
+        }
+      }
+      if (incoming.length === 0) return;
+
+      setExternalModelsList((prev) => {
+        const mergedMap = new Map<string, ModelAccount>();
+        prev.forEach((m) => mergedMap.set(m.id, m));
+        incoming.forEach((m) => upsertModelIntoMap(mergedMap, m));
+        return Array.from(mergedMap.values());
+      });
+    } catch {}
+  };
+
+  // Sync ALL live models progressively into the site (Pinay first + Teen 18+ synced + All Online Live models)
   const syncAllExternalModels = async (override?: Partial<typeof externalApiConfig>) => {
     const mySessionId = ++syncSessionIdRef.current;
     const cfg = { ...externalApiConfig, ...override };
-    setVisibleLiveCount(96);
+    setVisibleLiveCount((prev) => Math.max(prev, 2500));
     setIsLoadingExternalModels(true);
     setIsSyncingAllModels(true);
     setExternalModelsError('');
     setSyncAllProgress(null);
 
     try {
-      const buildBatchQuery = (offsetVal: number) => {
+      const buildBatchQuery = (offsetVal: number, customCountry?: string, customTag?: string, customLimit = 400) => {
         const qs = new URLSearchParams();
-        qs.set('limit', '400');
+        qs.set('limit', String(customLimit));
         if (offsetVal > 0) qs.set('offset', String(offsetVal));
         if (cfg.gender && cfg.gender !== 'all') qs.set('gender', cfg.gender.trim());
-        if (cfg.modelsCountry.trim()) qs.set('modelsCountry', cfg.modelsCountry.trim().toLowerCase());
-        if (cfg.tag.trim()) qs.set('tag', cfg.tag.trim());
+        const cVal = customCountry !== undefined ? customCountry : cfg.modelsCountry;
+        const tVal = customTag !== undefined ? customTag : cfg.tag;
+        if (cVal.trim()) qs.set('modelsCountry', cVal.trim().toLowerCase());
+        if (tVal.trim()) qs.set('tag', tVal.trim());
         if (cfg.profileEthnicity.trim()) qs.set('profileEthnicity', cfg.profileEthnicity.trim());
         if (cfg.sortBy.trim()) qs.set('sortBy', cfg.sortBy.trim());
         if (cfg.userId.trim()) qs.set('userId', cfg.userId.trim());
@@ -1208,37 +1338,88 @@ export default function App() {
         return qs.toString();
       };
 
-      // Wave 0: immediate first 400 models so page displays right away
-      const firstBatch = await fetchModelsBatchWithFallback(buildBatchQuery(0), cfg.modelsCountry);
-      const firstData = firstBatch.data;
-      if (syncSessionIdRef.current !== mySessionId) return;
-
-      if (!firstBatch.ok || !Array.isArray(firstData.models)) {
-        setExternalModelsError(firstData.error || 'Could not sync live models.');
-        return;
-      }
-
+      const isDefaultFullSync = !cfg.modelsCountry.trim() && !cfg.tag.trim() && !cfg.profileEthnicity.trim();
       const seenMap = new Map<string, ModelAccount>();
-      for (const raw of firstData.models) {
-        const m = mapApiModelItem(raw);
-        if (!seenMap.has(m.id)) seenMap.set(m.id, m);
+      let totalAvailable = 0;
+      let userIdActive = false;
+      let firstRawCount = 0;
+
+      if (isDefaultFullSync) {
+        // Wave 0 Priority Parallel Sync: Pinay (PH) + Pinay-tagged + Teen (18+) + Top Global Live Models
+        const [phBatch, pinayTagBatch, teenBatch, teenPhBatch, globalBatch0] = await Promise.all([
+          fetchModelsBatchWithFallback(buildBatchQuery(0, 'ph', '', 400), 'ph').catch(() => ({ ok: false, data: { models: [] } })),
+          fetchModelsBatchWithFallback(buildBatchQuery(0, '', 'girls/pinay', 120), '').catch(() => ({ ok: false, data: { models: [] } })),
+          fetchModelsBatchWithFallback(buildBatchQuery(0, '', 'girls/teens', 400), '').catch(() => ({ ok: false, data: { models: [] } })),
+          fetchModelsBatchWithFallback(buildBatchQuery(0, 'ph', 'girls/teens', 400), 'ph').catch(() => ({ ok: false, data: { models: [] } })),
+          fetchModelsBatchWithFallback(buildBatchQuery(0, '', '', 400), ''),
+        ]);
+
+        if (syncSessionIdRef.current !== mySessionId) return;
+
+        if (!globalBatch0.ok && !phBatch.ok && !teenBatch.ok) {
+          setExternalModelsError((globalBatch0.data as { error?: string })?.error || 'Could not sync live models.');
+          return;
+        }
+
+        for (const raw of Array.isArray(phBatch.data?.models) ? phBatch.data.models : []) {
+          upsertModelIntoMap(seenMap, mapApiModelItem({ ...raw, countryCode: 'PH' }, ['pinay']));
+        }
+        for (const raw of Array.isArray(pinayTagBatch.data?.models) ? pinayTagBatch.data.models : []) {
+          upsertModelIntoMap(seenMap, mapApiModelItem(raw, ['girls/pinay', 'pinay']));
+        }
+        for (const raw of Array.isArray(teenPhBatch.data?.models) ? teenPhBatch.data.models : []) {
+          upsertModelIntoMap(seenMap, mapApiModelItem({ ...raw, countryCode: 'PH' }, ['girls/teens', 'teen', 'teens', 'pinay']));
+        }
+        for (const raw of Array.isArray(teenBatch.data?.models) ? teenBatch.data.models : []) {
+          upsertModelIntoMap(seenMap, mapApiModelItem(raw, ['girls/teens', 'teen', 'teens']));
+        }
+        for (const raw of Array.isArray(globalBatch0.data?.models) ? globalBatch0.data.models : []) {
+          upsertModelIntoMap(seenMap, mapApiModelItem(raw));
+        }
+
+        totalAvailable = Math.max(
+          Number(globalBatch0.data?.total) || 0,
+          Number(teenBatch.data?.total) || 0,
+          seenMap.size
+        );
+        userIdActive = Boolean(globalBatch0.data?.userIdConfigured || phBatch.data?.userIdConfigured);
+        firstRawCount = Number(globalBatch0.data?.rawCount ?? globalBatch0.data?.models?.length ?? 0);
+      } else {
+        const firstBatch = await fetchModelsBatchWithFallback(buildBatchQuery(0), cfg.modelsCountry);
+        const firstData = firstBatch.data;
+        if (syncSessionIdRef.current !== mySessionId) return;
+
+        if (!firstBatch.ok || !Array.isArray(firstData.models)) {
+          setExternalModelsError(firstData.error || 'Could not sync live models.');
+          return;
+        }
+
+        const tagExtras = cfg.tag ? [cfg.tag, ...(cfg.tag.includes('teen') ? ['teen', 'teens'] : []), ...(cfg.tag.includes('pinay') ? ['pinay'] : [])] : [];
+        for (const raw of firstData.models) {
+          upsertModelIntoMap(seenMap, mapApiModelItem(raw, tagExtras));
+        }
+        totalAvailable = Number(firstData.total) || seenMap.size;
+        userIdActive = Boolean(firstData.userIdConfigured);
+        firstRawCount = Number(firstData.rawCount ?? firstData.models.length ?? 0);
       }
 
-      const totalAvailable = Number(firstData.total) || seenMap.size;
+      if (isDefaultFullSync && totalAvailable > 0) {
+        setExternalGlobalLiveTotal(totalAvailable);
+      }
       setExternalModelsTotal(totalAvailable);
-      setExternalUserIdConfigured(Boolean(firstData.userIdConfigured));
+      setExternalUserIdConfigured(userIdActive);
       setExternalModelsList(Array.from(seenMap.values()));
       setIsLoadingExternalModels(false);
       setSyncAllProgress({ synced: seenMap.size, total: totalAvailable });
 
       // If strict country filter returned < 400 raw or no more results, stop early
       const isStrictCountry = Boolean(cfg.modelsCountry.trim());
-      if (isStrictCountry && (firstData.rawCount ?? firstData.models.length) < 400) {
+      if (isStrictCountry && firstRawCount < 400) {
         setIsSyncingAllModels(false);
         return;
       }
 
-      // Progressive waves of 4 x 400 batches until all models are synced
+      // Progressive waves of 4 x 400 batches until all online models are synced
       const WAVE_SIZE = 4;
       const BATCH_SIZE = 400;
       const maxOffset = Math.min(totalAvailable + BATCH_SIZE, 14000);
@@ -1253,38 +1434,65 @@ export default function App() {
         }
         if (offsets.length === 0) break;
 
-        const waveResults = await Promise.all(
-          offsets.map(o =>
-            fetchModelsBatchWithFallback(buildBatchQuery(o), cfg.modelsCountry)
-              .then(res => (res.ok ? res.data : { models: [] }))
-              .catch(() => ({ models: [] }))
-          )
+        const wavePromises = offsets.map(o =>
+          fetchModelsBatchWithFallback(buildBatchQuery(o), cfg.modelsCountry)
+            .then(res => (res.ok ? res.data : { models: [] }))
+            .catch(() => ({ models: [] }))
         );
+        // Also fetch extra Teen (18+) page on first background wave so Teen catalog is rich
+        const extraTeenPromise =
+          isDefaultFullSync && offset === BATCH_SIZE
+            ? fetchModelsBatchWithFallback(buildBatchQuery(400, '', 'girls/teens', 400), '')
+                .then(res => (res.ok ? res.data : { models: [] }))
+                .catch(() => ({ models: [] }))
+            : Promise.resolve({ models: [] });
+
+        const [waveResults, extraTeenData] = await Promise.all([
+          Promise.all(wavePromises),
+          extraTeenPromise
+        ]);
         if (syncSessionIdRef.current !== mySessionId) return;
 
         let addedInWave = 0;
         let lastBatchEmpty = false;
+        let latestWaveTotal = totalAvailable;
+        const tagExtras = cfg.tag ? [cfg.tag, ...(cfg.tag.includes('teen') ? ['teen', 'teens'] : []), ...(cfg.tag.includes('pinay') ? ['pinay'] : [])] : [];
         for (const page of waveResults) {
+          const pageTotal = Number((page as { total?: number })?.total) || 0;
+          if (pageTotal > latestWaveTotal) latestWaveTotal = pageTotal;
           const arr = Array.isArray(page?.models) ? page.models : [];
           if (arr.length === 0) {
             lastBatchEmpty = true;
           }
           for (const raw of arr) {
-            const m = mapApiModelItem(raw);
-            if (!seenMap.has(m.id)) {
-              seenMap.set(m.id, m);
+            if (upsertModelIntoMap(seenMap, mapApiModelItem(raw, tagExtras))) {
               addedInWave++;
             }
           }
         }
+        for (const raw of Array.isArray(extraTeenData?.models) ? extraTeenData.models : []) {
+          if (upsertModelIntoMap(seenMap, mapApiModelItem(raw, ['girls/teens', 'teen', 'teens']))) {
+            addedInWave++;
+          }
+        }
 
         const snapshot = Array.from(seenMap.values());
+        totalAvailable = Math.max(latestWaveTotal, snapshot.length);
+        if (isDefaultFullSync) {
+          setExternalGlobalLiveTotal(totalAvailable);
+        }
+        setExternalModelsTotal(totalAvailable);
         setExternalModelsList(snapshot);
-        setSyncAllProgress({ synced: snapshot.length, total: Math.max(totalAvailable, snapshot.length) });
+        setSyncAllProgress({ synced: snapshot.length, total: totalAvailable });
 
         if (addedInWave === 0 || (isStrictCountry && lastBatchEmpty)) {
           break;
         }
+      }
+      if (isDefaultFullSync && seenMap.size > 0) {
+        const finalGlobalCount = Math.max(totalAvailable, seenMap.size);
+        setExternalGlobalLiveTotal(finalGlobalCount);
+        setExternalModelsTotal(finalGlobalCount);
       }
     } catch {
       if (syncSessionIdRef.current === mySessionId) {
@@ -1298,6 +1506,16 @@ export default function App() {
     }
   };
 
+  // Auto-expand scrollable catalog grid smoothly so ALL synced online models are visible when scrolling down
+  useEffect(() => {
+    const targetTotal = modelsList.length + externalModelsList.length;
+    if (visibleLiveCount >= targetTotal) return;
+    const timer = setTimeout(() => {
+      setVisibleLiveCount(prev => Math.min(targetTotal + 500, prev + 1500));
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [visibleLiveCount, modelsList.length, externalModelsList.length]);
+
   // Auto-load more cards smoothly as the user scrolls near the bottom of the Live Models grid
   useEffect(() => {
     const sentinel = loadMoreSentinelRef.current;
@@ -1305,16 +1523,16 @@ export default function App() {
     const observer = new IntersectionObserver(
       entries => {
         if (entries.some(e => e.isIntersecting)) {
-          setVisibleLiveCount(prev => prev + 96);
+          setVisibleLiveCount(prev => prev + 1500);
         }
       },
-      { rootMargin: '500px 0px' }
+      { rootMargin: '1200px 0px' }
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [externalModelsList.length, searchQuery, selectedCategory]);
 
-  // Smart Search Resolver: maps natural terms like "pinay", "japanese", "korean", country names, or dict tags to live API params
+  // Smart Search Resolver: maps natural terms like "pinay", "teen", "japanese", "korean", country names, or dict tags to live API params
   const resolveSmartSearchFilter = (rawInput: string): {
     modelsCountry: string;
     tag: string;
@@ -1327,6 +1545,9 @@ export default function App() {
 
     if (['pinay', 'filipina', 'filipino', 'pilipina', 'philippines', 'ph', 'pinoy'].includes(q)) {
       return { modelsCountry: 'ph', tag: 'girls/pinay', profileEthnicity: '', label: '🇵🇭 Pinay / Philippines Live', mergeCountryAndTag: true };
+    }
+    if (['teen', 'teens', 'teen 18+', '18+', 'bagets'].includes(q)) {
+      return { modelsCountry: '', tag: 'girls/teens', profileEthnicity: '', label: '🍒 Teen (18+) Live Models' };
     }
     if (['japanese', 'japan', 'jp', 'jav', 'nippon', 'hapon'].includes(q)) {
       return { modelsCountry: 'jp', tag: 'girls/japanese', profileEthnicity: '', label: '🇯🇵 Japanese Live Models', mergeCountryAndTag: true };
@@ -1440,6 +1661,13 @@ export default function App() {
     }
   };
 
+  const handleSelectCategory = (category: string) => {
+    setSelectedCategory(category);
+    if (category === '🍒 Teen (18+)') {
+      void syncTeenModelsIntoPool();
+    }
+  };
+
   // Auto-trigger live API search when user types a recognized nationality/country/tag (e.g. "pinay", "japanese")
   useEffect(() => {
     const trimmed = searchQuery.trim();
@@ -1456,18 +1684,52 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery]);
 
+  // Periodically sync the live count of ALL online models + top live rooms every 45 seconds
   useEffect(() => {
-    const interval = setInterval(() => {
-      setSimulatedLiveCount(prev => {
-        if (prev >= 4000) {
-          return 3850 + Math.floor(Math.random() * 151);
+    const syncLiveTotalHeartbeat = async () => {
+      try {
+        const genderQuery =
+          externalApiConfig.gender && externalApiConfig.gender !== 'all'
+            ? `&gender=${encodeURIComponent(externalApiConfig.gender.trim())}`
+            : '';
+        const [globalRes, phRes] = await Promise.all([
+          fetchModelsBatchWithFallback(`limit=40${genderQuery}`, '').catch(() => ({ ok: false, data: { models: [], total: 0 } })),
+          fetchModelsBatchWithFallback(`limit=40&modelsCountry=ph${genderQuery}`, 'ph').catch(() => ({ ok: false, data: { models: [] } })),
+        ]);
+
+        const apiLiveTotal = Number((globalRes.data as { globalTotal?: number; total?: number })?.globalTotal ?? globalRes.data?.total ?? 0);
+        if (globalRes.ok && apiLiveTotal > 0) {
+          setExternalGlobalLiveTotal(apiLiveTotal);
+          if (!externalApiConfig.modelsCountry.trim() && !externalApiConfig.tag.trim() && !externalApiConfig.profileEthnicity.trim()) {
+            setExternalModelsTotal((prev) => Math.max(apiLiveTotal, prev > apiLiveTotal ? apiLiveTotal : prev));
+          }
         }
-        const step = Math.floor(Math.random() * 140) + 60;
-        return Math.min(4000, prev + step);
-      });
-    }, 60000);
+
+        const freshModels: ModelAccount[] = [];
+        for (const raw of Array.isArray(phRes.data?.models) ? phRes.data.models : []) {
+          freshModels.push(mapApiModelItem({ ...raw, countryCode: 'PH' }, ['pinay']));
+        }
+        for (const raw of Array.isArray(globalRes.data?.models) ? globalRes.data.models : []) {
+          freshModels.push(mapApiModelItem(raw));
+        }
+
+        if (freshModels.length > 0) {
+          setExternalModelsList((prev) => {
+            const merged = new Map<string, ModelAccount>();
+            prev.forEach((m) => merged.set(m.id, m));
+            freshModels.forEach((m) => upsertModelIntoMap(merged, m));
+            return Array.from(merged.values());
+          });
+        }
+      } catch {}
+    };
+
+    const interval = setInterval(() => {
+      void syncLiveTotalHeartbeat();
+    }, 45000);
     return () => clearInterval(interval);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalApiConfig.gender, externalApiConfig.modelsCountry, externalApiConfig.tag, externalApiConfig.profileEthnicity]);
 
   // Model registration form
   const [modelForm, setModelForm] = useState({
@@ -2458,7 +2720,7 @@ export default function App() {
     } catch {}
   }, [promoterSubmissions]);
 
-  // Auto-open GCash Cash-In (?cashin=gcash), Model Registration (?register=model), or Verify Gateway Return (?payment_status=success)
+  // Auto-open Cash-In (?cashin=gcash) or Model Registration (?register=model)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -2472,29 +2734,7 @@ export default function App() {
         setIsAgeVerified(true);
         setIsModelRegisterModalOpen(true);
       }
-      const payStatus = params.get('payment_status');
-      const returnRef = params.get('session_id') || params.get('order_ref');
-      if (payStatus === 'success' && returnRef) {
-        setIsAgeVerified(true);
-        void handleVerifyGatewaySession(returnRef);
-        params.delete('payment_status');
-        params.delete('provider');
-        params.delete('order_ref');
-        params.delete('session_id');
-        const nextSearch = params.toString();
-        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
-        window.history.replaceState({}, '', nextUrl);
-      } else if (payStatus === 'cancelled') {
-        setIsAgeVerified(true);
-        showToast('Online payment was cancelled before completion.', 'error');
-        params.delete('payment_status');
-        params.delete('provider');
-        const nextSearch = params.toString();
-        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
-        window.history.replaceState({}, '', nextUrl);
-      }
     }
-    void refreshGatewayStatus();
     void fetchExternalDicts();
     void syncAllExternalModels();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2879,156 +3119,6 @@ export default function App() {
     }
   };
 
-  const refreshGatewayStatus = async () => {
-    setGatewayStatus(prev => ({ ...prev, loading: true }));
-    try {
-      const resp = await fetch('/api/payments/gateway-status');
-      const data = await resp.json();
-      setGatewayStatus({
-        loading: false,
-        configured: Boolean(data.configured),
-        provider: data.provider || null,
-        envVarName: data.envVarName || null,
-        mode: data.mode || 'unknown',
-        supportedMethods: Array.isArray(data.supportedMethods) ? data.supportedMethods : [],
-        message: data.message || ''
-      });
-    } catch {
-      setGatewayStatus(prev => ({
-        ...prev,
-        loading: false,
-        configured: false,
-        message: 'Could not reach server payment gateway endpoint.'
-      }));
-    }
-  };
-
-  const handleTestGatewayConnection = async () => {
-    setGatewayTestResult({ loading: true });
-    try {
-      const resp = await fetch('/api/payments/test-connection', { method: 'POST' });
-      const data = await resp.json();
-      setGatewayTestResult({
-        loading: false,
-        ok: Boolean(data.ok),
-        readyForCashIn: Boolean(data.readyForCashIn),
-        httpStatus: data.httpStatus,
-        message: data.message || 'Check complete.'
-      });
-      await refreshGatewayStatus();
-      showToast(data.message || 'Gateway check finished.', data.readyForCashIn ? 'success' : 'error');
-    } catch {
-      setGatewayTestResult({
-        loading: false,
-        ok: false,
-        readyForCashIn: false,
-        message: 'Failed to contact server payment diagnostic endpoint.'
-      });
-      showToast('Failed to verify payment gateway connection.', 'error');
-    }
-  };
-
-  const handleCreateGatewayCheckout = async () => {
-    const amount = parseInt(gcashTopUpAmount, 10);
-    if (!amount || amount < 50) {
-      setGcashPayError('Minimum Cash-In is ₱50.');
-      return;
-    }
-    if (!maleUser.isRegistered || !maleUser.username.trim()) {
-      setIsGcashSyncModalOpen(false);
-      setIsUserRegisterModalOpen(true);
-      return;
-    }
-    setGcashPayError('');
-    setGatewayCheckout({ loading: true, verifying: false });
-    try {
-      const resp = await fetch('/api/payments/create-checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount,
-          username: maleUser.username,
-          modelName: selectedModel.stageName,
-          returnUrl: typeof window !== 'undefined' ? window.location.origin : ''
-        })
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data.checkoutUrl) {
-        const errMsg = data.error || 'Could not create online payment checkout link.';
-        setGatewayCheckout({ loading: false, verifying: false, error: errMsg });
-        setGcashPayError(errMsg);
-        return;
-      }
-      setGatewayCheckout({
-        loading: false,
-        verifying: false,
-        sessionId: data.sessionId,
-        orderRef: data.orderRef,
-        checkoutUrl: data.checkoutUrl,
-        provider: data.provider,
-        amount: data.amount
-      });
-      showToast(`Checkout link ready (${String(data.provider).toUpperCase()}). Tap "Open Checkout Page" to pay ₱${amount}!`, 'success');
-    } catch {
-      setGatewayCheckout({
-        loading: false,
-        verifying: false,
-        error: 'Network error while connecting to payment gateway.'
-      });
-      setGcashPayError('Network error while connecting to payment gateway.');
-    }
-  };
-
-  const handleVerifyGatewaySession = async (sessionOrRef?: string) => {
-    const targetId = sessionOrRef || gatewayCheckout.sessionId || gatewayCheckout.orderRef;
-    if (!targetId) return;
-    setGatewayCheckout(prev => ({ ...prev, verifying: true, error: undefined }));
-    try {
-      const resp = await fetch(`/api/payments/verify/${encodeURIComponent(targetId)}`);
-      const data = await resp.json();
-      if (!resp.ok) {
-        const errMsg = data.error || 'Verification failed.';
-        setGatewayCheckout(prev => ({ ...prev, verifying: false, error: errMsg }));
-        showToast(errMsg, 'error');
-        return;
-      }
-      if (data.paid) {
-        const targetUsername = data.username || maleUser.username;
-        const creditAmt = Number(data.amount) || parseInt(gcashTopUpAmount, 10) || 150;
-        const gwNotifId = `gw_${data.provider || 'pay'}_${data.sessionId || targetId}`;
-        if (!data.alreadyCredited && targetUsername) {
-          applyPaymentNotificationCredit(
-            targetUsername,
-            creditAmt,
-            data.modelName || selectedModel.stageName,
-            gwNotifId,
-            String(data.sessionId || targetId).slice(0, 28)
-          );
-          pushAdminNotification(
-            'user_cashin',
-            `Online Gateway Cash-In: ₱${creditAmt} by @${targetUsername}`,
-            `Verified ${String(data.provider || 'Gateway').toUpperCase()} payment (${data.sessionId}). ₱${creditAmt}.00 auto-credited.`,
-            creditAmt
-          );
-        } else {
-          showToast(`Payment verified! ₱${creditAmt}.00 has already been credited.`, 'success');
-        }
-        setGatewayCheckout({ loading: false, verifying: false });
-        setIsGcashSyncModalOpen(false);
-        return;
-      }
-      setGatewayCheckout(prev => ({
-        ...prev,
-        verifying: false,
-        error: `Payment status is "${data.status || 'pending'}". Complete the checkout first, then click Verify again.`
-      }));
-      showToast(`Payment status: ${data.status || 'pending'}. Finish paying in checkout first.`, 'error');
-    } catch {
-      setGatewayCheckout(prev => ({ ...prev, verifying: false, error: 'Failed to verify payment.' }));
-      showToast('Failed to verify payment status.', 'error');
-    }
-  };
-
   const handleOpenGcashTopUp = (presetAmount?: number) => {
     if (!maleUser.isRegistered) {
       setIsUserRegisterModalOpen(true);
@@ -3038,8 +3128,6 @@ export default function App() {
       setGcashTopUpAmount(String(presetAmount));
     }
     setGcashPayError('');
-    setGatewayCheckout({ loading: false, verifying: false });
-    void refreshGatewayStatus();
     setIsGcashSyncModalOpen(true);
   };
 
@@ -3145,133 +3233,6 @@ export default function App() {
     } catch {
       setLiveScanCameraError('Could not capture live scan image. Please try again or upload a photo.');
     }
-  };
-
-  const triggerBlobDownload = (blob: Blob, filename: string) => {
-    const blobUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
-  };
-
-  const handleDownloadQrCode = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    try {
-      const response = await fetch(GCASH_QR_IMAGE_URL, { mode: 'cors' });
-      if (!response.ok) throw new Error('Fetch failed');
-      const blob = await response.blob();
-      triggerBlobDownload(blob, 'CHIKAS_GCASH_QR.jpg');
-      showToast('GCash QR Code saved to your device!', 'success');
-      return;
-    } catch {
-      // Fallback: draw via CORS-enabled Image to canvas to force file download
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          img.onload = () => {
-            const canvas = document.createElement('canvas');
-            canvas.width = img.naturalWidth || 600;
-            canvas.height = img.naturalHeight || 600;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) {
-              reject(new Error('No canvas context'));
-              return;
-            }
-            ctx.drawImage(img, 0, 0);
-            canvas.toBlob((blob) => {
-              if (!blob) {
-                reject(new Error('Blob failed'));
-                return;
-              }
-              triggerBlobDownload(blob, 'CHIKAS_GCASH_QR.jpg');
-              resolve();
-            }, 'image/jpeg', 0.95);
-          };
-          img.onerror = () => reject(new Error('Image load failed'));
-          img.src = GCASH_QR_IMAGE_URL;
-        });
-        showToast('GCash QR Code saved to your device!', 'success');
-        return;
-      } catch {
-        const link = document.createElement('a');
-        link.href = GCASH_QR_IMAGE_URL;
-        link.download = 'CHIKAS_GCASH_QR.jpg';
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        showToast('Opened GCash QR Code — long-press or Save Image to save to your gallery.', 'success');
-      }
-    }
-  };
-
-  const handleGcashTopUpSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setGcashPayError('');
-    const amount = parseInt(gcashTopUpAmount, 10);
-    if (!amount || amount < 50) {
-      setGcashPayError('Minimum GCash Cash-In is ₱50.');
-      return;
-    }
-    if (!maleUser.gcashNumber.trim()) {
-      setGcashPayError('Please enter your GCash number.');
-      return;
-    }
-    if (!gcashReferenceInput.trim()) {
-      setGcashPayError('Please enter your GCash Reference Number.');
-      return;
-    }
-    if (!gcashReceiptInput.trim()) {
-      setGcashPayError('Please upload or provide your payment receipt image/screenshot.');
-      return;
-    }
-
-    const normUser = maleUser.username.trim().replace(/^@/, '').toLowerCase();
-    const existingPending = pendingGcashPayments.find(
-      p => p.status === 'Waiting Payment' && p.username.trim().replace(/^@/, '').toLowerCase() === normUser
-    );
-    const payId = existingPending ? existingPending.id : 'pay_' + Date.now();
-    const receiptUrlFinal = gcashReceiptInput.trim();
-
-    pushAdminNotification(
-      'user_cashin',
-      `GCash Cash-In: ₱${amount} by @${maleUser.username}`,
-      `User @${maleUser.username} sent GCash Ref: ${gcashReferenceInput.trim()} for model ${selectedModel.stageName}. Receipt uploaded.`,
-      amount,
-      { imageUrl: receiptUrlFinal }
-    );
-
-    const newPayment: PendingGcashPayment = {
-      id: payId,
-      username: maleUser.username,
-      amount,
-      modelName: selectedModel.stageName,
-      gcashNumber: maleUser.gcashNumber,
-      refNo: gcashReferenceInput.trim(),
-      receiptUrl: receiptUrlFinal,
-      status: 'Waiting Payment',
-      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-
-    setPendingGcashPayments(prev => {
-      const filtered = prev.filter(p => p.id !== payId);
-      const next = [newPayment, ...filtered];
-      try {
-        localStorage.setItem('chikas_pending_gcash_payments', JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-
-    setGcashReferenceInput('');
-    setGcashReceiptInput('');
-    setIsGcashSyncModalOpen(false);
-    showToast('GCash Cash-In payment and receipt submitted to Admin successfully!', 'success');
   };
 
   const stopModelLiveStream = () => {
@@ -3753,9 +3714,9 @@ export default function App() {
     }
   };
 
-  // Combine INITIAL_VIDEOS, registered modelsList, and live API externalModelsList (memoized for 10k+ models)
+  // Combine INITIAL_VIDEOS, registered modelsList, and live API externalModelsList (Pinay & online first)
   const allStreamVideos: VideoItem[] = useMemo(() => {
-    const mergedModels = [...modelsList, ...externalModelsList];
+    const mergedModels = [...modelsList, ...externalModelsList].sort(compareModelsPinayOnlineFirst);
     const seenCreators = new Set<string>(
       INITIAL_VIDEOS.map(v => v.creator.toLowerCase())
     );
@@ -3782,7 +3743,7 @@ export default function App() {
         isLiveModel: true,
         isPrivateModel: Boolean(m.isPrivate),
         streamUrl: m.streamUrl,
-        countryCode: m.countryCode,
+        countryCode: m.countryCode || (isPinayModel(m) ? 'PH' : ''),
         viewersCount: m.viewersCount,
         isExternalApi: m.isExternalApi,
         tags: m.tags,
@@ -3792,7 +3753,12 @@ export default function App() {
           : `${m.stageName} is live for FREE! Watch free and gift tokens (1 Token = ₱5 model cashout value).`
       });
     }
-    return [...INITIAL_VIDEOS, ...dynamicStreams];
+    const pinayInitial = INITIAL_VIDEOS.map(v => ({
+      ...v,
+      countryCode: v.countryCode || 'PH',
+      tags: Array.from(new Set([...(v.tags || []), 'pinay', 'live'])),
+    }));
+    return [...pinayInitial, ...dynamicStreams];
   }, [modelsList, externalModelsList]);
 
   const videoByCreatorMap = useMemo(() => {
@@ -3803,7 +3769,7 @@ export default function App() {
     return map;
   }, [allStreamVideos]);
 
-  // Filter videos: Free Live Models under '🔴 Live Model', Paid models under '🔒 Private Model'
+  // Filter videos: Free Live Models under '🔴 Live Model', Paid models under '🔒 Private Model', Teen under '🍒 Teen (18+)'
   const filteredVideos = useMemo(() => {
     const qLower = searchQuery.trim().toLowerCase();
     return allStreamVideos.filter(video => {
@@ -3819,7 +3785,12 @@ export default function App() {
       if (selectedCategory === 'All') return matchesSearch;
       if (selectedCategory === '🔴 Live Model') return matchesSearch && video.isLiveModel && !video.isPrivateModel;
       if (selectedCategory === '🔒 Private Model') return matchesSearch && Boolean(video.isPrivateModel);
-      if (selectedCategory === '🔥 Trending') return matchesSearch && (video.isTrending || video.isHot);
+      if (selectedCategory === '🍒 Teen (18+)') {
+        return matchesSearch && (
+          (video.tags || []).some(t => /teen/i.test(t)) ||
+          /teen/i.test(`${video.title} ${video.creator} ${video.category}`)
+        );
+      }
       return matchesSearch && video.category.toLowerCase().includes(selectedCategory.replace(/[^a-zA-Z]/g, '').toLowerCase());
     });
   }, [allStreamVideos, searchQuery, activeSmartSearchLabel, selectedCategory]);
@@ -4131,14 +4102,14 @@ export default function App() {
             className="flex items-center gap-1.5 sm:gap-2 group cursor-pointer select-none min-w-0"
             title={isAdminLoggedIn ? 'Admin Logged In — Pindutin ang CHIKAS.PH icon para sa Admin Dashboard o Log Out' : 'Click 5 times for Admin Dashboard'}
           >
-            <div className={`relative w-8 h-8 sm:w-11 sm:h-11 rounded-xl overflow-visible shadow-lg shadow-[#ff007f]/30 border-2 bg-white p-0.5 group-hover:scale-105 transition-transform shrink-0 flex items-center justify-center ${
-              isAdminLoggedIn ? 'border-emerald-400 ring-2 ring-emerald-400/40' : 'border-pink-500/60'
+            <div className={`relative w-11 h-11 sm:w-14 sm:h-14 rounded-2xl overflow-visible shadow-xl shadow-yellow-500/20 border-2 bg-white p-1 group-hover:scale-105 transition-transform shrink-0 flex items-center justify-center ${
+              isAdminLoggedIn ? 'border-emerald-400 ring-2 ring-emerald-400/40' : 'border-yellow-400'
             }`}>
               <img 
                 src={CHIKAS_SYSTEM_LOGO_URL} 
                 alt="CHIKAS.PH Logo Icon" 
                 onError={(e) => { e.currentTarget.src = '/chikas-logo.jpg'; }}
-                className="w-full h-full object-contain rounded-lg"
+                className="w-full h-full object-contain rounded-xl"
                 referrerPolicy="no-referrer"
               />
               {isAdminLoggedIn && (
@@ -4148,9 +4119,9 @@ export default function App() {
               )}
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-sm sm:text-xl lg:text-2xl font-black tracking-tight flex items-center whitespace-nowrap">
-                <span className="text-white bg-slate-900 px-1.5 sm:px-2 py-0.5 rounded-l-lg border-y border-l border-slate-700">CHIKAS</span>
-                <span className="theme-cta px-1.5 sm:px-2.5 py-0.5 rounded-r-lg shadow-sm font-black">.PH</span>
+              <span className="text-base sm:text-2xl lg:text-3xl font-black tracking-tight flex items-center whitespace-nowrap">
+                <span className="text-white bg-gradient-to-r from-red-600 via-rose-600 to-red-700 px-2 sm:px-3 py-0.5 rounded-l-xl border-y border-l border-yellow-500/60 shadow-lg">CHIKAS</span>
+                <span className="bg-gradient-to-r from-yellow-400 via-amber-300 to-yellow-500 text-zinc-950 px-2 sm:px-3 py-0.5 rounded-r-xl shadow-lg font-black border-y border-r border-yellow-300">.PH</span>
               </span>
               {isAdminLoggedIn ? (
                 <span className="text-[9px] sm:text-[10px] text-emerald-400 font-bold tracking-wider uppercase truncate flex items-center gap-1">
@@ -4159,7 +4130,12 @@ export default function App() {
                   <span className="hidden sm:inline">Admin Free • Tap Icon to Log Out</span>
                 </span>
               ) : (
-                <span className="text-[9px] sm:text-[10px] text-pink-400 font-semibold tracking-wider uppercase truncate">Live Video 18+</span>
+                <span className="text-[9px] sm:text-[10px] text-pink-400 font-semibold tracking-wider uppercase truncate tabular-nums">
+                  Live Video 18+ · {(
+                    (externalGlobalLiveTotal > 0 ? externalGlobalLiveTotal : externalModelsTotal > 0 ? externalModelsTotal : externalModelsList.filter(m => m.isOnline).length || simulatedLiveCount) +
+                    modelsList.filter(m => m.isOnline).length
+                  ).toLocaleString()} Live
+                </span>
               )}
             </div>
           </div>
@@ -4757,6 +4733,7 @@ export default function App() {
         <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
           {[
             { label: '🇵🇭 Pinay', query: 'pinay' },
+            { label: '🍒 Teen (18+)', query: 'teen' },
             { label: '🇯🇵 Japanese', query: 'japanese' },
             { label: '🇰🇷 Korean', query: 'korean' },
             { label: '🇹🇭 Thai', query: 'thai' },
@@ -4792,7 +4769,7 @@ export default function App() {
         {CATEGORIES.map(category => (
           <button
             key={category}
-            onClick={() => setSelectedCategory(category)}
+            onClick={() => handleSelectCategory(category)}
             className={`px-3.5 sm:px-4 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold transition-all shrink-0 cursor-pointer ${
               selectedCategory === category
                 ? 'theme-cta shadow-md'
@@ -4810,14 +4787,35 @@ export default function App() {
         {/* STRICTLY SEPARATED LIVE MODELS & PRIVATE MODELS GRIDS */}
         {(() => {
           const qLower = searchQuery.trim().toLowerCase();
+          const seenIds = new Set<string>();
           const seenStageNames = new Set<string>();
+          const seenCompactNames = new Set<string>();
+          const seenStreamUrls = new Set<string>();
+          const seenExternalPics = new Set<string>();
           const freeLiveModels: ModelAccount[] = [];
           const privateVipModels: ModelAccount[] = [];
 
           for (const m of [...modelsList, ...externalModelsList]) {
-            const nameKey = m.stageName.toLowerCase();
+            const idKey = m.id.trim().toLowerCase();
+            const nameKey = m.stageName.trim().toLowerCase().replace(/\s+/g, ' ');
+            const compactNameKey = nameKey.replace(/[^a-z0-9]/g, '');
+            const streamKey = (m.streamUrl || '').trim().toLowerCase();
+            const externalPicKey =
+              m.isExternalApi && m.profilePic && !m.profilePic.startsWith('/')
+                ? m.profilePic.trim().toLowerCase()
+                : '';
+
+            if (seenIds.has(idKey)) continue;
             if (seenStageNames.has(nameKey)) continue;
+            if (compactNameKey.length >= 3 && seenCompactNames.has(compactNameKey)) continue;
+            if (streamKey && seenStreamUrls.has(streamKey)) continue;
+            if (externalPicKey && seenExternalPics.has(externalPicKey)) continue;
+
+            seenIds.add(idKey);
             seenStageNames.add(nameKey);
+            if (compactNameKey.length >= 3) seenCompactNames.add(compactNameKey);
+            if (streamKey) seenStreamUrls.add(streamKey);
+            if (externalPicKey) seenExternalPics.add(externalPicKey);
 
             if (qLower && !(activeSmartSearchLabel && m.isExternalApi)) {
               const matches =
@@ -4829,6 +4827,10 @@ export default function App() {
               if (!matches) continue;
             }
 
+            if (selectedCategory === '🍒 Teen (18+)' && !isTeenModel(m)) {
+              continue;
+            }
+
             if (m.isPrivate) {
               privateVipModels.push(m);
             } else {
@@ -4836,12 +4838,14 @@ export default function App() {
             }
           }
 
-          freeLiveModels.sort((a, b) => Number(b.isOnline) - Number(a.isOnline));
-          privateVipModels.sort((a, b) => Number(b.isOnline) - Number(a.isOnline));
+          freeLiveModels.sort(compareModelsPinayOnlineFirst);
+          privateVipModels.sort(compareModelsPinayOnlineFirst);
 
-          const visibleFreeLiveModels = freeLiveModels.slice(0, visibleLiveCount);
           const showFreeLiveSection = selectedCategory !== '🔒 Private Model';
-          const showPrivateSection = selectedCategory === '🔒 Private Model' || selectedCategory === 'All';
+          const showPrivateSection =
+            selectedCategory === '🔒 Private Model' ||
+            selectedCategory === 'All' ||
+            selectedCategory === '🍒 Teen (18+)';
 
           const cardAspectClass =
             activeSiteTheme.cardAspect === 'poster'
@@ -4938,10 +4942,13 @@ export default function App() {
                     {/* Status, Country & Viewers Row */}
                     <div className="flex flex-wrap items-center justify-between gap-1 text-[9px] sm:text-[10px]">
                       <div className="flex items-center gap-1 min-w-0">
-                        <span className={`text-white font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                        <span className={`inline-flex items-center gap-1 text-white font-bold px-1.5 py-0.5 rounded shrink-0 ${
                           model.isOnline ? 'bg-red-600' : 'bg-slate-700'
                         }`}>
-                          {model.isOnline ? 'LIVE' : 'AVAIL'}
+                          {model.isOnline && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse shrink-0" />
+                          )}
+                          <span>{model.isOnline ? 'ONLINE' : 'AVAIL'}</span>
                         </span>
                         <span className={`font-extrabold px-1.5 py-0.5 rounded truncate ${
                           isPrivateHidden
@@ -5024,8 +5031,50 @@ export default function App() {
               ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4'
               : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3';
 
-          const spotlightLead = freeLiveModels[0] || privateVipModels[0] || null;
-          const secondarySpotlight = freeLiveModels[1] || privateVipModels[1] || null;
+          const usedFreeIds = new Set<string>();
+          const claimUniqueFree = (pool: ModelAccount[], count: number): ModelAccount[] => {
+            const picked: ModelAccount[] = [];
+            for (const m of pool) {
+              if (usedFreeIds.has(m.id)) continue;
+              usedFreeIds.add(m.id);
+              picked.push(m);
+              if (picked.length >= count) break;
+            }
+            return picked;
+          };
+
+          const isTightCatalogView = Boolean(qLower) || freeLiveModels.length <= 24;
+          const heroSwitcherModels =
+            !isTightCatalogView &&
+            showFreeLiveSection &&
+            (effectiveSiteLayout === 'netflix-rows' || effectiveSiteLayout === 'netflix-rail')
+              ? claimUniqueFree(freeLiveModels, 4)
+              : [];
+          const bentoPickedModels =
+            !isTightCatalogView && showFreeLiveSection && effectiveSiteLayout === 'netflix-bento'
+              ? claimUniqueFree(freeLiveModels, 3)
+              : [];
+          const top10Models =
+            !isTightCatalogView &&
+            showFreeLiveSection &&
+            (effectiveSiteLayout === 'netflix-top10' ||
+              effectiveSiteLayout === 'netflix-grid' ||
+              effectiveSiteLayout === 'netflix-rows')
+              ? claimUniqueFree(freeLiveModels, 10)
+              : [];
+          const editorialSpotlights =
+            !isTightCatalogView &&
+            showFreeLiveSection &&
+            (effectiveSiteLayout === 'netflix-top10' || effectiveSiteLayout === 'netflix-editorial')
+              ? claimUniqueFree(freeLiveModels, 2)
+              : [];
+
+          const spotlightLead =
+            heroSwitcherModels[0] ||
+            bentoPickedModels[0] ||
+            editorialSpotlights[0] ||
+            null;
+          const secondarySpotlight = editorialSpotlights[1] || null;
 
           const openCatalogModel = (target: { id: string; stageName: string; realName: string; profilePic?: string; streamUrl?: string; isOnline: boolean; isPrivate?: boolean; isExternalApi?: boolean; viewersCount?: number }) => {
             const fullTarget: ModelAccount =
@@ -5089,33 +5138,78 @@ export default function App() {
             }
           };
 
-          const top10Models = freeLiveModels.slice(0, 10);
-          const trendingStripModels = freeLiveModels.slice(0, 20);
-          const pinaySpotlightModels = freeLiveModels
-            .filter(
-              (m) =>
-                m.countryCode?.toLowerCase() === 'ph' ||
-                m.stageName.toLowerCase().includes('pinay') ||
-                m.realName.toLowerCase().includes('pinay') ||
-                (m.tags || []).some((t) => t.toLowerCase().includes('pinay'))
-            )
-            .slice(0, 18);
-          const asianSpotlightModels = freeLiveModels
-            .filter(
-              (m) =>
-                ['jp', 'kr', 'th', 'vn', 'id'].includes((m.countryCode || '').toLowerCase()) ||
-                (m.tags || []).some((t) =>
-                  ['asian', 'japanese', 'korean', 'thai', 'vietnamese'].includes(t.toLowerCase())
+          const liveChannelsRowModels =
+            !isTightCatalogView && showFreeLiveSection && effectiveSiteLayout === 'netflix-rows'
+              ? claimUniqueFree(freeLiveModels, 16)
+              : [];
+          const pinaySpotlightModels =
+            !isTightCatalogView && showFreeLiveSection && effectiveSiteLayout === 'netflix-rows'
+              ? claimUniqueFree(freeLiveModels.filter((m) => isPinayModel(m)), 18)
+              : [];
+          const railSpotlightModels =
+            !isTightCatalogView &&
+            showFreeLiveSection &&
+            (effectiveSiteLayout === 'netflix-rail' || effectiveSiteLayout === 'netflix-editorial')
+              ? (() => {
+                  const pinayPicked = claimUniqueFree(freeLiveModels.filter((m) => isPinayModel(m)), 18);
+                  return pinayPicked.length > 0 ? pinayPicked : claimUniqueFree(freeLiveModels, 18);
+                })()
+              : [];
+          const asianSpotlightModels =
+            !isTightCatalogView && showFreeLiveSection && effectiveSiteLayout === 'netflix-rows'
+              ? claimUniqueFree(
+                  freeLiveModels.filter(
+                    (m) =>
+                      ['jp', 'kr', 'th', 'vn', 'id'].includes((m.countryCode || '').toLowerCase()) ||
+                      (m.tags || []).some((t) =>
+                        ['asian', 'japanese', 'korean', 'thai', 'vietnamese'].includes(t.toLowerCase())
+                      )
+                  ),
+                  18
                 )
-            )
-            .slice(0, 18);
+              : [];
+
+          const remainingFreeLiveModels = freeLiveModels.filter((m) => !usedFreeIds.has(m.id));
+          const showPrivateGridSection =
+            showPrivateSection &&
+            (effectiveSiteLayout === 'netflix-bento' ||
+              effectiveSiteLayout === 'netflix-grid' ||
+              selectedCategory === '🔒 Private Model');
+          const privateShelfModels =
+            !isTightCatalogView && showPrivateSection && !showPrivateGridSection
+              ? privateVipModels.slice(0, 20)
+              : [];
+          const usedPrivateShelfIds = new Set(privateShelfModels.map((m) => m.id));
+          const remainingPrivateForMainGrid =
+            showPrivateSection && !showPrivateGridSection
+              ? privateVipModels.filter((m) => !usedPrivateShelfIds.has(m.id))
+              : [];
+          const scrollableAllModels =
+            remainingPrivateForMainGrid.length > 0
+              ? [...remainingFreeLiveModels, ...remainingPrivateForMainGrid].sort(compareModelsPinayOnlineFirst)
+              : remainingFreeLiveModels;
+          const visibleFreeLiveModels = scrollableAllModels.slice(0, visibleLiveCount);
+
+          const freeOnlineCount = freeLiveModels.filter((m) => m.isOnline).length;
+          const privateOnlineCount = privateVipModels.filter((m) => m.isOnline).length;
+          const allSyncedOnlineCount = freeOnlineCount + privateOnlineCount;
+          const localOnlineCount = modelsList.filter((m) => m.isOnline).length;
+          const apiBaseLiveTotal =
+            externalGlobalLiveTotal > 0
+              ? externalGlobalLiveTotal + localOnlineCount
+              : externalModelsTotal > 0
+              ? externalModelsTotal + localOnlineCount
+              : allSyncedOnlineCount > 0
+              ? allSyncedOnlineCount
+              : simulatedLiveCount;
+          const totalAllLiveModels = Math.max(apiBaseLiveTotal, allSyncedOnlineCount);
 
           const filterToolbarBlock = (
             <div className="flex flex-col gap-3 border-b pb-3.5" style={{ borderColor: 'var(--theme-border)' }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span className="theme-cta text-[11px] sm:text-xs font-black px-2.5 sm:px-3 py-1 rounded-full truncate tabular-nums">
-                    {(externalModelsTotal > 0 ? externalModelsTotal : simulatedLiveCount).toLocaleString()} Models Live Now
+                    {totalAllLiveModels.toLocaleString()} All Models Live
                   </span>
                   {isAdminLoggedIn ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-yellow-500/15 border border-yellow-400/50 text-yellow-200 px-2.5 py-1 rounded-full">
@@ -5153,12 +5247,14 @@ export default function App() {
                   {isSyncingAllModels && syncAllProgress ? (
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-yellow-500/15 border border-yellow-400/40 text-yellow-200 px-2.5 py-1 rounded-full tabular-nums">
                       <RefreshCw className="w-3 h-3 animate-spin" />
-                      <span>Syncing All Models: {syncAllProgress.synced.toLocaleString()} / {syncAllProgress.total.toLocaleString()}...</span>
+                      <span>Syncing All Live: {syncAllProgress.synced.toLocaleString()} / {Math.max(syncAllProgress.total, totalAllLiveModels).toLocaleString()}...</span>
                     </span>
-                  ) : externalModelsList.length > 0 ? (
+                  ) : allSyncedOnlineCount > 0 ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold theme-surface border px-2.5 py-1 rounded-full tabular-nums">
-                      <CheckCircle className="w-3 h-3 theme-accent-text" />
-                      <span>{externalModelsList.length.toLocaleString()} Live Models Synced</span>
+                      <CheckCircle className="w-3 h-3 theme-accent-text shrink-0" />
+                      <span>
+                        {allSyncedOnlineCount.toLocaleString()} Live Synced ({freeOnlineCount.toLocaleString()} Free · {privateOnlineCount.toLocaleString()} Private)
+                      </span>
                     </span>
                   ) : null}
                   {activeSmartSearchLabel && (
@@ -5189,6 +5285,7 @@ export default function App() {
                 {[
                   { label: '🌍 All Live', query: '' },
                   { label: '🇵🇭 Pinay', query: 'pinay' },
+                  { label: '🍒 Teen (18+)', query: 'teen' },
                   { label: '🇯🇵 Japanese', query: 'japanese' },
                   { label: '🇰🇷 Korean', query: 'korean' },
                   { label: '🇹🇭 Thai', query: 'thai' },
@@ -5197,7 +5294,8 @@ export default function App() {
                   { label: '💃 Latina', query: 'latina' }
                 ].map(chip => {
                   const isChipActive =
-                    (!chip.query && !externalApiConfig.modelsCountry && !externalApiConfig.tag && !externalApiConfig.profileEthnicity) ||
+                    (!chip.query && selectedCategory === 'All' && !externalApiConfig.modelsCountry && !externalApiConfig.tag && !externalApiConfig.profileEthnicity) ||
+                    (chip.query === 'teen' && selectedCategory === '🍒 Teen (18+)') ||
                     (chip.query && searchQuery.trim().toLowerCase() === chip.query);
                   return (
                     <button
@@ -5205,13 +5303,17 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         if (!chip.query) {
+                          setSelectedCategory('All');
                           setSearchQuery('');
                           setActiveSmartSearchLabel('');
                           const resetCfg = { ...externalApiConfig, modelsCountry: '', tag: '', profileEthnicity: '' };
                           setExternalApiConfig(resetCfg);
                           try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(resetCfg)); } catch {}
                           void syncAllExternalModels(resetCfg);
+                        } else if (chip.query === 'teen') {
+                          handleSelectCategory('🍒 Teen (18+)');
                         } else {
+                          if (selectedCategory === '🍒 Teen (18+)') setSelectedCategory('All');
                           applySmartSearchOrFilter(chip.query);
                         }
                       }}
@@ -5312,7 +5414,7 @@ export default function App() {
               {effectiveSiteLayout === 'netflix-rows' && spotlightLead && (
                 <NetflixHeroBillboard
                   leadModel={spotlightLead}
-                  switcherModels={freeLiveModels.slice(0, 4)}
+                  switcherModels={heroSwitcherModels}
                   theme={activeSiteTheme}
                   isAdminLoggedIn={isAdminLoggedIn}
                   hasAvailVideoCall={hasAvailVideoCall}
@@ -5326,8 +5428,8 @@ export default function App() {
               {effectiveSiteLayout === 'netflix-top10' && (
                 <>
                   <NetflixHorizontalRow
-                    title="Top 10 Live Models Today"
-                    badgeText="TOP 10"
+                    title="Featured Live Models Today"
+                    badgeText="LIVE NOW"
                     subtitle="Most watched streams on CHIKAS.PH right now"
                     models={top10Models}
                     cardAspect={activeSiteTheme.cardAspect}
@@ -5352,7 +5454,7 @@ export default function App() {
               {effectiveSiteLayout === 'netflix-rail' && spotlightLead && (
                 <NetflixHeroBillboard
                   leadModel={spotlightLead}
-                  switcherModels={freeLiveModels.slice(0, 4)}
+                  switcherModels={heroSwitcherModels}
                   theme={activeSiteTheme}
                   isAdminLoggedIn={isAdminLoggedIn}
                   hasAvailVideoCall={hasAvailVideoCall}
@@ -5366,7 +5468,7 @@ export default function App() {
               {effectiveSiteLayout === 'netflix-bento' && spotlightLead && (
                 <NetflixBentoStage
                   spotlightLead={spotlightLead}
-                  miniFeatures={freeLiveModels.slice(1, 3)}
+                  miniFeatures={bentoPickedModels.slice(1, 3)}
                   isAdminLoggedIn={isAdminLoggedIn}
                   hasAvailVideoCall={hasAvailVideoCall}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
@@ -5385,7 +5487,7 @@ export default function App() {
 
               {effectiveSiteLayout === 'netflix-grid' && top10Models.length > 0 && (
                 <NetflixHorizontalRow
-                  title="Trending Live Quick Watch"
+                  title="Live Quick Watch"
                   badgeText="LIVE NOW"
                   models={top10Models}
                   cardAspect={activeSiteTheme.cardAspect}
@@ -5416,9 +5518,9 @@ export default function App() {
                 <div className="space-y-6">
                   {showFreeLiveSection && top10Models.length > 0 && (
                     <NetflixHorizontalRow
-                      title="Top 10 Trending on CHIKAS.PH"
-                      badgeText="TOP 10"
-                      subtitle="Ranked live rooms"
+                      title="Live Showcase on CHIKAS.PH"
+                      badgeText="LIVE NOW"
+                      subtitle="Live rooms online now"
                       models={top10Models}
                       cardAspect={activeSiteTheme.cardAspect}
                       rankedTop10
@@ -5430,12 +5532,12 @@ export default function App() {
                       onSelectModel={openCatalogModel}
                     />
                   )}
-                  {showFreeLiveSection && trendingStripModels.length > 0 && (
+                  {showFreeLiveSection && liveChannelsRowModels.length > 0 && (
                     <NetflixHorizontalRow
-                      title="Trending Live Now"
+                      title="Live Channels Now"
                       badgeText="FREE 15S"
                       subtitle="Swipe or scroll right for more channels"
-                      models={trendingStripModels}
+                      models={liveChannelsRowModels}
                       cardAspect={activeSiteTheme.cardAspect}
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
@@ -5459,12 +5561,12 @@ export default function App() {
                       onSelectModel={openCatalogModel}
                     />
                   )}
-                  {showPrivateSection && privateVipModels.length > 0 && (
+                  {privateShelfModels.length > 0 && (
                     <NetflixHorizontalRow
                       title="VIP Private Solo Collection"
                       badgeText="VIP SOLO"
                       subtitle="15 Mins ₱150 · 1 Hour ₱500 + 1-Day Free Live"
-                      models={privateVipModels}
+                      models={privateShelfModels}
                       cardAspect={activeSiteTheme.cardAspect}
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
@@ -5493,11 +5595,11 @@ export default function App() {
 
               {(effectiveSiteLayout === 'netflix-rail' || effectiveSiteLayout === 'netflix-editorial' || effectiveSiteLayout === 'netflix-top10') && (
                 <div className="space-y-6">
-                  {effectiveSiteLayout !== 'netflix-top10' && showFreeLiveSection && pinaySpotlightModels.length > 0 && (
+                  {effectiveSiteLayout !== 'netflix-top10' && showFreeLiveSection && railSpotlightModels.length > 0 && (
                     <NetflixHorizontalRow
-                      title="Pinay & Trending Spotlight Row"
-                      badgeText="HOT ROW"
-                      models={pinaySpotlightModels.length > 2 ? pinaySpotlightModels : trendingStripModels}
+                      title="Pinay Spotlight Row"
+                      badgeText="PINAY"
+                      models={railSpotlightModels}
                       cardAspect={activeSiteTheme.cardAspect}
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
@@ -5507,11 +5609,11 @@ export default function App() {
                       onSelectModel={openCatalogModel}
                     />
                   )}
-                  {showPrivateSection && privateVipModels.length > 0 && (
+                  {privateShelfModels.length > 0 && (
                     <NetflixHorizontalRow
                       title="VIP Private Models Shelf"
                       badgeText="PRIVATE VIP"
-                      models={privateVipModels}
+                      models={privateShelfModels}
                       cardAspect={activeSiteTheme.cardAspect}
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
@@ -5525,10 +5627,10 @@ export default function App() {
               )}
 
               {/* 3. FULL SCROLLABLE CATALOG WALL (Bento Dual Split vs Catalog Grids) */}
-              <div className={effectiveSiteLayout === 'netflix-bento' && showFreeLiveSection && showPrivateSection ? 'grid grid-cols-1 xl:grid-cols-12 gap-5 items-start' : 'space-y-6'}>
+              <div className={effectiveSiteLayout === 'netflix-bento' && showFreeLiveSection && showPrivateGridSection ? 'grid grid-cols-1 xl:grid-cols-12 gap-5 items-start' : 'space-y-6'}>
                 {/* SECTION A: FREE LIVE MODELS CATALOG */}
-                {showFreeLiveSection && (
-                  <div className={`${effectiveSiteLayout === 'netflix-bento' && showPrivateSection ? 'xl:col-span-8' : ''} space-y-3`}>
+                {showFreeLiveSection && (freeLiveModels.length === 0 || visibleFreeLiveModels.length > 0) && (
+                  <div className={`${effectiveSiteLayout === 'netflix-bento' && showPrivateGridSection ? 'xl:col-span-8' : ''} space-y-3`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="theme-cta px-2.5 py-1 rounded-lg text-xs font-black">
@@ -5553,15 +5655,16 @@ export default function App() {
                         </span>
                       </div>
                       <span className="theme-accent-text text-[11px] font-black tabular-nums">
-                        Showing {visibleFreeLiveModels.length.toLocaleString()} / {freeLiveModels.length.toLocaleString()} Models
+                        Pinay First · Showing {(freeLiveModels.filter(m => usedFreeIds.has(m.id) && m.isOnline).length + privateShelfModels.filter(m => m.isOnline).length + visibleFreeLiveModels.filter(m => m.isOnline).length).toLocaleString()} / {allSyncedOnlineCount.toLocaleString()} Online Models
                       </span>
                     </div>
-                    {freeLiveModels.length === 0 ? (
+                    {freeLiveModels.length === 0 && remainingPrivateForMainGrid.length === 0 ? (
                       <div className="theme-surface py-10 text-center rounded-xl border space-y-2">
                         <p className="theme-muted text-xs">No live models matched your search right now.</p>
                         <button
                           type="button"
                           onClick={() => {
+                            setSelectedCategory('All');
                             setSearchQuery('');
                             setActiveSmartSearchLabel('');
                             const resetCfg = { ...externalApiConfig, modelsCountry: '', tag: '', profileEthnicity: '' };
@@ -5575,20 +5678,27 @@ export default function App() {
                       </div>
                     ) : (
                       <>
-                        <div className={effectiveSiteLayout === 'netflix-bento' && showPrivateSection ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3' : modelGridClass}>
+                        <div className={`catalog-grid-wall ${effectiveSiteLayout === 'netflix-bento' && showPrivateGridSection ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3' : modelGridClass}`}>
                           {visibleFreeLiveModels.map(renderModelCard)}
                         </div>
-                        {visibleFreeLiveModels.length < freeLiveModels.length && (
-                          <div ref={loadMoreSentinelRef} className="flex flex-col items-center gap-2 pt-3 pb-1">
+                        {visibleFreeLiveModels.length < scrollableAllModels.length && (
+                          <div ref={loadMoreSentinelRef} className="flex flex-wrap items-center justify-center gap-2 pt-3 pb-1">
                             <button
                               type="button"
-                              onClick={() => setVisibleLiveCount(prev => prev + 120)}
+                              onClick={() => setVisibleLiveCount(prev => prev + 1500)}
                               className="theme-surface px-5 py-2.5 rounded-xl border text-xs font-extrabold flex items-center gap-2 shadow cursor-pointer"
                             >
                               <RefreshCw className="w-3.5 h-3.5 theme-accent-text" />
                               <span>
-                                Scroll Down or Tap to Show More ({visibleFreeLiveModels.length.toLocaleString()} / {freeLiveModels.length.toLocaleString()} models)
+                                Load +1,500 Online ({visibleFreeLiveModels.length.toLocaleString()} / {scrollableAllModels.length.toLocaleString()})
                               </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setVisibleLiveCount(scrollableAllModels.length + 500)}
+                              className="theme-cta px-5 py-2.5 rounded-xl text-xs font-black shadow cursor-pointer"
+                            >
+                              Display All {scrollableAllModels.length.toLocaleString()} Online Models
                             </button>
                           </div>
                         )}
@@ -5598,7 +5708,7 @@ export default function App() {
                 )}
 
                 {/* SECTION B: PRIVATE MODELS ONLY */}
-                {showPrivateSection && (effectiveSiteLayout === 'netflix-bento' || effectiveSiteLayout === 'netflix-grid' || selectedCategory === '🔒 Private Model') && (
+                {showPrivateGridSection && (
                   <div className={`${effectiveSiteLayout === 'netflix-bento' && showFreeLiveSection ? 'xl:col-span-4' : ''} theme-surface-alt space-y-3 border rounded-2xl p-3.5 sm:p-4`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -5643,7 +5753,7 @@ export default function App() {
                     <button
                       key={`rail_${cat}`}
                       type="button"
-                      onClick={() => setSelectedCategory(cat)}
+                      onClick={() => handleSelectCategory(cat)}
                       className={`w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                         selectedCategory === cat
                           ? 'theme-cta shadow font-black'
@@ -5656,19 +5766,25 @@ export default function App() {
                 </div>
                 <div className="border-t pt-3 space-y-2" style={{ borderColor: 'var(--theme-border)' }}>
                   <span className="text-[10px] font-bold uppercase tracking-wider theme-muted">
-                    Quick Country Filters
+                    Quick Country &amp; Category Filters
                   </span>
                   <div className="grid grid-cols-2 gap-1.5">
                     {[
                       { label: '🇵🇭 Pinay', query: 'pinay' },
+                      { label: '🍒 Teen 18+', query: 'teen' },
                       { label: '🇯🇵 Japan', query: 'japanese' },
                       { label: '🇰🇷 Korea', query: 'korean' },
-                      { label: '🇹🇭 Thai', query: 'thai' },
                     ].map((q) => (
                       <button
                         key={`rail_q_${q.query}`}
                         type="button"
-                        onClick={() => applySmartSearchOrFilter(q.query)}
+                        onClick={() => {
+                          if (q.query === 'teen') {
+                            handleSelectCategory('🍒 Teen (18+)');
+                          } else {
+                            applySmartSearchOrFilter(q.query);
+                          }
+                        }}
                         className="px-2 py-1.5 rounded-lg border text-[11px] font-bold text-left hover:opacity-85 cursor-pointer theme-surface-alt"
                       >
                         {q.label}
@@ -6142,7 +6258,7 @@ export default function App() {
                   )}
                   {[...modelsList]
                     .filter(m => Boolean(m.isPrivate))
-                    .sort((a, b) => Number(b.isOnline) - Number(a.isOnline))
+                    .sort(compareModelsPinayOnlineFirst)
                     .map(model => (
                     <option key={model.id} value={model.stageName}>
                       🔒 {model.stageName} ({model.isOnline ? '🟢 Online & Live' : '⚪ Available'})
@@ -6196,36 +6312,16 @@ export default function App() {
                 return (
                 <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-4 space-y-3 text-center">
                   <p className="text-xs text-amber-300 font-semibold">
-                    Your Credit Balance is <strong className="text-white">₱{maleUser.balanceCredit}.00</strong>. Tap or download the GCash QR Code below, pay via your GCash app, and upload your receipt to avail <strong className="text-pink-400">{selectedModel.stageName}</strong>.
+                    Your Credit Balance is <strong className="text-white">₱{maleUser.balanceCredit}.00</strong>. Top up your credit balance to avail <strong className="text-pink-400">{selectedModel.stageName}</strong>.
                   </p>
-
-                  {/* LARGE QR CODE IMAGE FOR USER PAYMENT */}
-                  <div className="bg-white rounded-2xl p-3 sm:p-3.5 w-full max-w-[260px] sm:max-w-[290px] mx-auto shadow-2xl border-2 border-cyan-400">
-                    <img
-                      src={GCASH_QR_IMAGE_URL}
-                      alt="GCash Payment QR Code"
-                      onClick={handleDownloadQrCode}
-                      title="Click to download GCash QR Code"
-                      className="w-full h-auto rounded-xl object-contain cursor-pointer hover:opacity-95 transition-opacity"
-                      referrerPolicy="no-referrer"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleDownloadQrCode}
-                      className="mt-2 w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>DOWNLOAD GCASH QR CODE</span>
-                    </button>
-                  </div>
 
                   <button
                     type="button"
                     onClick={() => handleOpenGcashTopUp(neededAmount)}
-                    className="w-full bg-gradient-to-r from-blue-600 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3 px-4 rounded-xl text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2"
+                    className="w-full bg-gradient-to-r from-emerald-500 to-cyan-500 hover:opacity-95 text-black font-extrabold py-3 px-4 rounded-xl text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Wallet className="w-4 h-4 shrink-0" />
-                    <span>CASH IN / Upload Receipt (₱{neededAmount})</span>
+                    <span>Cash In (₱{neededAmount})</span>
                   </button>
                 </div>
                 );
@@ -6405,7 +6501,7 @@ export default function App() {
                     </span>
                   </button>
 
-                  {/* Option 2: Pay directly via GCash Cash-In */}
+                  {/* Option 2: Cash In Credit Balance */}
                   <button
                     type="button"
                     onClick={() => {
@@ -6414,8 +6510,8 @@ export default function App() {
                     }}
                     className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:opacity-95 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-cyan-600/30 cursor-pointer"
                   >
-                    <QrCode className="w-4 h-4" />
-                    <span>Cash In ₱{totalCost}.00 via GCash QR Code 📱</span>
+                    <CreditCard className="w-4 h-4" />
+                    <span>Cash In ₱{totalCost}.00 to Wallet</span>
                   </button>
                 </div>
 
@@ -6437,7 +6533,7 @@ export default function App() {
         );
       })()}
 
-      {/* 2B. GCASH CASH-IN & QR PAYMENT MODAL */}
+      {/* 2B. WALLET CASH-IN MODAL */}
       {isGcashSyncModalOpen && (() => {
         const activeTopUpAmount = parseInt(gcashTopUpAmount, 10) || 150;
 
@@ -6464,7 +6560,7 @@ export default function App() {
                 </button>
               </div>
               <span className="hidden sm:inline text-[11px] font-extrabold text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-2.5 py-1 rounded-lg">
-                GCash Cash-In
+                Wallet Cash-In
               </span>
               <button 
                 type="button"
@@ -6479,19 +6575,16 @@ export default function App() {
             <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
 
             <div className="text-center space-y-1.5">
-              <h2 className="text-xl font-black text-white">GCash Cash-In & Receipt Upload</h2>
-              <p className="text-xs text-slate-300">
-                Select amount, tap or download the official GCash QR Code, make your payment, upload your payment receipt, and enter your GCash Reference Number.
-              </p>
+              <h2 className="text-xl font-black text-white">Wallet Cash-In</h2>
               <div className="text-xs font-bold text-amber-400">
                 Current Credit Balance: ₱{maleUser.balanceCredit}.00
               </div>
             </div>
 
-            {/* STEP 1: AMOUNT SELECTION */}
+            {/* AMOUNT SELECTION */}
             <div className="bg-[#161c2a] border border-[#26314a] rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-cyan-300">1. Select Cash-In Amount (₱) *</label>
+                <label className="text-xs font-bold text-cyan-300">Select Cash-In Amount (₱) *</label>
                 <span className="text-[11px] font-black text-white">₱{activeTopUpAmount}.00</span>
               </div>
               <div className="grid grid-cols-3 gap-2">
@@ -6520,119 +6613,13 @@ export default function App() {
               />
             </div>
 
-            {/* ONLINE INSTANT PAYMENT GATEWAY CHECKOUT */}
-            <div className="bg-gradient-to-br from-[#131d2e] via-[#151929] to-[#13222b] border border-emerald-500/40 rounded-2xl p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <CreditCard className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span className="text-xs font-black text-white">Instant Payment Gateway Cash-In</span>
-                </div>
-                <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
-                  gatewayStatus.configured
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                    : 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                }`}>
-                  {gatewayStatus.configured
-                    ? `${String(gatewayStatus.provider || 'GATEWAY').toUpperCase()} (${gatewayStatus.mode})`
-                    : 'Key Needed on Server'}
-                </span>
-              </div>
-
+            {/* PAYMENT GATEWAY SLOT (CLEAN — READY FOR NEW GATEWAY) */}
+            <div className="bg-[#151b29] border border-[#293550] rounded-2xl p-4 text-center space-y-2">
+              <CreditCard className="w-6 h-6 text-cyan-400 mx-auto" />
+              <h3 className="text-xs font-black text-white">Payment Gateway Slot</h3>
               <p className="text-[11px] text-slate-300 leading-relaxed">
-                {gatewayStatus.message}
+                Walang naka-integrate na payment gateway sa ngayon. Handa na ito para sa bagong payment API na ikakabit mo.
               </p>
-
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={gatewayCheckout.loading}
-                  onClick={handleCreateGatewayCheckout}
-                  className="flex-1 min-w-[180px] bg-gradient-to-r from-emerald-500 to-cyan-500 hover:opacity-95 disabled:opacity-50 text-black font-black py-2.5 px-3 rounded-xl text-xs shadow flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>{gatewayCheckout.loading ? 'Creating Checkout...' : `Pay Online ₱${activeTopUpAmount} (GCash / Maya / QRPh)`}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={gatewayTestResult.loading}
-                  onClick={handleTestGatewayConnection}
-                  className="bg-[#1b2436] hover:bg-[#253149] border border-cyan-500/40 text-cyan-300 font-bold py-2.5 px-3 rounded-xl text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${gatewayTestResult.loading ? 'animate-spin' : ''}`} />
-                  <span>Check Gateway</span>
-                </button>
-              </div>
-
-              {gatewayTestResult.message && (
-                <div className={`text-[11px] font-semibold px-3 py-2 rounded-xl border ${
-                  gatewayTestResult.readyForCashIn
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-                    : 'bg-amber-500/15 border-amber-500/40 text-amber-200'
-                }`}>
-                  {gatewayTestResult.message}
-                </div>
-              )}
-
-              {gatewayCheckout.checkoutUrl && (
-                <div className="bg-[#0e1420] border border-emerald-500/40 rounded-xl p-3 space-y-2.5">
-                  <div className="text-[11px] text-emerald-300 font-bold">
-                    ✅ Checkout Session Created ({String(gatewayCheckout.provider || '').toUpperCase()} • ₱{gatewayCheckout.amount})
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <a
-                      href={gatewayCheckout.checkoutUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow"
-                    >
-                      <ArrowUpRight className="w-4 h-4" />
-                      <span>Open Checkout Page</span>
-                    </a>
-                    <button
-                      type="button"
-                      disabled={gatewayCheckout.verifying}
-                      onClick={() => handleVerifyGatewaySession()}
-                      className="w-full py-2.5 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow cursor-pointer"
-                    >
-                      <CheckCircle className="w-4 h-4" />
-                      <span>{gatewayCheckout.verifying ? 'Verifying...' : 'Verify & Credit'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* STEP 2: LARGE GCASH QR CODE */}
-            <div className="bg-[#161c2a] border border-cyan-500/35 rounded-2xl p-4 space-y-3.5">
-              <span className="text-xs font-bold text-cyan-300 block text-center">
-                2. Download or Scan Official GCash QR Code
-              </span>
-
-              <div className="bg-white rounded-2xl p-3.5 sm:p-4 w-full max-w-[280px] sm:max-w-[320px] mx-auto shadow-2xl border-2 border-cyan-400 text-center space-y-2.5">
-                <img
-                  src={GCASH_QR_IMAGE_URL}
-                  alt="Official CHIKAS.PH GCash QR Code"
-                  onClick={handleDownloadQrCode}
-                  title="Tap QR Code to Download"
-                  className="w-full h-auto rounded-xl object-contain cursor-pointer hover:opacity-95 transition-opacity"
-                  referrerPolicy="no-referrer"
-                />
-                <button
-                  type="button"
-                  onClick={handleDownloadQrCode}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold py-2.5 px-3 rounded-xl inline-flex items-center justify-center gap-1.5 shadow cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>DOWNLOAD GCASH QR CODE</span>
-                </button>
-              </div>
-
-              <div className="bg-[#101521] border border-[#242e47] rounded-xl p-2.5 text-[11px] text-slate-300 space-y-1">
-                <p className="font-bold text-white">How to Cash In via GCash:</p>
-                <p>1. Tap the QR image or click <strong>DOWNLOAD GCASH QR CODE</strong> above to save it to your gallery.</p>
-                <p>2. Open your <strong>GCash App</strong>, tap <strong>QR → Upload QR</strong>, enter <strong>₱{activeTopUpAmount}.00</strong>, and pay.</p>
-                <p>3. Upload your payment receipt screenshot and enter your <strong>GCash Reference Number</strong> below.</p>
-              </div>
             </div>
 
             {gcashPayError && (
@@ -6640,106 +6627,6 @@ export default function App() {
                 {gcashPayError}
               </div>
             )}
-
-            {/* STEP 3: SUBMIT RECEIPT & REFERENCE NUMBER */}
-            <form onSubmit={handleGcashTopUpSubmit} className="space-y-3 border-t border-[#212635] pt-4">
-              <span className="text-xs font-bold text-emerald-400 block">
-                3. Submit Payment Receipt & Reference Number (After Paying)
-              </span>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">Model to Support / Pay *</label>
-                <select
-                  value={selectedModel.stageName}
-                  onChange={(e) => {
-                    const m = modelsList.find(item => item.stageName === e.target.value);
-                    if (m) setSelectedModel(m);
-                  }}
-                  className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-500"
-                >
-                  {[...modelsList]
-                    .sort((a, b) => Number(b.isOnline) - Number(a.isOnline))
-                    .map(model => (
-                    <option key={model.id} value={model.stageName}>
-                      {model.stageName} ({model.isOnline ? '🟢 Online' : '⚪ Available'})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">Your GCash Number *</label>
-                <input
-                  type="text"
-                  required
-                  value={maleUser.gcashNumber}
-                  onChange={(e) => setMaleUser(prev => ({ ...prev, gcashNumber: e.target.value }))}
-                  placeholder="09123456789"
-                  className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">GCash Reference Number *</label>
-                <input
-                  type="text"
-                  required
-                  value={gcashReferenceInput}
-                  onChange={(e) => setGcashReferenceInput(e.target.value)}
-                  placeholder="Enter GCash Ref No. (e.g. 9012345678901)"
-                  className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-300">Upload Payment Receipt Screenshot *</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    required
-                    value={gcashReceiptInput}
-                    onChange={(e) => setGcashReceiptInput(e.target.value)}
-                    placeholder="Paste receipt image URL or upload file..."
-                    className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
-                  />
-                  <label className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer shrink-0">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Upload</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          try {
-                            const dataUrl = await compressImageToDataUrl(file, 800);
-                            setGcashReceiptInput(dataUrl);
-                            showToast('Receipt image uploaded successfully!', 'success');
-                          } catch {
-                            showToast('Failed to read receipt image. Please try another image.', 'error');
-                          }
-                        }
-                      }}
-                    />
-                  </label>
-                </div>
-                {gcashReceiptInput && (
-                  <div className="mt-2 bg-[#121620] border border-cyan-500/30 rounded-xl p-2 flex items-center gap-2">
-                    <img src={gcashReceiptInput} alt="Receipt preview" className="w-12 h-12 rounded-lg object-cover border border-cyan-500/40 shrink-0" />
-                    <span className="text-[11px] text-emerald-300 font-semibold">Receipt ready to submit to Admin.</span>
-                  </div>
-                )}
-              </div>
-
-              <button
-                type="submit"
-                className="w-full bg-gradient-to-r from-emerald-600 to-cyan-500 hover:opacity-95 text-white font-extrabold py-3.5 rounded-xl text-xs shadow-lg shadow-emerald-500/30 flex items-center justify-center gap-2"
-              >
-                <Bell className="w-4 h-4" />
-                <span>Submit Payment & Receipt for Admin Verification (₱{activeTopUpAmount || 0})</span>
-              </button>
-            </form>
 
             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#212635]">
               <button
@@ -8004,11 +7891,11 @@ export default function App() {
           },
           {
             id: 'user_cashin',
-            label: 'User Cash-In (QR)',
+            label: 'User Cash-In',
             badge: waitingCashInCount,
             activeClass: 'bg-cyan-600/25 border-cyan-400 text-white',
             badgeClass: 'bg-cyan-500 text-black',
-            icon: <QrCode className="w-4 h-4 text-cyan-400" />
+            icon: <CreditCard className="w-4 h-4 text-cyan-400" />
           },
           {
             id: 'users',
@@ -8441,64 +8328,15 @@ export default function App() {
               </div>
             )}
 
-            {/* BOX 4: USER GCASH & GATEWAY CASH-IN PAYMENTS */}
+            {/* BOX 4: USER CASH-IN TRANSACTIONS */}
             {adminActiveTab === 'user_cashin' && (
               <div className="bg-[#181d2a] p-5 rounded-2xl border border-cyan-500/40 space-y-4">
-                {/* Payment Gateway Secret Key Verification Box */}
-                <div className="bg-[#111726] p-4 rounded-xl border border-emerald-500/35 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <KeyRound className="w-5 h-5 text-emerald-400 shrink-0" />
-                      <div>
-                        <h4 className="text-xs sm:text-sm font-black text-white">Payment Gateway Secret Key & Cash-In Readiness Check</h4>
-                        <p className="text-[11px] text-slate-400">
-                          Detects configured online payment gateway secret keys securely on the backend.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={gatewayTestResult.loading}
-                      onClick={handleTestGatewayConnection}
-                      className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-black font-black text-xs flex items-center gap-1.5 shadow cursor-pointer shrink-0"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${gatewayTestResult.loading ? 'animate-spin' : ''}`} />
-                      <span>{gatewayTestResult.loading ? 'Testing Key...' : 'Test Secret Key & Cash-In'}</span>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                    <div className="bg-[#182032] border border-[#26314a] rounded-lg p-2">
-                      <span className="text-slate-400 block">Secret Key</span>
-                      <strong className={gatewayStatus.configured ? 'text-emerald-400' : 'text-amber-400'}>
-                        {gatewayStatus.configured ? 'Detected ✅' : 'Not Detected ⚠️'}
-                      </strong>
-                    </div>
-                    <div className="bg-[#182032] border border-[#26314a] rounded-lg p-2">
-                      <span className="text-slate-400 block">Provider</span>
-                      <strong className="text-white uppercase">{gatewayStatus.provider || 'None'}</strong>
-                    </div>
-                    <div className="bg-[#182032] border border-[#26314a] rounded-lg p-2">
-                      <span className="text-slate-400 block">Mode</span>
-                      <strong className="text-cyan-300 uppercase">{gatewayStatus.mode || 'unknown'}</strong>
-                    </div>
-                    <div className="bg-[#182032] border border-[#26314a] rounded-lg p-2">
-                      <span className="text-slate-400 block">Env Variable</span>
-                      <strong className="text-slate-200 truncate block">{gatewayStatus.envVarName || '—'}</strong>
-                    </div>
-                  </div>
-
-                  <p className="text-[11px] text-slate-300">
-                    {gatewayTestResult.message || gatewayStatus.message}
-                  </p>
-                </div>
-
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252e44] pb-3">
                   <div className="flex items-center gap-2.5">
-                    <QrCode className="w-5 h-5 text-cyan-400" />
+                    <CreditCard className="w-5 h-5 text-cyan-400" />
                     <div>
-                      <h3 className="text-sm font-black text-white">User GCash QR Cash-In Payments Box</h3>
-                      <p className="text-xs text-slate-400">Click any receipt image to inspect full size, then approve cash-in requests to automatically credit user balances</p>
+                      <h3 className="text-sm font-black text-white">User Cash-In Transactions</h3>
+                      <p className="text-xs text-slate-400">Cash-in requests and payment credit records (No payment gateway integrated)</p>
                     </div>
                   </div>
                   <span className="text-xs font-bold text-cyan-400">{pendingGcashPayments.length} Records</span>
@@ -9342,7 +9180,7 @@ export default function App() {
               });
 
               const sortedAdminModels = [...filteredAdminModels].sort(
-                (a, b) => Number(b.isOnline) - Number(a.isOnline)
+                compareModelsPinayOnlineFirst
               );
               const visibleAdminModels = sortedAdminModels.slice(0, adminVisibleLiveCount);
               const activeWatchIdx = adminWatchModel

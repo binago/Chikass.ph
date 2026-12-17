@@ -68,14 +68,219 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
   fallbackImage,
   onSelectModel,
 }) => {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const firstSetRef = useRef<HTMLDivElement | null>(null);
+  const offsetRef = useRef<number>(0);
+  const singleSetWidthRef = useRef<number>(0);
+  const isHoveredRef = useRef<boolean>(false);
+  const isDraggingRef = useRef<boolean>(false);
+  const didDragRef = useRef<boolean>(false);
+  const dragStartXRef = useRef<number>(0);
+  const dragStartOffsetRef = useRef<number>(0);
+  const nudgeRemainingRef = useRef<number>(0);
+  const [canLoop, setCanLoop] = useState<boolean>(false);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const firstSet = firstSetRef.current;
+    if (!viewport || !firstSet) return;
+
+    const measure = () => {
+      const vw = viewport.clientWidth;
+      const sw = firstSet.scrollWidth;
+      // Add gap between set 1 and set 2 (~14px on sm+, 12px on mobile)
+      const gapPx = vw >= 640 ? 14 : 12;
+      const loopWidth = sw + gapPx;
+      singleSetWidthRef.current = loopWidth;
+      // Only enable seamless infinite loop when track is at least one card wider than viewport
+      const shouldLoop = models.length >= 4 && sw > vw + 260;
+      setCanLoop(shouldLoop);
+      if (!shouldLoop) {
+        offsetRef.current = 0;
+        if (trackRef.current) {
+          trackRef.current.style.transform = 'translate3d(0px, 0, 0)';
+        }
+      }
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(viewport);
+    ro.observe(firstSet);
+    return () => ro.disconnect();
+  }, [models.length, cardAspect, rankedTop10]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const prefersReduced =
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    if (prefersReduced) return;
+
+    let rafId = 0;
+    let lastTs = performance.now();
+    const SPEED_PX_PER_SEC = 34; // Silky-smooth leftward glide
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
+
+      const loopWidth = singleSetWidthRef.current;
+      const track = trackRef.current;
+      const viewport = viewportRef.current;
+
+      if (track && viewport && loopWidth > 0) {
+        if (Math.abs(nudgeRemainingRef.current) > 0.4) {
+          const step = nudgeRemainingRef.current * Math.min(1, dt * 11);
+          offsetRef.current += step;
+          nudgeRemainingRef.current -= step;
+        } else {
+          nudgeRemainingRef.current = 0;
+          if (canLoop && !isHoveredRef.current && !isDraggingRef.current) {
+            offsetRef.current += SPEED_PX_PER_SEC * dt;
+          }
+        }
+
+        if (canLoop) {
+          while (offsetRef.current >= loopWidth) offsetRef.current -= loopWidth;
+          while (offsetRef.current < 0) offsetRef.current += loopWidth;
+        } else {
+          const maxScroll = Math.max(0, (firstSetRef.current?.scrollWidth || 0) - viewport.clientWidth);
+          if (offsetRef.current < 0) offsetRef.current = 0;
+          if (offsetRef.current > maxScroll) offsetRef.current = maxScroll;
+        }
+
+        track.style.transform = `translate3d(${-offsetRef.current.toFixed(2)}px, 0, 0)`;
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [canLoop]);
 
   if (models.length === 0 && !emptyText) return null;
 
   const scrollByAmount = (dir: -1 | 1) => {
-    if (!scrollRef.current) return;
-    const step = Math.max(260, Math.round(scrollRef.current.clientWidth * 0.78));
-    scrollRef.current.scrollBy({ left: dir * step, behavior: 'smooth' });
+    const viewport = viewportRef.current;
+    const step = viewport ? Math.max(240, Math.round(viewport.clientWidth * 0.65)) : 320;
+    nudgeRemainingRef.current += dir * step;
+  };
+
+  const renderModelCardItem = (model: CatalogModelItem, idx: number, keyPrefix: string) => {
+    const hasFullFreeAccess = Boolean(loggedInModelId || isAdminLoggedIn);
+    const isPrivateHidden = Boolean(
+      model.isPrivate && !hasAvailVideoCall && !hasFullFreeAccess
+    );
+    const isTrialCardLocked = Boolean(
+      isTrialLocked && !isPrivateHidden && !hasFullFreeAccess
+    );
+    const viewers = getDisplayViewers(model);
+
+    return (
+      <div
+        key={`${keyPrefix}_${title}_${model.id}`}
+        onClick={() => {
+          if (didDragRef.current) return;
+          onSelectModel(model);
+        }}
+        className={`theme-card group shrink-0 border overflow-hidden cursor-pointer flex flex-col transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl select-none ${
+          rankedTop10
+            ? 'w-[200px] sm:w-[238px] lg:w-[260px]'
+            : cardAspect === 'poster'
+            ? 'w-[154px] sm:w-[186px] lg:w-[208px]'
+            : 'w-[182px] sm:w-[228px] lg:w-[258px]'
+        }`}
+      >
+        {/* Uncovered Model Photo Frame — ZERO buttons or badges covering the model */}
+        <div
+          className={`${getAspectClass(
+            cardAspect
+          )} bg-[#09090b] overflow-hidden flex items-center justify-center`}
+        >
+          {model.profilePic ? (
+            <img
+              src={model.profilePic}
+              alt={model.stageName}
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center text-slate-400 p-3">
+              <User className="w-8 h-8 theme-accent-text mb-1" />
+              <span className="text-[10px]">No Photo</span>
+            </div>
+          )}
+        </div>
+
+        {/* Clean Info + CTA Strip Placed Strictly Below Photo */}
+        <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2 min-w-0">
+          <div className="flex items-start gap-2 min-w-0">
+            {rankedTop10 && (
+              <span className="theme-netflix-rank text-2xl sm:text-3xl font-black leading-none tabular-nums shrink-0 -mt-0.5">
+                {idx + 1}
+              </span>
+            )}
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center justify-between gap-1 text-[10px]">
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-black text-white shrink-0 ${
+                    model.isOnline ? 'bg-red-600' : 'bg-slate-700'
+                  }`}
+                >
+                  {model.isOnline && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse shrink-0" />
+                  )}
+                  <span>{model.isOnline ? 'ONLINE' : 'AVAIL'}</span>
+                </span>
+                <span className="theme-muted font-bold tabular-nums truncate">
+                  {model.countryCode ? `${model.countryCode.toUpperCase()} · ` : ''}
+                  {viewers.toLocaleString()}
+                </span>
+              </div>
+              <h4 className="font-black text-xs sm:text-sm truncate">{model.stageName}</h4>
+              <span className="theme-card-sub text-[10px] block truncate">
+                {isAdminLoggedIn
+                  ? 'Admin Free Watch'
+                  : isPrivateHidden
+                  ? 'VIP Private · ₱150 / ₱500'
+                  : isTrialCardLocked
+                  ? 'Avail for 1-Day Live'
+                  : model.isPrivate
+                  ? 'VIP Unlocked'
+                  : 'Free Live · Gift Tokens'}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-black flex items-center justify-center gap-1 shadow cursor-pointer ${
+              isPrivateHidden || isTrialCardLocked
+                ? 'theme-surface-alt border theme-accent-text'
+                : 'theme-cta'
+            }`}
+          >
+            {isPrivateHidden || isTrialCardLocked ? (
+              <>
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>{isPrivateHidden ? 'Avail VIP' : 'Unlock Live'}</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3 h-3 fill-current shrink-0" />
+                <span>{isAdminLoggedIn ? 'Watch Free' : 'Watch Now'}</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -102,7 +307,7 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
         </div>
 
         {models.length > 2 && (
-          <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => scrollByAmount(-1)}
@@ -127,115 +332,55 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
         <div className="theme-surface rounded-xl border p-4 text-xs theme-muted">{emptyText}</div>
       ) : (
         <div
-          ref={scrollRef}
-          className="flex gap-3 sm:gap-3.5 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory min-w-0"
+          ref={viewportRef}
+          onMouseEnter={() => {
+            isHoveredRef.current = true;
+          }}
+          onMouseLeave={() => {
+            isHoveredRef.current = false;
+            isDraggingRef.current = false;
+          }}
+          onPointerDown={(e) => {
+            if (e.button !== 0 && e.pointerType === 'mouse') return;
+            isDraggingRef.current = true;
+            didDragRef.current = false;
+            dragStartXRef.current = e.clientX;
+            dragStartOffsetRef.current = offsetRef.current;
+            nudgeRemainingRef.current = 0;
+          }}
+          onPointerMove={(e) => {
+            if (!isDraggingRef.current) return;
+            const dx = e.clientX - dragStartXRef.current;
+            if (Math.abs(dx) > 6) {
+              didDragRef.current = true;
+            }
+            offsetRef.current = dragStartOffsetRef.current - dx;
+          }}
+          onPointerUp={() => {
+            isDraggingRef.current = false;
+            setTimeout(() => {
+              didDragRef.current = false;
+            }, 60);
+          }}
+          onPointerCancel={() => {
+            isDraggingRef.current = false;
+            didDragRef.current = false;
+          }}
+          className="relative overflow-hidden pb-2 min-w-0 w-full touch-pan-y sm:[mask-image:linear-gradient(to_right,transparent,black_14px,black_calc(100%-14px),transparent)]"
         >
-          {models.map((model, idx) => {
-            const hasFullFreeAccess = Boolean(loggedInModelId || isAdminLoggedIn);
-            const isPrivateHidden = Boolean(
-              model.isPrivate && !hasAvailVideoCall && !hasFullFreeAccess
-            );
-            const isTrialCardLocked = Boolean(
-              isTrialLocked && !isPrivateHidden && !hasFullFreeAccess
-            );
-            const viewers = getDisplayViewers(model);
-
-            return (
-              <div
-                key={`${title}_${model.id}`}
-                onClick={() => onSelectModel(model)}
-                className={`theme-card group shrink-0 snap-start border overflow-hidden cursor-pointer flex flex-col transition-transform duration-200 hover:-translate-y-0.5 ${
-                  rankedTop10
-                    ? 'w-[200px] sm:w-[238px] lg:w-[260px]'
-                    : cardAspect === 'poster'
-                    ? 'w-[154px] sm:w-[186px] lg:w-[208px]'
-                    : 'w-[182px] sm:w-[228px] lg:w-[258px]'
-                }`}
-              >
-                {/* Uncovered Model Photo Frame — ZERO buttons or badges covering the model */}
-                <div
-                  className={`${getAspectClass(
-                    cardAspect
-                  )} bg-[#09090b] overflow-hidden flex items-center justify-center`}
-                >
-                  {model.profilePic ? (
-                    <img
-                      src={model.profilePic}
-                      alt={model.stageName}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-slate-400 p-3">
-                      <User className="w-8 h-8 theme-accent-text mb-1" />
-                      <span className="text-[10px]">No Photo</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Clean Info + CTA Strip Placed Strictly Below Photo */}
-                <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2 min-w-0">
-                  <div className="flex items-start gap-2 min-w-0">
-                    {rankedTop10 && (
-                      <span className="theme-netflix-rank text-2xl sm:text-3xl font-black leading-none tabular-nums shrink-0 -mt-0.5">
-                        {idx + 1}
-                      </span>
-                    )}
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-1 text-[10px]">
-                        <span
-                          className={`px-1.5 py-0.5 rounded font-black text-white shrink-0 ${
-                            model.isOnline ? 'bg-red-600' : 'bg-slate-700'
-                          }`}
-                        >
-                          {model.isOnline ? 'LIVE' : 'AVAIL'}
-                        </span>
-                        <span className="theme-muted font-bold tabular-nums truncate">
-                          {model.countryCode ? `${model.countryCode.toUpperCase()} · ` : ''}
-                          {viewers.toLocaleString()}
-                        </span>
-                      </div>
-                      <h4 className="font-black text-xs sm:text-sm truncate">{model.stageName}</h4>
-                      <span className="theme-card-sub text-[10px] block truncate">
-                        {isAdminLoggedIn
-                          ? 'Admin Free Watch'
-                          : isPrivateHidden
-                          ? 'VIP Private · ₱150 / ₱500'
-                          : isTrialCardLocked
-                          ? 'Avail for 1-Day Live'
-                          : model.isPrivate
-                          ? 'VIP Unlocked'
-                          : 'Free Live · Gift Tokens'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-black flex items-center justify-center gap-1 shadow cursor-pointer ${
-                      isPrivateHidden || isTrialCardLocked
-                        ? 'theme-surface-alt border theme-accent-text'
-                        : 'theme-cta'
-                    }`}
-                  >
-                    {isPrivateHidden || isTrialCardLocked ? (
-                      <>
-                        <Lock className="w-3 h-3 shrink-0" />
-                        <span>{isPrivateHidden ? 'Avail VIP' : 'Unlock Live'}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3 h-3 fill-current shrink-0" />
-                        <span>{isAdminLoggedIn ? 'Watch Free' : 'Watch Now'}</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+          <div
+            ref={trackRef}
+            className="flex gap-3 sm:gap-3.5 will-change-transform"
+          >
+            <div ref={firstSetRef} className="flex gap-3 sm:gap-3.5 shrink-0">
+              {models.map((model, idx) => renderModelCardItem(model, idx, 'set1'))}
+            </div>
+            {canLoop && (
+              <div className="flex gap-3 sm:gap-3.5 shrink-0" aria-hidden="true">
+                {models.map((model, idx) => renderModelCardItem(model, idx, 'set2'))}
               </div>
-            );
-          })}
+            )}
+          </div>
         </div>
       )}
     </div>

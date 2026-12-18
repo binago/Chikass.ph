@@ -851,6 +851,9 @@ export default function App() {
   const [visibleFeaturedCount, setVisibleFeaturedCount] = useState<number>(200);
   const [uploadedAppFile, setUploadedAppFile] = useState<{ name: string; url: string; size: string; uploadedAt: string } | null>(null);
   const [isUploadingAppFile, setIsUploadingAppFile] = useState<boolean>(false);
+  const [uploadAppFileProgress, setUploadAppFileProgress] = useState<{ percent: number; statusText: string } | null>(null);
+  const [customDirectAppUrl, setCustomDirectAppUrl] = useState<string>('');
+  const [customDirectAppName, setCustomDirectAppName] = useState<string>('CHIKAS_App.apk');
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [externalModelsError, setExternalModelsError] = useState<string>('');
   const [activeSmartSearchLabel, setActiveSmartSearchLabel] = useState<string>('');
@@ -2746,6 +2749,130 @@ export default function App() {
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const uploadAppFileWithChunks = async (file: File) => {
+    setIsUploadingAppFile(true);
+    const CHUNK_SIZE = 3 * 1024 * 1024; // 3 MB chunks (fits comfortably through any Cloud Run / HTTP proxy with zero timeouts)
+    const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+    const uploadId = `up_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    const totalMb = (file.size / (1024 * 1024)).toFixed(1);
+
+    setUploadAppFileProgress({
+      percent: 0,
+      statusText: `Simula ng upload para sa ${file.name} (${totalMb} MB)...`,
+    });
+
+    try {
+      for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+        const start = chunkIndex * CHUNK_SIZE;
+        const end = Math.min(start + CHUNK_SIZE, file.size);
+        const chunkBlob = file.slice(start, end);
+
+        let retryCount = 0;
+        let success = false;
+        let lastError = '';
+
+        while (retryCount < 4 && !success) {
+          try {
+            const fd = new FormData();
+            fd.append('chunk', chunkBlob, `${file.name}.part`);
+            fd.append('uploadId', uploadId);
+            fd.append('fileName', file.name);
+            fd.append('chunkIndex', String(chunkIndex));
+            fd.append('totalChunks', String(totalChunks));
+            fd.append('totalSize', String(file.size));
+
+            const res = await fetch('/api/upload-app-file-chunk', {
+              method: 'POST',
+              body: fd,
+            });
+
+            if (!res.ok) {
+              const errJson = await res.json().catch(() => null);
+              throw new Error(errJson?.error || `Server status ${res.status}`);
+            }
+
+            const data = await res.json();
+            if (data?.completed && data?.appFile) {
+              setUploadedAppFile(data.appFile);
+              showToast(`Matagumpay na nai-upload ang ${data.appFile.name}! Maaari na itong ma-download ng mga user.`, 'success');
+              setUploadAppFileProgress(null);
+              setIsUploadingAppFile(false);
+              return;
+            }
+
+            success = true;
+          } catch (err: unknown) {
+            retryCount++;
+            lastError = err instanceof Error ? err.message : 'Upload glitch';
+            if (retryCount < 4) {
+              setUploadAppFileProgress({
+                percent: Math.round((chunkIndex / totalChunks) * 100),
+                statusText: `Nire-retry ang bahagi ${chunkIndex + 1}/${totalChunks}... (attempt ${retryCount + 1})`,
+              });
+              await new Promise(r => setTimeout(r, 1200 * retryCount));
+            }
+          }
+        }
+
+        if (!success) {
+          throw new Error(lastError || `Nabigo sa bahagi ${chunkIndex + 1} ng ${totalChunks}`);
+        }
+
+        const uploadedMb = (end / (1024 * 1024)).toFixed(1);
+        const percent = Math.min(99, Math.round(((chunkIndex + 1) / totalChunks) * 100));
+        setUploadAppFileProgress({
+          percent,
+          statusText: `Nag-uuupload: ${uploadedMb} MB / ${totalMb} MB (${percent}%)`,
+        });
+      }
+    } catch (err: unknown) {
+      console.error('App file upload failed:', err);
+      const msg = err instanceof Error ? err.message : 'Network error';
+      showToast(`Upload status: ${msg}. Subukan muli o maglagay ng direct link sa ibaba.`, 'error');
+      setUploadAppFileProgress(null);
+    } finally {
+      setIsUploadingAppFile(false);
+    }
+  };
+
+  const handleSaveDirectAppUrl = async () => {
+    if (!customDirectAppUrl.trim()) {
+      showToast('Paki-lagay ang valid download link (hal. Google Drive, MediaFire, o direct APK link).', 'error');
+      return;
+    }
+    try {
+      const res = await fetch('/api/set-app-file-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: customDirectAppUrl.trim(),
+          name: customDirectAppName.trim() || 'CHIKAS_App.apk',
+          size: 'Cloud APK',
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.appFile) {
+        setUploadedAppFile(data.appFile);
+        showToast('Direct app download link matagumpay na nai-save!', 'success');
+        setCustomDirectAppUrl('');
+      } else {
+        showToast(data.error || 'Nabigong i-save ang download link.', 'error');
+      }
+    } catch {
+      showToast('Nabigong i-save ang download link.', 'error');
+    }
+  };
+
+  const handleDeleteAppFile = async () => {
+    try {
+      const res = await fetch('/api/delete-app-file', { method: 'POST' });
+      if (res.ok) {
+        setUploadedAppFile(null);
+        showToast('Tinanggal ang app file.', 'success');
+      }
+    } catch {}
+  };
 
   const [promoterForm, setPromoterForm] = useState({
     promoterName: '',
@@ -9595,15 +9722,27 @@ export default function App() {
 
             {/* BOX 10: APP FILE UPLOAD & MOBILE APK MANAGEMENT */}
             {adminActiveTab === 'app_file' && (
-              <div className="bg-[#181d2a] p-5 rounded-2xl border border-teal-500/35 space-y-4">
-                <div className="flex items-center gap-2.5 border-b border-[#252e44] pb-3">
-                  <div className="p-2.5 bg-teal-500/20 rounded-xl text-teal-400">
-                    <DownloadCloud className="w-5 h-5" />
+              <div className="bg-[#181d2a] p-5 rounded-2xl border border-teal-500/35 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#252e44] pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2.5 bg-teal-500/20 rounded-xl text-teal-400">
+                      <DownloadCloud className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-black text-white">App File Uploader &amp; Download Manager</h3>
+                      <p className="text-xs text-slate-400">Walang limit sa MB (Unlimited Size) • May Chunked Streaming para hindi mag-timeout o mag-network error</p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="text-sm font-black text-white">App File Uploader (.apk / .ipa / .app)</h3>
-                    <p className="text-xs text-slate-400">Upload mobile app files here so users can instantly download and install CHIKAS.PH app from the website</p>
-                  </div>
+                  {uploadedAppFile && (
+                    <button
+                      type="button"
+                      onClick={handleDeleteAppFile}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600/35 border border-red-500/40 text-red-300 text-xs font-bold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Burahin / Palitan ang File</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="space-y-4">
@@ -9615,68 +9754,116 @@ export default function App() {
                             <CheckCircle className="w-6 h-6" />
                           </div>
                           <div className="min-w-0">
+                            <span className="text-[10px] font-black uppercase text-teal-400 tracking-wider block">Aktibong App File para sa mga User</span>
                             <h4 className="font-bold text-white text-sm truncate">{uploadedAppFile.name}</h4>
-                            <p className="text-xs text-teal-300">{uploadedAppFile.size} • Uploaded {uploadedAppFile.uploadedAt}</p>
+                            <p className="text-xs text-teal-300">{uploadedAppFile.size} • Nai-upload {uploadedAppFile.uploadedAt}</p>
                           </div>
                         </div>
-                        <a
-                          href={uploadedAppFile.url}
-                          download
-                          className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-black shadow-lg shadow-teal-600/30 flex items-center gap-2"
-                        >
-                          <DownloadCloud className="w-4 h-4" />
-                          <span>Download &amp; Install</span>
-                        </a>
+                        <div className="flex items-center gap-2">
+                          <a
+                            href={uploadedAppFile.url}
+                            download
+                            className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-black shadow-lg shadow-teal-600/30 flex items-center gap-2"
+                          >
+                            <DownloadCloud className="w-4 h-4" />
+                            <span>Download &amp; Install</span>
+                          </a>
+                        </div>
                       </div>
+                      <p className="text-[11px] text-slate-300 bg-[#0e131e] p-2.5 rounded-lg border border-[#232c40]">
+                        ✅ <strong>Live na sa Website:</strong> Makikita na ito ng mga user sa homepage kapag pinindot nila ang mobile app icon o ang &quot;Download Chikas app and install&quot; button.
+                      </p>
                     </div>
                   ) : (
                     <div className="p-5 rounded-xl bg-[#121622] border border-[#26314a] text-center space-y-2">
                       <AlertCircle className="w-8 h-8 text-amber-400 mx-auto" />
-                      <h4 className="text-xs font-bold text-white">No custom app file uploaded yet</h4>
-                      <p className="text-xs text-slate-400">Upload your mobile app file below so users can instantly download and install CHIKAS app on their phone.</p>
+                      <h4 className="text-xs font-bold text-white">Wala pang naka-upload na custom APK file</h4>
+                      <p className="text-xs text-slate-400">Pumili ng paraan sa ibaba upang ilagay ang iyong APK file. Walang limit sa laki ng file (unlimited MB).</p>
                     </div>
                   )}
 
-                  <div className="p-4 rounded-xl bg-[#121622] border border-[#26314a] space-y-3">
-                    <label className="text-xs font-bold text-teal-300 block">
-                      Select Mobile App File (.apk, .ipa, .app, .zip, .dmg):
-                    </label>
-                    <div className="flex items-center gap-3">
+                  {/* PARAAN 1: DIRECT FILE UPLOAD (UNLIMITED SIZE VIA CHUNKED STREAMING) */}
+                  <div className="p-4 rounded-xl bg-[#121622] border border-teal-500/30 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-teal-300 flex items-center gap-1.5">
+                        <Upload className="w-4 h-4" />
+                        <span>Paraan 1: Mag-upload ng APK File mula sa iyong Cellphone o Computer</span>
+                      </label>
+                      <span className="text-[10px] font-black bg-teal-500/20 text-teal-300 px-2.5 py-0.5 rounded-full border border-teal-500/40">
+                        Walang MB Limit (Unlimited)
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
                       <input
                         type="file"
                         accept=".apk,.ipa,.app,.zip,.dmg,.exe"
                         disabled={isUploadingAppFile}
-                        onChange={async (e) => {
+                        onChange={(e) => {
                           const file = e.target.files?.[0];
-                          if (!file) return;
-                          setIsUploadingAppFile(true);
-                          const fd = new FormData();
-                          fd.append('appFile', file);
-                          try {
-                            const res = await fetch('/api/upload-app-file', {
-                              method: 'POST',
-                              body: fd,
-                            });
-                            const data = await res.json();
-                            if (res.ok && data?.appFile) {
-                              setUploadedAppFile(data.appFile);
-                              showToast(`Successfully uploaded ${data.appFile.name}! Users can now download and install.`, 'success');
-                            } else {
-                              showToast(data.error || 'Failed to upload app file.', 'error');
-                            }
-                          } catch {
-                            showToast('Network error while uploading app file.', 'error');
-                          } finally {
-                            setIsUploadingAppFile(false);
+                          if (file) {
+                            void uploadAppFileWithChunks(file);
                             e.target.value = '';
                           }
                         }}
                         className="w-full text-xs text-slate-300 file:mr-3 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-black file:bg-teal-600 file:text-white hover:file:bg-teal-500 file:cursor-pointer bg-[#182032] border border-[#2c3752] rounded-xl cursor-pointer p-1"
                       />
+                      <p className="text-[11px] text-slate-400">
+                        Tumatanggap ng <span className="text-white font-semibold">.apk, .ipa, .app, .zip</span>. Hinahati sa maliliit na bahagi upang maiwasan ang anumang network error o disconnect.
+                      </p>
                     </div>
-                    {isUploadingAppFile && (
-                      <p className="text-xs text-amber-400 animate-pulse text-center">Uploading app file to server (up to 150MB)...</p>
+
+                    {uploadAppFileProgress && (
+                      <div className="space-y-2 p-3.5 rounded-xl bg-[#0d121c] border border-teal-500/40">
+                        <div className="flex justify-between items-center text-xs font-bold">
+                          <span className="text-teal-300 flex items-center gap-1.5 truncate">
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            <span className="truncate">{uploadAppFileProgress.statusText}</span>
+                          </span>
+                          <span className="text-white font-mono shrink-0 ml-2">{uploadAppFileProgress.percent}%</span>
+                        </div>
+                        <div className="w-full h-3 bg-slate-800 rounded-full overflow-hidden p-0.5">
+                          <div
+                            className="h-full bg-gradient-to-r from-teal-500 via-emerald-400 to-cyan-400 rounded-full transition-all duration-300 shadow-lg shadow-teal-500/50"
+                            style={{ width: `${uploadAppFileProgress.percent}%` }}
+                          />
+                        </div>
+                      </div>
                     )}
+                  </div>
+
+                  {/* PARAAN 2: CLOUD LINK (GOOGLE DRIVE / MEDIAFIRE / DIRECT LINK) */}
+                  <div className="p-4 rounded-xl bg-[#121622] border border-[#26314a] space-y-3">
+                    <label className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                      <Globe className="w-4 h-4" />
+                      <span>Paraan 2: O Ilagay ang Direct Cloud Link (Google Drive, MediaFire, Mega, o Direct APK URL)</span>
+                    </label>
+                    <p className="text-[11px] text-slate-400">
+                      Kung naka-save na sa Google Drive o MediaFire ang iyong APK, i-paste lamang ang link dito upang agad makapag-download ang mga user nang walang kahirap-hirap:
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Pangalan (hal. CHIKAS_Official_v2.apk)"
+                        value={customDirectAppName}
+                        onChange={(e) => setCustomDirectAppName(e.target.value)}
+                        className="bg-[#182032] border border-[#2c3752] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                      />
+                      <input
+                        type="url"
+                        placeholder="https://drive.google.com/... o direct link"
+                        value={customDirectAppUrl}
+                        onChange={(e) => setCustomDirectAppUrl(e.target.value)}
+                        className="sm:col-span-2 bg-[#182032] border border-[#2c3752] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSaveDirectAppUrl}
+                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-black cursor-pointer shadow-md"
+                    >
+                      I-save ang Cloud Download Link
+                    </button>
                   </div>
                 </div>
               </div>
@@ -10479,44 +10666,42 @@ export default function App() {
 
                 {isAdminLoggedIn && (
                   <div className="pt-2 border-t border-[#222b40] space-y-2">
-                    <label className="text-[11px] font-bold text-amber-300 block">
-                      Admin App File Uploader (Upload .apk / .ipa / .app):
-                    </label>
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-bold text-amber-300 block">
+                        Admin App File Uploader (Walang Limit / Unlimited MB):
+                      </label>
+                      <span className="text-[10px] font-black bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded border border-amber-500/30">
+                        Chunked Streaming
+                      </span>
+                    </div>
                     <div className="flex items-center gap-2">
                       <input
                         type="file"
                         accept=".apk,.ipa,.app,.zip,.dmg,.exe"
                         disabled={isUploadingAppFile}
-                        onChange={async (e) => {
+                        onChange={(e) => {
                           const file = e.target.files?.[0];
-                          if (!file) return;
-                          setIsUploadingAppFile(true);
-                          const fd = new FormData();
-                          fd.append('appFile', file);
-                          try {
-                            const res = await fetch('/api/upload-app-file', {
-                              method: 'POST',
-                              body: fd,
-                            });
-                            const data = await res.json();
-                            if (res.ok && data?.appFile) {
-                              setUploadedAppFile(data.appFile);
-                              showToast(`Successfully uploaded ${data.appFile.name}! Users can now download and install.`, 'success');
-                            } else {
-                              showToast(data.error || 'Failed to upload app file.', 'error');
-                            }
-                          } catch {
-                            showToast('Network error while uploading app file.', 'error');
-                          } finally {
-                            setIsUploadingAppFile(false);
+                          if (file) {
+                            void uploadAppFileWithChunks(file);
                             e.target.value = '';
                           }
                         }}
                         className="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-black file:bg-pink-600 file:text-white hover:file:bg-pink-500 file:cursor-pointer bg-[#182032] border border-[#2c3752] rounded-xl cursor-pointer p-1"
                       />
                     </div>
-                    {isUploadingAppFile && (
-                      <p className="text-[11px] text-amber-400 animate-pulse text-center">Uploading app file to server...</p>
+                    {uploadAppFileProgress && (
+                      <div className="space-y-1.5 p-2.5 rounded-xl bg-[#0e131d] border border-amber-500/40">
+                        <div className="flex justify-between items-center text-[11px] font-bold">
+                          <span className="text-amber-300 truncate">{uploadAppFileProgress.statusText}</span>
+                          <span className="text-white font-mono shrink-0 ml-2">{uploadAppFileProgress.percent}%</span>
+                        </div>
+                        <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-amber-500 to-pink-500 rounded-full transition-all duration-300"
+                            style={{ width: `${uploadAppFileProgress.percent}%` }}
+                          />
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}

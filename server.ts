@@ -157,46 +157,145 @@ async function startServer() {
     layoutOverride: null,
   };
 
-  // App File Upload Storage & Endpoint
+  // App File Upload Storage & Endpoint (Unlimited Size via Chunked Streaming + Disk Persistence)
   const uploadsDir = path.resolve(__dirname, 'uploads');
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
   app.use('/uploads', express.static(uploadsDir));
 
-  const multerStorage = multer.diskStorage({
+  const appConfigFile = path.join(uploadsDir, 'app-file-info.json');
+
+  function saveAppFileConfig(info: { name: string; url: string; size: string; uploadedAt: string } | null) {
+    try {
+      if (!info) {
+        if (fs.existsSync(appConfigFile)) fs.unlinkSync(appConfigFile);
+      } else {
+        fs.writeFileSync(appConfigFile, JSON.stringify(info, null, 2), 'utf-8');
+      }
+    } catch (e) {
+      console.error('Failed to save app file config:', e);
+    }
+  }
+
+  let uploadedAppFileInfo: { name: string; url: string; size: string; uploadedAt: string } | null = null;
+  // Try to load saved config first
+  try {
+    if (fs.existsSync(appConfigFile)) {
+      const savedData = JSON.parse(fs.readFileSync(appConfigFile, 'utf-8'));
+      if (savedData && typeof savedData === 'object' && savedData.url) {
+        uploadedAppFileInfo = savedData;
+      }
+    }
+  } catch {}
+
+  // If no saved config, check disk files
+  if (!uploadedAppFileInfo) {
+    try {
+      const existingFiles = fs.readdirSync(uploadsDir);
+      const appFile = existingFiles.find((f) => /\.(apk|ipa|app|zip|dmg|exe)$/i.test(f) && !f.startsWith('chunk_'));
+      if (appFile) {
+        const stats = fs.statSync(path.join(uploadsDir, appFile));
+        uploadedAppFileInfo = {
+          name: appFile.replace(/^\d+_/, ''),
+          url: `/uploads/${appFile}`,
+          size: `${(stats.size / (1024 * 1024)).toFixed(1)} MB`,
+          uploadedAt: new Date(stats.mtime).toLocaleString(),
+        };
+        saveAppFileConfig(uploadedAppFileInfo);
+      }
+    } catch {}
+  }
+
+  app.get('/api/app-file', (_req, res) => {
+    res.json({ appFile: uploadedAppFileInfo });
+  });
+
+  // 1. Chunked Upload Endpoint (Unlimited File Size - Slices 4MB chunks, zero proxy timeouts)
+  const chunkStorage = multer.memoryStorage();
+  const uploadChunk = multer({
+    storage: chunkStorage,
+    limits: { fileSize: 30 * 1024 * 1024 },
+  });
+
+  app.post('/api/upload-app-file-chunk', uploadChunk.single('chunk'), (req, res) => {
+    try {
+      const uploadReq = req as Request & { file?: Express.Multer.File };
+      if (!uploadReq.file) {
+        return res.status(400).json({ error: 'No chunk data received.' });
+      }
+
+      const uploadId = String(req.body.uploadId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+      const rawFileName = String(req.body.fileName || 'app-file.apk');
+      const safeName = rawFileName.replace(/[^a-zA-Z0-9_.-]/g, '_').toLowerCase();
+      const chunkIndex = parseInt(String(req.body.chunkIndex), 10);
+      const totalChunks = parseInt(String(req.body.totalChunks), 10);
+      const totalSize = parseInt(String(req.body.totalSize), 10) || 0;
+
+      if (!uploadId) {
+        return res.status(400).json({ error: 'Missing upload identifier.' });
+      }
+
+      const tempPath = path.join(uploadsDir, `chunk_${uploadId}.tmp`);
+
+      // If first chunk, overwrite or clean up any old temp file
+      if (chunkIndex === 0 && fs.existsSync(tempPath)) {
+        try { fs.unlinkSync(tempPath); } catch {}
+      }
+
+      // Append incoming chunk buffer
+      fs.appendFileSync(tempPath, uploadReq.file.buffer);
+
+      // Check if this was the last chunk
+      if (chunkIndex >= totalChunks - 1) {
+        const finalFileName = `${Date.now()}_${safeName}`;
+        const finalPath = path.join(uploadsDir, finalFileName);
+        fs.renameSync(tempPath, finalPath);
+
+        const stats = fs.statSync(finalPath);
+        const finalSizeBytes = stats.size || totalSize;
+        const sizeMb = (finalSizeBytes / (1024 * 1024)).toFixed(1);
+
+        uploadedAppFileInfo = {
+          name: rawFileName,
+          url: `/uploads/${finalFileName}`,
+          size: `${sizeMb} MB`,
+          uploadedAt: new Date().toLocaleString(),
+        };
+        saveAppFileConfig(uploadedAppFileInfo);
+
+        return res.json({
+          ok: true,
+          completed: true,
+          appFile: uploadedAppFileInfo,
+        });
+      }
+
+      return res.json({
+        ok: true,
+        completed: false,
+        chunkIndex,
+        totalChunks,
+      });
+    } catch (err: unknown) {
+      console.error('Error processing upload chunk:', err);
+      const msg = err instanceof Error ? err.message : 'Failed to write chunk.';
+      return res.status(500).json({ error: msg });
+    }
+  });
+
+  // 2. Direct Single-File Upload Endpoint (Fallback)
+  const diskStorage = multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, uploadsDir),
     filename: (_req, file, cb) => {
       const safeName = file.originalname.replace(/[^a-zA-Z0-9_.-]/g, '_').toLowerCase();
       cb(null, `${Date.now()}_${safeName}`);
     },
   });
-  const upload = multer({
-    storage: multerStorage,
-  });
-
-  let uploadedAppFileInfo: { name: string; url: string; size: string; uploadedAt: string } | null = null;
-  // Try to find any pre-existing uploaded apk/app file in uploads dir
-  try {
-    const existingFiles = fs.readdirSync(uploadsDir);
-    const appFile = existingFiles.find((f) => /\.(apk|ipa|app|zip|dmg|exe)$/i.test(f));
-    if (appFile) {
-      const stats = fs.statSync(path.join(uploadsDir, appFile));
-      uploadedAppFileInfo = {
-        name: appFile.replace(/^\d+_/, ''),
-        url: `/uploads/${appFile}`,
-        size: `${(stats.size / (1024 * 1024)).toFixed(1)} MB`,
-        uploadedAt: new Date(stats.mtime).toLocaleString(),
-      };
-    }
-  } catch {}
-
-  app.get('/api/app-file', (_req, res) => {
-    res.json({ appFile: uploadedAppFileInfo });
-  });
+  const uploadDirect = multer({ storage: diskStorage });
 
   app.post('/api/upload-app-file', (req, res) => {
-    upload.single('appFile')(req, res, (err) => {
+    uploadDirect.single('appFile')(req, res, (err) => {
       if (err) {
         console.error('App file upload error:', err);
         return res.status(400).json({ error: err.message || 'Failed to upload app file.' });
@@ -212,8 +311,37 @@ async function startServer() {
         size: `${(file.size / (1024 * 1024)).toFixed(1)} MB`,
         uploadedAt: new Date().toLocaleString(),
       };
+      saveAppFileConfig(uploadedAppFileInfo);
       return res.json({ ok: true, appFile: uploadedAppFileInfo });
     });
+  });
+
+  // 3. Direct Cloud URL / APK Link Setting (e.g., Google Drive, MediaFire, Mega, or external hosting)
+  app.post('/api/set-app-file-url', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const url = typeof body.url === 'string' ? body.url.trim() : '';
+    const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : 'CHIKAS_App.apk';
+    const size = typeof body.size === 'string' && body.size.trim() ? body.size.trim() : 'Cloud Download APK';
+
+    if (!url) {
+      return res.status(400).json({ error: 'Download URL is required.' });
+    }
+
+    uploadedAppFileInfo = {
+      name,
+      url,
+      size,
+      uploadedAt: new Date().toLocaleString(),
+    };
+    saveAppFileConfig(uploadedAppFileInfo);
+    return res.json({ ok: true, appFile: uploadedAppFileInfo });
+  });
+
+  // 4. Delete / Reset Uploaded App File
+  app.post('/api/delete-app-file', (_req, res) => {
+    uploadedAppFileInfo = null;
+    saveAppFileConfig(null);
+    return res.json({ ok: true });
   });
 
   app.get('/api/site-theme', (_req, res) => {
@@ -563,6 +691,12 @@ async function startServer() {
   });
 
   const server = http.createServer(app);
+  server.timeout = 0;
+  server.keepAliveTimeout = 300000;
+  server.headersTimeout = 310000;
+  if ('requestTimeout' in server) {
+    (server as unknown as { requestTimeout: number }).requestTimeout = 0;
+  }
   const wss = new WebSocketServer({ server, path: '/ws/live-chat' });
 
   wss.on('connection', (ws: WebSocket) => {

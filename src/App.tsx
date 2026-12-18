@@ -746,7 +746,7 @@ export default function App() {
     !loggedInModelId &&
     (
       isAccountDisabled ||
-      (isObmAccount && !obmModelsOnline)
+      !obmModelsOnline
     )
   );
   const [isTogglingObmSwitch, setIsTogglingObmSwitch] = useState(false);
@@ -2828,12 +2828,12 @@ export default function App() {
         if (active && typeof data.obmModelsOnline === 'boolean') {
           const nextVal = data.obmModelsOnline;
           if (nextVal !== obmModelsOnline) {
-            if (!nextVal && isObmAccount) {
+            if (!nextVal && !isAdminLoggedIn && !loggedInModelId) {
               setActiveVideo(null);
               setIsVideoCallModalOpen(false);
               stopModelLiveStream();
               showToast('Admin Switch OFF: Naka-offline ang mga models at live streams.', 'error');
-            } else if (nextVal && isObmAccount) {
+            } else if (nextVal && !isAdminLoggedIn && !loggedInModelId) {
               showToast('Admin Switch ON: Online na ulit ang mga models at live streams!', 'success');
             }
           }
@@ -9200,7 +9200,7 @@ export default function App() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-xs sm:text-sm font-black text-white">
-                      OBM Users Models Switch
+                      Live Models Switch (All Users, OBM &amp; Phones)
                     </h3>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
                       obmModelsOnline
@@ -9212,8 +9212,8 @@ export default function App() {
                   </div>
                   <p className="text-[11px] text-slate-300 mt-0.5">
                     {obmModelsOnline
-                      ? 'Naka-ON: Lumalabas at kita ng mga user na may "obm" username ang lahat ng online models.'
-                      : 'Naka-OFF: Naka-offline ang lahat ng models at hindi muna makikita ng mga OBM user.'}
+                      ? 'Naka-ON: Bukas at napapanood ng lahat ng mga user, OBM user, at mobile phone ang mga live model.'
+                      : 'Naka-OFF: Naka-offline ang lahat ng models sa system. Walang makakapanood sa kahit anong phone, Wi-Fi hotspot, o computer.'}
                   </p>
                 </div>
               </div>

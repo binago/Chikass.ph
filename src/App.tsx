@@ -218,6 +218,7 @@ interface MaleUser {
   isObm?: boolean;
   lastDeviceName?: string;
   lastAppMode?: 'Android App' | 'Mobile Web' | 'Desktop Web';
+  clientIp?: string;
   lastSeenAt?: number;
   createdAt?: number;
   isOnlineNow?: boolean;
@@ -231,6 +232,7 @@ interface OnlinePresenceSession {
   isObm: boolean;
   deviceName: string;
   appMode: 'Android App' | 'Mobile Web' | 'Desktop Web';
+  clientIp?: string;
   lastSeenAt: number;
 }
 

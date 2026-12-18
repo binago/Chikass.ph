@@ -454,6 +454,15 @@ async function startServer() {
   // =========================================================================
   // PERSISTENT USER ACCOUNTS (uploads/users.json) + LIVE ONLINE & PHONE TRACKING
   // =========================================================================
+  const getClientIp = (req: Request): string => {
+    const xff = req.headers['x-forwarded-for'];
+    if (typeof xff === 'string' && xff.trim()) {
+      const parts = xff.split(',');
+      return parts[0].trim();
+    }
+    return req.ip || req.socket?.remoteAddress || '127.0.0.1';
+  };
+
   interface PersistedUserRecord {
     username: string;
     normUsername: string;
@@ -468,6 +477,7 @@ async function startServer() {
     vipExpiresAt?: number;
     lastDeviceName: string;
     lastAppMode: 'Android App' | 'Mobile Web' | 'Desktop Web';
+    clientIp: string;
     createdAt: number;
     lastSeenAt: number;
   }
@@ -481,6 +491,7 @@ async function startServer() {
     isObm: boolean;
     deviceName: string;
     appMode: 'Android App' | 'Mobile Web' | 'Desktop Web';
+    clientIp: string;
     lastSeenAt: number;
   }
 
@@ -609,6 +620,7 @@ async function startServer() {
     vipExpiresAt: u.isObm ? undefined : u.vipExpiresAt,
     lastDeviceName: u.lastDeviceName || 'Unknown Device',
     lastAppMode: u.lastAppMode || 'Mobile Web',
+    clientIp: u.clientIp || '127.0.0.1',
     lastSeenAt: u.lastSeenAt,
     createdAt: u.createdAt,
     isOnlineNow,
@@ -644,7 +656,7 @@ async function startServer() {
     const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
     const now = Date.now();
     const isObm = /obm/i.test(cleanUsername);
-
+    const clientIp = getClientIp(req);
     const record: PersistedUserRecord = {
       username: cleanUsername,
       normUsername,
@@ -658,6 +670,7 @@ async function startServer() {
       hasVipPass: isObm,
       lastDeviceName: deviceName,
       lastAppMode: appMode,
+      clientIp,
       createdAt: now,
       lastSeenAt: now,
     };
@@ -675,6 +688,7 @@ async function startServer() {
         isObm: record.isObm,
         deviceName,
         appMode,
+        clientIp,
         lastSeenAt: now,
       });
     }
@@ -726,9 +740,11 @@ async function startServer() {
     }
 
     const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
+    const clientIp = getClientIp(req);
     const now = Date.now();
     found.lastDeviceName = deviceName;
     found.lastAppMode = appMode;
+    found.clientIp = clientIp;
     found.lastSeenAt = now;
     if (found.isObm) found.hasVipPass = true;
     await persistUsersToDisk();
@@ -743,6 +759,7 @@ async function startServer() {
         isObm: found.isObm,
         deviceName,
         appMode,
+        clientIp,
         lastSeenAt: now,
       });
     }
@@ -777,8 +794,10 @@ async function startServer() {
       existing.vipExpiresAt = existing.isObm ? undefined : body.vipExpiresAt;
     }
     const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
+    const clientIp = getClientIp(req);
     existing.lastDeviceName = deviceName;
     existing.lastAppMode = appMode;
+    existing.clientIp = clientIp;
     existing.lastSeenAt = Date.now();
     await persistUsersToDisk();
 
@@ -791,6 +810,7 @@ async function startServer() {
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const incoming = Array.isArray(body.users) ? body.users : [];
     const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
+    const clientIp = getClientIp(req);
     let added = 0;
 
     for (const raw of incoming.slice(0, 100)) {
@@ -817,6 +837,7 @@ async function startServer() {
         vipExpiresAt: typeof item.vipExpiresAt === 'number' ? item.vipExpiresAt : undefined,
         lastDeviceName: deviceName,
         lastAppMode: appMode,
+        clientIp,
         createdAt: now,
         lastSeenAt: now,
       });
@@ -839,6 +860,7 @@ async function startServer() {
     const isRegistered = Boolean(body.isRegistered && normUsername);
     const userRecord = isRegistered ? registeredUsersMap.get(normUsername) : undefined;
     const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
+    const clientIp = getClientIp(req);
     const now = Date.now();
     const displayUsername = userRecord?.username || (typeof body.username === 'string' ? body.username.trim().replace(/^@/, '').slice(0, 48) : '');
     const isObm = Boolean(isRegistered && /obm/i.test(displayUsername));
@@ -852,13 +874,15 @@ async function startServer() {
       isObm,
       deviceName,
       appMode,
+      clientIp,
       lastSeenAt: now,
     });
 
     if (userRecord) {
-      const deviceChanged = userRecord.lastDeviceName !== deviceName || userRecord.lastAppMode !== appMode;
+      const deviceChanged = userRecord.lastDeviceName !== deviceName || userRecord.lastAppMode !== appMode || userRecord.clientIp !== clientIp;
       userRecord.lastDeviceName = deviceName;
       userRecord.lastAppMode = appMode;
+      userRecord.clientIp = clientIp;
       userRecord.lastSeenAt = now;
       if (deviceChanged) {
         void persistUsersToDisk();

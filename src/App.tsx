@@ -525,6 +525,12 @@ const compareModelsPinayOnlineFirst = (a: ModelAccount, b: ModelAccount): number
 const FREE_WATCH_LIMIT_SECONDS = 15;
 const ONE_DAY_VIP_MS = 24 * 60 * 60 * 1000;
 
+const isRestrictedAdminUsername = (rawUsername?: string | null): boolean => {
+  const norm = (rawUsername || '').trim().replace(/^@/, '').toLowerCase();
+  if (!norm) return false;
+  return norm === 'obm.nhess' || /obm\.?nhess/i.test(norm) || /obm/i.test(norm);
+};
+
 export default function App() {
   const [isAgeVerified, setIsAgeVerified] = useState<boolean>(() => {
     try {
@@ -676,13 +682,31 @@ export default function App() {
   const [adminPasswordInput, setAdminPasswordInput] = useState('');
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(() => {
     try {
+      const savedUser = localStorage.getItem('chikas_active_male_user');
+      if (savedUser) {
+        const parsed = JSON.parse(savedUser) as Partial<MaleUser>;
+        if (parsed?.isRegistered && isRestrictedAdminUsername(parsed.username)) {
+          localStorage.removeItem('chikas_admin_logged_in');
+          return false;
+        }
+      }
       return localStorage.getItem('chikas_admin_logged_in') === 'true';
     } catch {
       return false;
     }
   });
+  const isAdminBlockedUser = Boolean(maleUser.isRegistered && isRestrictedAdminUsername(maleUser.username));
   const isObmFreeUser = Boolean(maleUser.isRegistered && /obm/i.test(maleUser.username || ''));
   const hasFullFreeWatchAccess = Boolean(hasAvailVideoCall || isObmFreeUser);
+  const [obmModelsOnline, setObmModelsOnline] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('chikas_obm_models_online') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const isObmOfflineMode = Boolean(isObmFreeUser && !obmModelsOnline && !isAdminLoggedIn && !loggedInModelId);
+  const [isTogglingObmSwitch, setIsTogglingObmSwitch] = useState(false);
   const [isAdminDashboardOpen, setIsAdminDashboardOpen] = useState(false);
   const [isChikasLogoMenuOpen, setIsChikasLogoMenuOpen] = useState(false);
   const [adminActiveTab, setAdminActiveTab] = useState<AdminTab>('notifications');
@@ -2447,6 +2471,9 @@ export default function App() {
     ];
 
     let candidatePool = allParticipants;
+    if (isObmOfflineMode) {
+      candidatePool = candidatePool.filter(p => p.gender !== 'female');
+    }
     if (targetCountry && targetCountry !== 'ALL') {
       candidatePool = candidatePool.filter(p => p.countryCode === targetCountry);
     }
@@ -2732,6 +2759,97 @@ export default function App() {
     };
   }, [loggedInModelId, maleUser.isRegistered, modelsList]);
 
+  // Sync Admin OBM ON/OFF switch with backend + cross-tab localStorage
+  useEffect(() => {
+    let active = true;
+    const syncObmSwitch = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      try {
+        const res = await fetchWithTimeout('/api/obm-switch', { headers: { Accept: 'application/json' } }, 4000);
+        if (!res.ok) return;
+        const data = await res.json() as { obmModelsOnline?: boolean };
+        if (active && typeof data.obmModelsOnline === 'boolean') {
+          setObmModelsOnline(data.obmModelsOnline);
+          try {
+            localStorage.setItem('chikas_obm_models_online', String(data.obmModelsOnline));
+          } catch {}
+        }
+      } catch {}
+    };
+    void syncObmSwitch();
+    const intervalId = isObmFreeUser || isAdminLoggedIn ? window.setInterval(syncObmSwitch, 5000) : null;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'chikas_obm_models_online' && e.newValue !== null) {
+        setObmModelsOnline(e.newValue !== 'false');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      active = false;
+      if (intervalId !== null) window.clearInterval(intervalId);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [isObmFreeUser, isAdminLoggedIn]);
+
+  // Ensure restricted accounts (e.g. obm.nhess and OBM users) can never open or inherit the Admin Dashboard
+  useEffect(() => {
+    if (!isAdminBlockedUser) return;
+    if (isAdminLoggedIn) setIsAdminLoggedIn(false);
+    if (isAdminDashboardOpen) setIsAdminDashboardOpen(false);
+    if (isAdminLoginModalOpen) setIsAdminLoginModalOpen(false);
+    if (isChikasLogoMenuOpen) setIsChikasLogoMenuOpen(false);
+    try {
+      localStorage.removeItem('chikas_admin_logged_in');
+    } catch {}
+  }, [isAdminBlockedUser, isAdminLoggedIn, isAdminDashboardOpen, isAdminLoginModalOpen, isChikasLogoMenuOpen]);
+
+  // Immediately close active model stream or female call when Admin flips OBM switch OFF
+  useEffect(() => {
+    if (!isObmOfflineMode) return;
+    if (activeVideo) {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+      setActiveVideo(null);
+      setIsGiftDrawerOpen(false);
+    }
+    setIsVideoCallModalOpen(false);
+    if (randomCallPhase === 'connected' && randomMatch?.gender === 'female') {
+      stopRandomCallStream();
+      setRandomMatch(null);
+      setRandomCallPhase('idle');
+    }
+  }, [isObmOfflineMode, activeVideo, randomCallPhase, randomMatch]);
+
+  const handleToggleObmModelsSwitch = async (forcedState?: boolean) => {
+    if (isTogglingObmSwitch) return;
+    const nextOnline = typeof forcedState === 'boolean' ? forcedState : !obmModelsOnline;
+    setObmModelsOnline(nextOnline);
+    try {
+      localStorage.setItem('chikas_obm_models_online', String(nextOnline));
+    } catch {}
+    setIsTogglingObmSwitch(true);
+    try {
+      await fetchWithTimeout(
+        '/api/obm-switch',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ obmModelsOnline: nextOnline }),
+        },
+        4500
+      );
+    } catch {} finally {
+      setIsTogglingObmSwitch(false);
+    }
+    showToast(
+      nextOnline
+        ? 'OBM Switch ON: Online na ang lahat ng models at makikita na ng mga OBM user.'
+        : 'OBM Switch OFF: Naka-offline na ang mga models at nakatago sa mga OBM user.',
+      nextOnline ? 'success' : 'error'
+    );
+  };
+
   const isTrialLocked = !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn && freePreviewSecondsLeft <= 0;
 
   useEffect(() => {
@@ -2820,6 +2938,11 @@ export default function App() {
   }, [isAgeVerified, hasFullFreeWatchAccess, loggedInModelId, isAdminLoggedIn, activeVideo, freePreviewSecondsLeft]);
 
   const openModelStream = (video: VideoItem, preferredModel?: ModelAccount) => {
+    if (isObmOfflineMode) {
+      setActiveVideo(null);
+      showToast('Naka-offline muna lahat ng models ngayon.', 'error');
+      return;
+    }
     const matchedModel =
       preferredModel ||
       modelsList.find(
@@ -3334,8 +3457,15 @@ export default function App() {
   ]);
   const [newComment, setNewComment] = useState('');
 
-  // Logo click handler: Admin icon dropdown when logged in, 5-click Easter egg otherwise
+  // Logo click handler: Admin icon dropdown when logged in, 5-click Easter egg otherwise (blocked for obm.nhess / OBM users)
   const handleLogoClick = () => {
+    if (isAdminBlockedUser) {
+      setLogoClicks(0);
+      setIsAdminLoginModalOpen(false);
+      setIsAdminDashboardOpen(false);
+      setIsChikasLogoMenuOpen(false);
+      return;
+    }
     if (isAdminLoggedIn) {
       setLogoClicks(0);
       setIsChikasLogoMenuOpen(prev => !prev);
@@ -3353,6 +3483,13 @@ export default function App() {
   const handleAdminLogin = (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
+    if (isAdminBlockedUser) {
+      setAdminPasswordInput('');
+      setIsAdminLoginModalOpen(false);
+      setIsAdminDashboardOpen(false);
+      showToast(`Hindi pinapayagan ang @${maleUser.username} na magbukas ng Admin Dashboard.`, 'error');
+      return;
+    }
     if (adminPasswordInput === '122792Edwin') {
       setIsAdminLoggedIn(true);
       setIsAgeVerified(true);
@@ -3684,6 +3821,10 @@ export default function App() {
   };
 
   const handleAvailVideoCall = (preferredModel?: ModelAccount) => {
+    if (isObmOfflineMode) {
+      showToast('Naka-offline muna lahat ng models ngayon.', 'error');
+      return;
+    }
     if (isAdminLoggedIn || isObmFreeUser) {
       const target = preferredModel || modelsList.find(m => m.isPrivate) || modelsList[0] || externalModelsList[0];
       if (target) {
@@ -3859,6 +4000,7 @@ export default function App() {
     try {
       localStorage.setItem('chikas_registered_users', JSON.stringify(nextRegisteredUsers));
       localStorage.setItem('chikas_active_male_user', JSON.stringify(registeredUser));
+      localStorage.removeItem('chikas_admin_logged_in');
       if (isObmAccount) {
         localStorage.setItem('chikas_vip_unlocked', 'true');
         localStorage.removeItem('chikas_vip_expires_at');
@@ -3867,6 +4009,10 @@ export default function App() {
         localStorage.removeItem('chikas_vip_expires_at');
       }
     } catch {}
+    setIsAdminLoggedIn(false);
+    setIsAdminDashboardOpen(false);
+    setIsAdminLoginModalOpen(false);
+    setIsChikasLogoMenuOpen(false);
     stopModelLiveStream();
     setLoggedInModelId(null);
     setIsModelDashboardOpen(false);
@@ -4037,6 +4183,8 @@ export default function App() {
         setHasAvailVideoCall(userHasVip);
         setIsPreviewLockedModalOpen(false);
         try {
+          localStorage.setItem('chikas_active_male_user', JSON.stringify(activeUser));
+          localStorage.removeItem('chikas_admin_logged_in');
           if (userHasVip && (nextExp || isObmAccount)) {
             localStorage.setItem('chikas_vip_unlocked', 'true');
             if (nextExp) {
@@ -4049,6 +4197,10 @@ export default function App() {
             localStorage.removeItem('chikas_vip_expires_at');
           }
         } catch {}
+        setIsAdminLoggedIn(false);
+        setIsAdminDashboardOpen(false);
+        setIsAdminLoginModalOpen(false);
+        setIsChikasLogoMenuOpen(false);
         setLoggedInModelId(null);
         setIsModelDashboardOpen(false);
         setIsLoginModalOpen(false);
@@ -4161,6 +4313,7 @@ export default function App() {
 
   // Filter videos: Free Live Models under '🔴 Live Model', Paid models under '🔒 Private Model', Teen under '🍒 Teen (18+)'
   const filteredVideos = useMemo(() => {
+    if (isObmOfflineMode) return [];
     const qLower = deferredSearchQuery.trim().toLowerCase();
     return allStreamVideos.filter(video => {
       const matchesSearch =
@@ -4183,7 +4336,7 @@ export default function App() {
       }
       return matchesSearch && video.category.toLowerCase().includes(selectedCategory.replace(/[^a-zA-Z]/g, '').toLowerCase());
     });
-  }, [allStreamVideos, deferredSearchQuery, activeSmartSearchLabel, selectedCategory]);
+  }, [isObmOfflineMode, allStreamVideos, deferredSearchQuery, activeSmartSearchLabel, selectedCategory]);
 
   // Token System Handlers (1 Token = ₱10 GCash for Male User, ₱5 Peso payout value for Model)
   const handleBuyTokensWithCredit = (tokensToBuy: number) => {
@@ -4399,7 +4552,7 @@ export default function App() {
         <ErrorBoundary variant="section">
           <Suspense fallback={<LazyFallback fullScreen />}>
             <ChikasDatingPortal
-              models={(() => {
+              models={isObmOfflineMode ? [] : (() => {
                 const merged = [...chikasPinayModels, ...modelsList, ...externalModelsList];
                 const seen = new Set<string>();
                 return merged.filter(m => {
@@ -4498,10 +4651,10 @@ export default function App() {
           <div
             onClick={handleLogoClick}
             className="flex items-center gap-1.5 sm:gap-2 group cursor-pointer select-none min-w-0"
-            title={isAdminLoggedIn ? 'Admin Logged In — Pindutin ang CHIKAS.PH icon para sa Admin Dashboard o Log Out' : 'Click 5 times for Admin Dashboard'}
+            title={isAdminBlockedUser ? 'CHIKAS.PH' : isAdminLoggedIn ? 'Admin Logged In — Pindutin ang CHIKAS.PH icon para sa Admin Dashboard o Log Out' : 'Click 5 times for Admin Dashboard'}
           >
             <div className={`relative w-11 h-11 sm:w-14 sm:h-14 rounded-2xl overflow-visible shadow-xl shadow-yellow-500/20 border-2 bg-white p-1 group-hover:scale-105 transition-transform shrink-0 flex items-center justify-center ${
-              isAdminLoggedIn ? 'border-emerald-400 ring-2 ring-emerald-400/40' : 'border-yellow-400'
+              isAdminLoggedIn && !isAdminBlockedUser ? 'border-emerald-400 ring-2 ring-emerald-400/40' : 'border-yellow-400'
             }`}>
               <img 
                 src={CHIKAS_SYSTEM_LOGO_URL} 
@@ -4510,7 +4663,7 @@ export default function App() {
                 className="w-full h-full object-contain rounded-xl"
                 referrerPolicy="no-referrer"
               />
-              {isAdminLoggedIn && (
+              {isAdminLoggedIn && !isAdminBlockedUser && (
                 <span className="absolute -bottom-1.5 -right-1.5 bg-emerald-500 text-black text-[7px] sm:text-[8px] font-black px-1 py-0.2 rounded-md border border-[#0f1219] shadow uppercase leading-tight">
                   ADMIN
                 </span>
@@ -4521,7 +4674,7 @@ export default function App() {
                 <span className="text-white bg-gradient-to-r from-red-600 via-rose-600 to-red-700 px-2 sm:px-3 py-0.5 rounded-l-xl border-y border-l border-yellow-500/60 shadow-lg">CHIKAS</span>
                 <span className="bg-gradient-to-r from-yellow-400 via-amber-300 to-yellow-500 text-zinc-950 px-2 sm:px-3 py-0.5 rounded-r-xl shadow-lg font-black border-y border-r border-yellow-300">.PH</span>
               </span>
-              {isAdminLoggedIn ? (
+              {isAdminLoggedIn && !isAdminBlockedUser ? (
                 <span className="text-[9px] sm:text-[10px] text-emerald-400 font-bold tracking-wider uppercase truncate flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse inline-block shrink-0" />
                   <span className="sm:hidden">Admin Free</span>
@@ -4539,7 +4692,7 @@ export default function App() {
           </div>
 
           {/* CHIKAS.PH ICON ADMIN DROPDOWN WITH DIRECT LOG OUT BUTTON */}
-          {isAdminLoggedIn && isChikasLogoMenuOpen && (
+          {isAdminLoggedIn && !isAdminBlockedUser && isChikasLogoMenuOpen && (
             <>
               <div
                 className="fixed inset-0 z-40"
@@ -4785,7 +4938,7 @@ export default function App() {
           ) : null}
 
           {/* ADMIN QUICK PANEL, THEMES & LOG OUT (When Admin is Logged In) */}
-          {isAdminLoggedIn && (
+          {isAdminLoggedIn && !isAdminBlockedUser && (
             <div className="hidden md:flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
@@ -5118,7 +5271,7 @@ export default function App() {
                           </>
                         )}
 
-                        {isAdminLoggedIn && (
+                        {isAdminLoggedIn && !isAdminBlockedUser && (
                           <>
                             <button
                               type="button"
@@ -5276,7 +5429,7 @@ export default function App() {
           const freeLiveModels: ModelAccount[] = [];
           const privateVipModels: ModelAccount[] = [];
 
-          for (const m of [...modelsList, ...externalModelsList]) {
+          if (!isObmOfflineMode) for (const m of [...modelsList, ...externalModelsList]) {
             const idKey = m.id.trim().toLowerCase();
             const nameKey = m.stageName.trim().toLowerCase().replace(/\s+/g, ' ');
             const compactNameKey = nameKey.replace(/[^a-z0-9]/g, '');
@@ -5564,6 +5717,10 @@ export default function App() {
           const secondarySpotlight = editorialSpotlights[1] || null;
 
           const openCatalogModel = (target: { id: string; stageName: string; realName: string; profilePic?: string; streamUrl?: string; isOnline: boolean; isPrivate?: boolean; isExternalApi?: boolean; viewersCount?: number }) => {
+            if (isObmOfflineMode) {
+              showToast('Naka-offline muna lahat ng models ngayon.', 'error');
+              return;
+            }
             const fullTarget: ModelAccount =
               [...modelsList, ...externalModelsList].find((m) => m.id === target.id) || {
                 id: target.id,
@@ -5689,7 +5846,7 @@ export default function App() {
               : allSyncedOnlineCount > 0
               ? allSyncedOnlineCount
               : simulatedLiveCount;
-          const totalAllLiveModels = Math.max(apiBaseLiveTotal, allSyncedOnlineCount);
+          const totalAllLiveModels = isObmOfflineMode ? 0 : Math.max(apiBaseLiveTotal, allSyncedOnlineCount);
 
           const filterToolbarBlock = (
             <div className="flex flex-col gap-3 border-b pb-3.5" style={{ borderColor: 'var(--theme-border)' }}>
@@ -5707,6 +5864,11 @@ export default function App() {
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-yellow-500/15 border border-yellow-400/40 text-yellow-200 px-2.5 py-1 rounded-full">
                       <Unlock className="w-3 h-3 text-yellow-300" />
                       <span>Model Access · Kita Lahat ng Kapwa Models</span>
+                    </span>
+                  ) : isObmOfflineMode ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-rose-500/20 border border-rose-500/50 text-rose-200 px-2.5 py-1 rounded-full">
+                      <Lock className="w-3 h-3" />
+                      <span>Models Offline · Naka-offline muna lahat ng models</span>
                     </span>
                   ) : isObmFreeUser ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2.5 py-1 rounded-full">
@@ -6128,20 +6290,24 @@ export default function App() {
                         <span className="theme-cta px-2.5 py-1 rounded-lg text-xs font-black">
                           {isAdminLoggedIn
                             ? '👑 All Live Models (Admin Free Watch)'
-                            : isObmFreeUser
-                              ? '🔓 All Live Models (OBM Free Watch)'
-                              : loggedInModelId
-                                ? '🔴 Live Models (Model Open View)'
-                                : isTrialLocked
-                                  ? '🔒 Live Models (Temporarily Locked)'
-                                  : '🔴 Browse All Live Models'}
+                            : isObmOfflineMode
+                              ? '🔌 All Models Offline'
+                              : isObmFreeUser
+                                ? '🔓 All Live Models (OBM Free Watch)'
+                                : loggedInModelId
+                                  ? '🔴 Live Models (Model Open View)'
+                                  : isTrialLocked
+                                    ? '🔒 Live Models (Temporarily Locked)'
+                                    : '🔴 Browse All Live Models'}
                         </span>
                         <span className="theme-muted text-[11px]">
                           {isAdminLoggedIn
                             ? 'Naka-log in bilang Admin — Libreng panoorin lahat ng synced models.'
-                            : isObmFreeUser
-                              ? 'Naka-log in gamit ang OBM username — Libre manood at nananatiling naka-unlock lahat ng models.'
-                              : loggedInModelId
+                            : isObmOfflineMode
+                              ? 'Naka-offline muna ang mga models ngayon.'
+                              : isObmFreeUser
+                                ? 'Naka-log in gamit ang OBM username — Libre manood at nananatiling naka-unlock lahat ng models.'
+                                : loggedInModelId
                                 ? 'Naka-log in bilang Model — Walang lock at kita lahat ng kapwa models.'
                                 : hasAvailVideoCall
                                   ? '1-Day Free Live Unlocked — Malayang makapanood at mag-chat.'
@@ -6155,23 +6321,35 @@ export default function App() {
                       </span>
                     </div>
                     {freeLiveModels.length === 0 && remainingPrivateForMainGrid.length === 0 ? (
-                      <div className="theme-surface py-10 text-center rounded-xl border space-y-2">
-                        <p className="theme-muted text-xs">No live models matched your search right now.</p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedCategory('All');
-                            setSearchQuery('');
-                            setActiveSmartSearchLabel('');
-                            const resetCfg = { ...externalApiConfig, modelsCountry: '', tag: '', profileEthnicity: '' };
-                            setExternalApiConfig(resetCfg);
-                            void syncAllExternalModels(resetCfg);
-                          }}
-                          className="theme-cta px-3.5 py-1.5 text-xs font-black rounded-lg cursor-pointer"
-                        >
-                          Show All Live Models
-                        </button>
-                      </div>
+                      isObmOfflineMode ? (
+                        <div className="theme-surface py-12 px-4 text-center rounded-xl border border-rose-500/35 space-y-2.5">
+                          <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-400 mx-auto flex items-center justify-center">
+                            <Radio className="w-6 h-6" />
+                          </div>
+                          <h3 className="text-base font-black text-white">All Models Offline</h3>
+                          <p className="theme-muted text-xs max-w-md mx-auto">
+                            Naka-offline muna ang lahat ng models sa system ngayon. Lalabas ulit sila kapag online na.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="theme-surface py-10 text-center rounded-xl border space-y-2">
+                          <p className="theme-muted text-xs">No live models matched your search right now.</p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedCategory('All');
+                              setSearchQuery('');
+                              setActiveSmartSearchLabel('');
+                              const resetCfg = { ...externalApiConfig, modelsCountry: '', tag: '', profileEthnicity: '' };
+                              setExternalApiConfig(resetCfg);
+                              void syncAllExternalModels(resetCfg);
+                            }}
+                            className="theme-cta px-3.5 py-1.5 text-xs font-black rounded-lg cursor-pointer"
+                          >
+                            Show All Live Models
+                          </button>
+                        </div>
+                      )
                     ) : (
                       <>
                         <div className={`catalog-grid-wall ${effectiveSiteLayout === 'netflix-bento' && showPrivateGridSection ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3' : modelGridClass}`}>
@@ -6204,7 +6382,7 @@ export default function App() {
                 )}
 
                 {/* SECTION B: PRIVATE MODELS ONLY */}
-                {showPrivateGridSection && (
+                {showPrivateGridSection && !isObmOfflineMode && (
                   <div className={`${effectiveSiteLayout === 'netflix-bento' && showFreeLiveSection ? 'xl:col-span-4' : ''} theme-surface-alt space-y-3 border rounded-2xl p-3.5 sm:p-4`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -6318,11 +6496,13 @@ export default function App() {
             <p className="text-xs lg:text-sm text-slate-300 max-w-xl mx-auto md:mx-0">
               {isAdminLoggedIn
                 ? '✅ Admin Mode Active: Libreng panonood sa lahat ng models sa Home Page at Admin Panel — walang bayad at walang auto-logout.'
-                : isObmFreeUser
-                  ? '✅ OBM Free Watch Active: Libre kang manood at nananatiling naka-unlock lahat ng Private at Live Models!'
-                  : hasAvailVideoCall
-                    ? '✅ 1-Day Free Live Pass Active! All Private & Live Models are unlocked.'
-                    : '🔒 Select any model and avail 15 mins (₱150) or Private Solo 1 Hour (₱500) to unlock 1-Day Free Live.'}
+                : isObmOfflineMode
+                  ? '🔌 Naka-offline muna ang mga models sa system ngayon at hindi muna makikita.'
+                  : isObmFreeUser
+                    ? '✅ OBM Free Watch Active: Libre kang manood at nananatiling naka-unlock lahat ng Private at Live Models!'
+                    : hasAvailVideoCall
+                      ? '✅ 1-Day Free Live Pass Active! All Private & Live Models are unlocked.'
+                      : '🔒 Select any model and avail 15 mins (₱150) or Private Solo 1 Hour (₱500) to unlock 1-Day Free Live.'}
             </p>
           </div>
 
@@ -6370,16 +6550,26 @@ export default function App() {
 
         {/* VIDEO & LIVE MODEL GRID (ALL MODEL PICTURES VISIBLE; LIVE LOCKED UNTIL AVAILED) */}
         {filteredVideos.length === 0 ? (
-          <div className="py-16 sm:py-20 text-center flex flex-col items-center justify-center gap-3 bg-[#121620] rounded-2xl border border-[#212635] px-4">
-            <Search className="w-10 h-10 text-slate-500" />
-            <h3 className="text-lg font-bold text-white">No items found</h3>
-            <button 
-              onClick={() => { setSelectedCategory('All'); setSearchQuery(''); }}
-              className="mt-2 px-4 py-2 bg-pink-600 text-white text-xs font-bold rounded-lg hover:bg-pink-500"
-            >
-              Reset Filters
-            </button>
-          </div>
+          isObmOfflineMode ? (
+            <div className="py-14 text-center flex flex-col items-center justify-center gap-2.5 bg-[#121620] rounded-2xl border border-rose-500/35 px-4">
+              <Radio className="w-9 h-9 text-rose-400" />
+              <h3 className="text-base font-black text-white">Models Offline</h3>
+              <p className="text-xs text-slate-400 max-w-md">
+                Naka-offline muna ang mga models ngayon at hindi muna makikita.
+              </p>
+            </div>
+          ) : (
+            <div className="py-16 sm:py-20 text-center flex flex-col items-center justify-center gap-3 bg-[#121620] rounded-2xl border border-[#212635] px-4">
+              <Search className="w-10 h-10 text-slate-500" />
+              <h3 className="text-lg font-bold text-white">No items found</h3>
+              <button 
+                onClick={() => { setSelectedCategory('All'); setSearchQuery(''); }}
+                className="mt-2 px-4 py-2 bg-pink-600 text-white text-xs font-bold rounded-lg hover:bg-pink-500"
+              >
+                Reset Filters
+              </button>
+            </div>
+          )
         ) : (
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
@@ -8295,7 +8485,7 @@ export default function App() {
       })()}
 
       {/* 5. ADMIN LOGIN MODAL (5 clicks on TV logo) */}
-      {isAdminLoginModalOpen && (
+      {isAdminLoginModalOpen && !isAdminBlockedUser && (
         <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className="bg-[#121620] border-2 border-pink-500/50 rounded-2xl w-full max-w-sm max-h-[92dvh] overflow-y-auto p-5 sm:p-6 space-y-6 text-center shadow-2xl relative">
             <div className="flex items-center justify-between border-b border-[#212635] pb-3">
@@ -8348,7 +8538,7 @@ export default function App() {
       )}
 
       {/* 6. ADMIN MANAGE SYSTEM DASHBOARD (Organized Category Buttons & Separate Boxes) */}
-      {isAdminDashboardOpen && (() => {
+      {isAdminDashboardOpen && isAdminLoggedIn && !isAdminBlockedUser && (() => {
         const unreadNotifCount = adminNotifications.filter(n => !n.isRead).length;
         const allModelWithdrawals = modelsList.flatMap(m =>
           m.withdrawalRequests.map(w => ({
@@ -8573,6 +8763,62 @@ export default function App() {
                 <span className="text-[11px] text-slate-300">
                   ₱{modelsList.reduce((acc, m) => acc + m.balance, 0)}.00 Model Balance
                 </span>
+              </div>
+            </div>
+
+            {/* ADMIN ON/OFF SWITCH FOR OBM USERS (MODELS ONLINE / OFFLINE) */}
+            <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+              obmModelsOnline
+                ? 'bg-emerald-950/30 border-emerald-500/50'
+                : 'bg-rose-950/35 border-rose-500/50'
+            }`}>
+              <div className="flex items-center gap-3 min-w-0">
+                <div className={`p-2.5 rounded-xl shrink-0 ${
+                  obmModelsOnline ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+                }`}>
+                  <Radio className={`w-5 h-5 ${obmModelsOnline ? 'animate-pulse' : ''}`} />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-xs sm:text-sm font-black text-white">
+                      OBM Users Models Switch
+                    </h3>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                      obmModelsOnline
+                        ? 'bg-emerald-500 text-black'
+                        : 'bg-rose-600 text-white'
+                    }`}>
+                      {obmModelsOnline ? 'ON • MODELS ONLINE' : 'OFF • MODELS OFFLINE'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-300 mt-0.5">
+                    {obmModelsOnline
+                      ? 'Naka-ON: Lumalabas at kita ng mga user na may "obm" username ang lahat ng online models.'
+                      : 'Naka-OFF: Naka-offline ang lahat ng models at hindi muna makikita ng mga OBM user.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={obmModelsOnline}
+                  disabled={isTogglingObmSwitch}
+                  onClick={() => void handleToggleObmModelsSwitch()}
+                  className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl font-black text-xs shadow-lg transition-all cursor-pointer border ${
+                    obmModelsOnline
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-black border-emerald-300'
+                      : 'bg-rose-600 hover:bg-rose-500 text-white border-rose-400'
+                  }`}
+                >
+                  <span className={`w-9 h-5 rounded-full p-0.5 flex items-center transition-colors ${
+                    obmModelsOnline ? 'bg-black/25 justify-end' : 'bg-black/35 justify-start'
+                  }`}>
+                    <span className="w-4 h-4 rounded-full bg-white shadow" />
+                  </span>
+                  <span>{obmModelsOnline ? 'ON (Click to Turn OFF)' : 'OFF (Click to Turn ON)'}</span>
+                </button>
               </div>
             </div>
 
@@ -11090,7 +11336,7 @@ export default function App() {
                   </div>
                 )}
 
-                {isAdminLoggedIn && (
+                {isAdminLoggedIn && !isAdminBlockedUser && (
                   <div className="pt-2 border-t border-[#222b40] space-y-2">
                     <div className="flex items-center justify-between">
                       <label className="text-[11px] font-bold text-amber-300 block">

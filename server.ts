@@ -408,6 +408,47 @@ async function startServer() {
     res.json({ ok: true, ...activeSiteThemeState });
   });
 
+  // Admin ON/OFF Switch for OBM Users (controls whether models appear online or offline/hidden for OBM users)
+  const obmSwitchFile = path.join(uploadsDir, 'obm-switch.json');
+  let obmSwitchState: { obmModelsOnline: boolean; updatedAt: number } = {
+    obmModelsOnline: true,
+    updatedAt: Date.now(),
+  };
+  try {
+    if (fs.existsSync(obmSwitchFile)) {
+      const parsed = JSON.parse(fs.readFileSync(obmSwitchFile, 'utf-8'));
+      if (parsed && typeof parsed.obmModelsOnline === 'boolean') {
+        obmSwitchState = {
+          obmModelsOnline: parsed.obmModelsOnline,
+          updatedAt: Number(parsed.updatedAt) || Date.now(),
+        };
+      }
+    }
+  } catch {}
+
+  app.get('/api/obm-switch', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(obmSwitchState);
+  });
+
+  app.post('/api/obm-switch', async (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    if (typeof body.obmModelsOnline !== 'boolean') {
+      return res.status(400).json({ error: 'obmModelsOnline boolean is required.' });
+    }
+    obmSwitchState = {
+      obmModelsOnline: body.obmModelsOnline,
+      updatedAt: Date.now(),
+    };
+    try {
+      await fs.promises.writeFile(obmSwitchFile, JSON.stringify(obmSwitchState, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('Failed to persist OBM switch state:', err);
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, ...obmSwitchState });
+  });
+
   // Strict HTTPS URL sanitizer for third-party model media/stream fields
   const sanitizeHttpsUrl = (raw: unknown): string => {
     if (typeof raw !== 'string' || !raw.trim()) return '';

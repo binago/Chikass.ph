@@ -428,9 +428,15 @@ async function startServer() {
     }
   } catch {}
 
-  app.get('/api/obm-switch', (_req, res) => {
+  app.get('/api/obm-switch', (req, res) => {
+    const rawUser = typeof req.query.username === 'string' ? req.query.username : '';
+    const norm = normalizeUsernameKey(rawUser);
+    const userRecord = norm ? registeredUsersMap.get(norm) : undefined;
     res.setHeader('Cache-Control', 'no-store');
-    res.json(obmSwitchState);
+    res.json({
+      ...obmSwitchState,
+      isAccountDisabled: Boolean(userRecord?.isAccountDisabled),
+    });
   });
 
   app.post('/api/obm-switch', async (req, res) => {
@@ -478,6 +484,7 @@ async function startServer() {
     lastDeviceName: string;
     lastAppMode: 'Android App' | 'Mobile Web' | 'Desktop Web';
     clientIp: string;
+    isAccountDisabled?: boolean;
     createdAt: number;
     lastSeenAt: number;
   }
@@ -621,6 +628,7 @@ async function startServer() {
     lastDeviceName: u.lastDeviceName || 'Unknown Device',
     lastAppMode: u.lastAppMode || 'Mobile Web',
     clientIp: u.clientIp || '127.0.0.1',
+    isAccountDisabled: Boolean(u.isAccountDisabled),
     lastSeenAt: u.lastSeenAt,
     createdAt: u.createdAt,
     isOnlineNow,
@@ -736,6 +744,20 @@ async function startServer() {
     if (!passwordMatches) {
       return res.status(401).json({
         error: 'Incorrect password for this account! Please check your password.',
+      });
+    }
+
+    if (found.isAccountDisabled) {
+      return res.status(403).json({
+        error: 'Naka-OFF ang iyong account sa Admin. Hindi ka makakapasok hangga\'t hindi ito ini-ON ng Admin sa Admin Dashboard.',
+        isAccountDisabled: true,
+      });
+    }
+
+    if (found.isObm && !obmSwitchState.obmModelsOnline) {
+      return res.status(403).json({
+        error: 'Pansamantalang naka-OFF ang OBM system sa Admin Dashboard. Naka-offline muna ang lahat ng mga OBM user.',
+        isObmOffline: true,
       });
     }
 
@@ -891,7 +913,12 @@ async function startServer() {
 
     pruneStalePresence();
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, serverTime: now, obmModelsOnline: obmSwitchState.obmModelsOnline });
+    return res.json({
+      ok: true,
+      serverTime: now,
+      obmModelsOnline: obmSwitchState.obmModelsOnline,
+      isAccountDisabled: Boolean(userRecord?.isAccountDisabled),
+    });
   });
 
   app.post('/api/presence/offline', (req, res) => {
@@ -966,6 +993,31 @@ async function startServer() {
     }
     res.setHeader('Cache-Control', 'no-store');
     return res.json({ ok: true, deleted: existed });
+  });
+
+  // Admin Toggle Switch to force a specific User (OBM or regular) Offline / Online
+  app.post('/api/admin/users/:username/status', async (req, res) => {
+    const norm = normalizeUsernameKey(req.params.username);
+    if (!norm) {
+      return res.status(400).json({ error: 'Invalid username' });
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const isAccountDisabled = Boolean(body.isAccountDisabled);
+    const user = registeredUsersMap.get(norm);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found in system' });
+    }
+    user.isAccountDisabled = isAccountDisabled;
+    if (isAccountDisabled) {
+      for (const [sid, sess] of onlinePresenceMap.entries()) {
+        if (sess.normUsername === norm) {
+          onlinePresenceMap.delete(sid);
+        }
+      }
+    }
+    await persistUsersToDisk();
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, user: toPublicUser(user, !isAccountDisabled) });
   });
 
   // Strict HTTPS URL sanitizer for third-party model media/stream fields

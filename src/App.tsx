@@ -219,6 +219,7 @@ interface MaleUser {
   lastDeviceName?: string;
   lastAppMode?: 'Android App' | 'Mobile Web' | 'Desktop Web';
   clientIp?: string;
+  isAccountDisabled?: boolean;
   lastSeenAt?: number;
   createdAt?: number;
   isOnlineNow?: boolean;
@@ -729,7 +730,8 @@ export default function App() {
     }
   });
   const isAdminBlockedUser = Boolean(maleUser.isRegistered && isRestrictedAdminUsername(maleUser.username));
-  const isObmFreeUser = Boolean(maleUser.isRegistered && /obm/i.test(maleUser.username || ''));
+  const isObmAccount = Boolean(/obm/i.test(maleUser.username || ''));
+  const isObmFreeUser = Boolean(maleUser.isRegistered && isObmAccount);
   const hasFullFreeWatchAccess = Boolean(hasAvailVideoCall || isObmFreeUser);
   const [obmModelsOnline, setObmModelsOnline] = useState<boolean>(() => {
     try {
@@ -738,7 +740,15 @@ export default function App() {
       return true;
     }
   });
-  const isObmOfflineMode = Boolean(isObmFreeUser && !obmModelsOnline && !isAdminLoggedIn && !loggedInModelId);
+  const isAccountDisabled = Boolean(maleUser.isAccountDisabled);
+  const isObmOfflineMode = Boolean(
+    !isAdminLoggedIn &&
+    !loggedInModelId &&
+    (
+      isAccountDisabled ||
+      (isObmAccount && !obmModelsOnline)
+    )
+  );
   const [isTogglingObmSwitch, setIsTogglingObmSwitch] = useState(false);
   const [isAdminDashboardOpen, setIsAdminDashboardOpen] = useState(false);
   const [isChikasLogoMenuOpen, setIsChikasLogoMenuOpen] = useState(false);
@@ -2805,25 +2815,26 @@ export default function App() {
     };
   }, [loggedInModelId, maleUser.isRegistered, modelsList]);
 
-  // Sync Admin OBM ON/OFF switch with backend + cross-tab localStorage
+  // Sync Admin OBM ON/OFF switch & user offline status with backend + cross-tab localStorage
   useEffect(() => {
     let active = true;
     const syncObmSwitch = async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       try {
-        const res = await fetchWithTimeout('/api/obm-switch', { headers: { Accept: 'application/json' } }, 3000);
+        const uParam = maleUser.username ? `?username=${encodeURIComponent(maleUser.username)}` : '';
+        const res = await fetchWithTimeout(`/api/obm-switch${uParam}`, { headers: { Accept: 'application/json' } }, 3000);
         if (!res.ok) return;
-        const data = await res.json() as { obmModelsOnline?: boolean };
+        const data = await res.json() as { obmModelsOnline?: boolean; isAccountDisabled?: boolean };
         if (active && typeof data.obmModelsOnline === 'boolean') {
           const nextVal = data.obmModelsOnline;
           if (nextVal !== obmModelsOnline) {
-            if (!nextVal) {
+            if (!nextVal && isObmAccount) {
               setActiveVideo(null);
               setIsVideoCallModalOpen(false);
               stopModelLiveStream();
-              showToast('Admin Switch OFF: Naka-offline ang mga models at live streams. Babalik sila pagka-on ng Admin.', 'error');
-            } else {
-              showToast('Admin Switch ON: Online na ulit ang mga models at live streams. Puwede nang manood!', 'success');
+              showToast('Admin Switch OFF: Naka-offline ang mga models at live streams.', 'error');
+            } else if (nextVal && isObmAccount) {
+              showToast('Admin Switch ON: Online na ulit ang mga models at live streams!', 'success');
             }
           }
           setObmModelsOnline(nextVal);
@@ -2831,23 +2842,30 @@ export default function App() {
             localStorage.setItem('chikas_obm_models_online', String(nextVal));
           } catch {}
         }
+        if (active && typeof data.isAccountDisabled === 'boolean') {
+          if (data.isAccountDisabled !== Boolean(maleUser.isAccountDisabled)) {
+            setMaleUser(prev => {
+              const updated = { ...prev, isAccountDisabled: data.isAccountDisabled };
+              try {
+                localStorage.setItem('chikas_active_male_user', JSON.stringify(updated));
+              } catch {}
+              return updated;
+            });
+            if (data.isAccountDisabled) {
+              setActiveVideo(null);
+              setIsVideoCallModalOpen(false);
+              stopModelLiveStream();
+              showToast('Naka-OFF ang iyong account sa Admin Dashboard.', 'error');
+            }
+          }
+        }
       } catch {}
     };
     void syncObmSwitch();
-    const intervalId = window.setInterval(syncObmSwitch, 3000);
+    const intervalId = window.setInterval(syncObmSwitch, 2500);
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'chikas_obm_models_online' && e.newValue !== null) {
         const nextVal = e.newValue !== 'false';
-        if (nextVal !== obmModelsOnline) {
-          if (!nextVal) {
-            setActiveVideo(null);
-            setIsVideoCallModalOpen(false);
-            stopModelLiveStream();
-            showToast('Admin Switch OFF: Naka-offline ang mga models at live streams.', 'error');
-          } else {
-            showToast('Admin Switch ON: Online na ulit ang mga models at live streams!', 'success');
-          }
-        }
         setObmModelsOnline(nextVal);
       }
     };
@@ -2857,7 +2875,7 @@ export default function App() {
       window.clearInterval(intervalId);
       window.removeEventListener('storage', onStorage);
     };
-  }, [obmModelsOnline]);
+  }, [obmModelsOnline, isObmAccount, maleUser.username, maleUser.isAccountDisabled]);
 
   // Ensure restricted accounts (e.g. obm.nhess and OBM users) can never open or inherit the Admin Dashboard
   useEffect(() => {
@@ -4882,22 +4900,24 @@ export default function App() {
       className="min-h-[100dvh] w-full overflow-x-clip flex flex-col font-sans selection:bg-yellow-400 selection:text-black"
     >
       
-      {/* STRICT ADMIN OBM SYSTEM OFFLINE BLOCKING OVERLAY */}
+      {/* STRICT ADMIN OBM SYSTEM & INDIVIDUAL USER OFFLINE BLOCKING OVERLAY */}
       {isObmOfflineMode && (
-        <div className="fixed inset-0 z-[999999] bg-[#0b0e17]/98 backdrop-blur-2xl flex flex-col items-center justify-center p-6 text-center space-y-6">
-          <div className="w-20 h-20 rounded-3xl bg-rose-500/20 border-2 border-rose-500/50 flex items-center justify-center text-rose-400 animate-pulse shadow-2xl shadow-rose-500/20">
+        <div className="fixed inset-0 z-[99999999] bg-[#0b0e17]/98 backdrop-blur-3xl flex flex-col items-center justify-center p-6 text-center space-y-6">
+          <div className="w-20 h-20 rounded-3xl bg-rose-500/20 border-2 border-rose-500/50 flex items-center justify-center text-rose-400 animate-pulse shadow-2xl shadow-rose-500/25">
             <Lock className="w-10 h-10" />
           </div>
           <div className="space-y-2 max-w-md">
             <h2 className="text-2xl sm:text-3xl font-black text-white tracking-wide">
-              ADMIN OBM SYSTEM OFFLINE
+              {isAccountDisabled ? 'NAKA-OFF ANG IYONG ACCOUNT' : 'ADMIN OBM SYSTEM OFFLINE'}
             </h2>
-            <p className="text-sm text-rose-300 font-medium">
-              Pansamantalang naka-offline ang mga models at live streams sa utos ng Administrator. Naka-off ang OBM Switch sa Admin Dashboard.
+            <p className="text-sm text-rose-300 font-medium leading-relaxed">
+              {isAccountDisabled
+                ? `Ang iyong user account (@${maleUser.username || 'user'}) ay pansamantalang naka-OFF sa Admin Dashboard. Hindi mo magagamit o mapapanood ang mga model hangga't hindi ito ini-ON ng Admin.`
+                : 'Pansamantalang naka-offline ang mga models at live streams sa utos ng Administrator. Naka-off ang OBM Switch sa Admin Dashboard at hindi muna makakapanood ang mga OBM user.'}
             </p>
           </div>
           <div className="bg-[#181d2a] border border-rose-500/40 rounded-xl px-4 py-3 text-xs text-slate-300 max-w-sm">
-            💡 Mananatiling ligtas ang iyong account. Babalik at magbubukas muli ang mga model kapag binalik sa <strong className="text-emerald-400">ON</strong> ng Admin ang switch.
+            💡 Babalik at magbubukas muli ang mga model kapag binalik sa <strong className="text-emerald-400">ON</strong> ng Admin ang switch sa Admin Dashboard.
           </div>
           <button
             type="button"
@@ -5889,6 +5909,10 @@ export default function App() {
                     return;
                   }
                   if (hasFullFreeAccess) {
+                    if (isObmOfflineMode) {
+                      showToast(isAccountDisabled ? 'Naka-OFF ang iyong account sa Admin Dashboard.' : 'Naka-offline muna ang mga models para sa OBM users.', 'error');
+                      return;
+                    }
                     if (matchedVideo) {
                       openModelStream(matchedVideo, model);
                     } else {
@@ -9732,6 +9756,15 @@ export default function App() {
                                       OBM FREE
                                     </span>
                                   )}
+                                  {u.isAccountDisabled ? (
+                                    <span className="text-[10px] font-black px-2 py-0.5 rounded bg-rose-600/35 text-rose-300 border border-rose-500/60 animate-pulse">
+                                      🔴 NAKA-OFF (DISABLED)
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-black px-2 py-0.5 rounded bg-emerald-600/20 text-emerald-300 border border-emerald-500/40">
+                                      🟢 NAKA-ON (ACTIVE)
+                                    </span>
+                                  )}
                                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
                                     isOnline
                                       ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
@@ -9785,7 +9818,68 @@ export default function App() {
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {/* ADMIN PER-USER ON/OFF SWITCH */}
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const nextDisabled = !u.isAccountDisabled;
+                                  const normTarget = u.username.trim().replace(/^@/, '').toLowerCase();
+                                  setAdminServerUsers(prev =>
+                                    prev.map(item =>
+                                      item.username.trim().replace(/^@/, '').toLowerCase() === normTarget
+                                        ? { ...item, isAccountDisabled: nextDisabled }
+                                        : item
+                                    )
+                                  );
+                                  const updatedLocal = registeredUsers.map(item =>
+                                    item.username.trim().replace(/^@/, '').toLowerCase() === normTarget
+                                      ? { ...item, isAccountDisabled: nextDisabled }
+                                      : item
+                                  );
+                                  setRegisteredUsers(updatedLocal);
+                                  try {
+                                    localStorage.setItem('chikas_registered_users', JSON.stringify(updatedLocal));
+                                  } catch {}
+                                  if (isCurrentSession) {
+                                    setMaleUser(prev => ({ ...prev, isAccountDisabled: nextDisabled }));
+                                    if (nextDisabled) {
+                                      setActiveVideo(null);
+                                    }
+                                  }
+                                  try {
+                                    await fetchWithTimeout(
+                                      `/api/admin/users/${encodeURIComponent(normTarget)}/status`,
+                                      {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ isAccountDisabled: nextDisabled }),
+                                      },
+                                      4000
+                                    );
+                                  } catch {}
+                                  showToast(
+                                    nextDisabled
+                                      ? `Naka-OFF na ang account ni @${u.username}. Offline na at hindi na sya makakagamit o makakanood.`
+                                      : `Naka-ON na ulit ang account ni @${u.username}. Puwede na ulit syang gumamit at manood.`,
+                                    nextDisabled ? 'error' : 'success'
+                                  );
+                                }}
+                                className={`px-3 py-2 rounded-xl text-xs font-black flex items-center gap-2 shadow-lg transition-all cursor-pointer border ${
+                                  u.isAccountDisabled
+                                    ? 'bg-rose-600 hover:bg-rose-500 text-white border-rose-400'
+                                    : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400'
+                                }`}
+                                title={u.isAccountDisabled ? 'Pindutin para e-ON ang user' : 'Pindutin para e-OFF ang user'}
+                              >
+                                <span className={`w-8 h-4 rounded-full p-0.5 flex items-center transition-colors ${
+                                  !u.isAccountDisabled ? 'bg-black/30 justify-end' : 'bg-black/40 justify-start'
+                                }`}>
+                                  <span className="w-3 h-3 rounded-full bg-white shadow" />
+                                </span>
+                                <span>{!u.isAccountDisabled ? 'SWITCH: ON' : 'SWITCH: OFF'}</span>
+                              </button>
+
                               <button
                                 type="button"
                                 onClick={async () => {
@@ -11247,7 +11341,7 @@ export default function App() {
       )}
 
       {/* SWIPEABLE & RESIZABLE TIKTOK-STYLE LIVE MODEL VIEWER */}
-      {!(isChikasDatingStandalone || isChikasDatingOpen) && activeVideo && !activeVideo.isPrivateModel && (() => {
+      {!(isChikasDatingStandalone || isChikasDatingOpen) && !isObmOfflineMode && activeVideo && !activeVideo.isPrivateModel && (() => {
         const filteredFreeStreams = filteredVideos.filter(v => v.isLiveModel && !v.isPrivateModel);
         const allFreeStreams = allStreamVideos.filter(v => v.isLiveModel && !v.isPrivateModel);
         const swipeStreams = filteredFreeStreams.some(v => v.id === activeVideo.id)
@@ -11314,7 +11408,7 @@ export default function App() {
         );
       })()}
 
-      {!(isChikasDatingStandalone || isChikasDatingOpen) && activeVideo && activeVideo.isPrivateModel && (
+      {!(isChikasDatingStandalone || isChikasDatingOpen) && !isObmOfflineMode && activeVideo && activeVideo.isPrivateModel && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
           <div className={`bg-[#121620] border border-[#273046] rounded-2xl w-full overflow-hidden shadow-2xl flex flex-col transition-all ${
             privatePlayerSize === 'small'

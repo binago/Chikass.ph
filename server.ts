@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 dotenv.config({ override: process.env.NODE_ENV !== 'production' });
-import express, { Request } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
+import compression from 'compression';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
@@ -8,6 +9,19 @@ import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import multer from 'multer';
 import moderateFrameHandler from './api/moderate-frame.js';
+
+let globalCrashGuardsInstalled = false;
+function installServerCrashGuards() {
+  if (globalCrashGuardsInstalled) return;
+  globalCrashGuardsInstalled = true;
+  process.on('uncaughtException', (err) => {
+    console.error('[Anti-Crash] Uncaught exception:', err);
+  });
+  process.on('unhandledRejection', (reason) => {
+    console.error('[Anti-Crash] Unhandled promise rejection:', reason);
+  });
+}
+installServerCrashGuards();
 
 interface ChatMessage {
   id: string;
@@ -29,6 +43,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_MESSAGES_PER_ROOM = 200;
+const MAX_CHAT_ROOMS = 500;
 
 function normalizeRoomId(raw: unknown): string {
   if (typeof raw !== 'string') return 'general';
@@ -36,8 +51,18 @@ function normalizeRoomId(raw: unknown): string {
   return cleaned || 'general';
 }
 
+function safeWsSend(ws: WebSocket, raw: string) {
+  if (ws.readyState !== WebSocket.OPEN) return;
+  try {
+    ws.send(raw);
+  } catch (err) {
+    console.warn('[WS] Failed to send message safely:', err);
+  }
+}
+
 async function startServer() {
   const app = express();
+  app.use(compression({ threshold: 1024 }));
   app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
@@ -56,11 +81,26 @@ async function startServer() {
   });
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.parse.failed') {
+      return res.status(400).json({ error: 'Invalid JSON request body.' });
+    }
+    return next(err);
+  });
 
   // Server-authoritative room chat history & active socket tracking
   const roomMessages = new Map<string, ChatMessage[]>();
   const roomClients = new Map<string, Set<WebSocket>>();
   const clientMeta = new WeakMap<WebSocket, ClientMeta>();
+  const aliveSockets = new WeakMap<WebSocket, boolean>();
+
+  const setBoundedRoomMessages = (roomId: string, messages: ChatMessage[]) => {
+    if (!roomMessages.has(roomId) && roomMessages.size >= MAX_CHAT_ROOMS) {
+      const oldestKey = roomMessages.keys().next().value;
+      if (oldestKey !== undefined) roomMessages.delete(oldestKey);
+    }
+    roomMessages.set(roomId, messages.slice(-MAX_MESSAGES_PER_ROOM));
+  };
 
   const getRoomClients = (roomId: string): Set<WebSocket> => {
     let set = roomClients.get(roomId);
@@ -76,9 +116,7 @@ async function startServer() {
     if (!clients) return;
     const raw = JSON.stringify(payload);
     for (const ws of clients) {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(raw);
-      }
+      safeWsSend(ws, raw);
     }
   };
 
@@ -152,7 +190,7 @@ async function startServer() {
             ? body.timestamp.trim().slice(0, 20)
             : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
-      roomMessages.set(roomId, [...existing, chatMsg].slice(-MAX_MESSAGES_PER_ROOM));
+      setBoundedRoomMessages(roomId, [...existing, chatMsg]);
       broadcastToRoom(roomId, {
         type: 'chat:message',
         roomId,
@@ -173,16 +211,16 @@ async function startServer() {
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
-  app.use('/uploads', express.static(uploadsDir));
+  app.use('/uploads', express.static(uploadsDir, { maxAge: '1h' }));
 
   const appConfigFile = path.join(uploadsDir, 'app-file-info.json');
 
-  function saveAppFileConfig(info: { name: string; url: string; size: string; uploadedAt: string } | null) {
+  async function saveAppFileConfig(info: { name: string; url: string; size: string; uploadedAt: string } | null) {
     try {
       if (!info) {
-        if (fs.existsSync(appConfigFile)) fs.unlinkSync(appConfigFile);
+        await fs.promises.unlink(appConfigFile).catch(() => {});
       } else {
-        fs.writeFileSync(appConfigFile, JSON.stringify(info, null, 2), 'utf-8');
+        await fs.promises.writeFile(appConfigFile, JSON.stringify(info, null, 2), 'utf-8');
       }
     } catch (e) {
       console.error('Failed to save app file config:', e);
@@ -209,30 +247,30 @@ async function startServer() {
 
   if (!uploadedAppFileInfo) {
     uploadedAppFileInfo = DEFAULT_APP_FILE_INFO;
-    saveAppFileConfig(uploadedAppFileInfo);
+    void saveAppFileConfig(uploadedAppFileInfo);
   }
 
   app.get('/api/app-file', (_req, res) => {
     res.json({ appFile: uploadedAppFileInfo });
   });
 
-  // 1. Chunked Upload Endpoint (Unlimited File Size - Slices 4MB chunks, zero proxy timeouts)
+  // 1. Chunked Upload Endpoint (Unlimited File Size - Non-blocking Async Streaming)
   const chunkStorage = multer.memoryStorage();
   const uploadChunk = multer({
     storage: chunkStorage,
     limits: { fileSize: 30 * 1024 * 1024 },
   });
 
-  app.post('/api/upload-app-file-chunk', uploadChunk.single('chunk'), (req, res) => {
+  app.post('/api/upload-app-file-chunk', uploadChunk.single('chunk'), async (req, res) => {
     try {
       const uploadReq = req as Request & { file?: Express.Multer.File };
       if (!uploadReq.file) {
         return res.status(400).json({ error: 'No chunk data received.' });
       }
 
-      const uploadId = String(req.body.uploadId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+      const uploadId = String(req.body.uploadId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
       const rawFileName = String(req.body.fileName || 'app-file.apk');
-      const safeName = rawFileName.replace(/[^a-zA-Z0-9_.-]/g, '_').toLowerCase();
+      const safeName = rawFileName.replace(/[^a-zA-Z0-9_.-]/g, '_').toLowerCase() || 'app-file.apk';
       const chunkIndex = parseInt(String(req.body.chunkIndex), 10);
       const totalChunks = parseInt(String(req.body.totalChunks), 10);
       const totalSize = parseInt(String(req.body.totalSize), 10) || 0;
@@ -240,24 +278,27 @@ async function startServer() {
       if (!uploadId) {
         return res.status(400).json({ error: 'Missing upload identifier.' });
       }
+      if (!Number.isFinite(chunkIndex) || chunkIndex < 0 || !Number.isFinite(totalChunks) || totalChunks < 1) {
+        return res.status(400).json({ error: 'Invalid chunk index or count.' });
+      }
 
       const tempPath = path.join(uploadsDir, `chunk_${uploadId}.tmp`);
 
-      // If first chunk, overwrite or clean up any old temp file
-      if (chunkIndex === 0 && fs.existsSync(tempPath)) {
-        try { fs.unlinkSync(tempPath); } catch {}
+      // If first chunk, clean up any old temp file before writing
+      if (chunkIndex === 0) {
+        await fs.promises.unlink(tempPath).catch(() => {});
       }
 
-      // Append incoming chunk buffer
-      fs.appendFileSync(tempPath, uploadReq.file.buffer);
+      // Append incoming chunk buffer asynchronously without blocking event loop
+      await fs.promises.appendFile(tempPath, uploadReq.file.buffer);
 
       // Check if this was the last chunk
       if (chunkIndex >= totalChunks - 1) {
         const finalFileName = `${Date.now()}_${safeName}`;
         const finalPath = path.join(uploadsDir, finalFileName);
-        fs.renameSync(tempPath, finalPath);
+        await fs.promises.rename(tempPath, finalPath);
 
-        const stats = fs.statSync(finalPath);
+        const stats = await fs.promises.stat(finalPath);
         const finalSizeBytes = stats.size || totalSize;
         const sizeMb = (finalSizeBytes / (1024 * 1024)).toFixed(1);
 
@@ -267,7 +308,7 @@ async function startServer() {
           size: `${sizeMb} MB`,
           uploadedAt: new Date().toLocaleString(),
         };
-        saveAppFileConfig(uploadedAppFileInfo);
+        await saveAppFileConfig(uploadedAppFileInfo);
 
         return res.json({
           ok: true,
@@ -316,13 +357,13 @@ async function startServer() {
         size: `${(file.size / (1024 * 1024)).toFixed(1)} MB`,
         uploadedAt: new Date().toLocaleString(),
       };
-      saveAppFileConfig(uploadedAppFileInfo);
+      void saveAppFileConfig(uploadedAppFileInfo);
       return res.json({ ok: true, appFile: uploadedAppFileInfo });
     });
   });
 
   // 3. Direct Cloud URL / APK Link Setting (e.g., Google Drive, MediaFire, Mega, or external hosting)
-  app.post('/api/set-app-file-url', (req, res) => {
+  app.post('/api/set-app-file-url', async (req, res) => {
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const url = typeof body.url === 'string' ? body.url.trim() : '';
     const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : 'CHIKAS_App.apk';
@@ -338,14 +379,14 @@ async function startServer() {
       size,
       uploadedAt: new Date().toLocaleString(),
     };
-    saveAppFileConfig(uploadedAppFileInfo);
+    await saveAppFileConfig(uploadedAppFileInfo);
     return res.json({ ok: true, appFile: uploadedAppFileInfo });
   });
 
   // 4. Delete / Reset Uploaded App File
-  app.post('/api/delete-app-file', (_req, res) => {
+  app.post('/api/delete-app-file', async (_req, res) => {
     uploadedAppFileInfo = null;
-    saveAppFileConfig(null);
+    await saveAppFileConfig(null);
     return res.json({ ok: true });
   });
 
@@ -381,78 +422,85 @@ async function startServer() {
     return '';
   };
 
-  // In-memory cache for Whitetrafsa dictionaries (https://go.whitetrafsa.com/api/dicts)
+  interface ExternalDictsData {
+    country: string[];
+    region: string[];
+    language: string[];
+    tag: string[];
+    sortBy: string[];
+    sortOrder: string[];
+    gender: string[];
+    broadcastGender: string[];
+    profileEthnicity: string[];
+    profileBodyType: string[];
+    profileHairColor: string[];
+    profileEyesColor: string[];
+    profileSubculture: string[];
+  }
+  // In-memory cache + single-flight deduplication for Whitetrafsa dictionaries (https://go.whitetrafsa.com/api/dicts)
   let externalDictsCache: {
     fetchedAt: number;
-    data: {
-      country: string[];
-      region: string[];
-      language: string[];
-      tag: string[];
-      sortBy: string[];
-      sortOrder: string[];
-      gender: string[];
-      broadcastGender: string[];
-      profileEthnicity: string[];
-      profileBodyType: string[];
-      profileHairColor: string[];
-      profileEyesColor: string[];
-      profileSubculture: string[];
-    };
+    data: ExternalDictsData;
   } | null = null;
+  let externalDictsInflight: Promise<ExternalDictsData> | null = null;
   const DICTS_CACHE_TTL_MS = 15 * 60 * 1000;
 
   app.get('/api/external-dicts', async (req, res) => {
     try {
       const now = Date.now();
       if (!externalDictsCache || now - externalDictsCache.fetchedAt > DICTS_CACHE_TTL_MS) {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 10000);
-        const upstreamResp = await fetch('https://go.whitetrafsa.com/api/dicts', {
-          method: 'GET',
-          headers: { Accept: 'application/json' },
-          signal: controller.signal,
-        });
-        clearTimeout(timeout);
+        if (!externalDictsInflight) {
+          externalDictsInflight = (async () => {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 10000);
+            try {
+              const upstreamResp = await fetch('https://go.whitetrafsa.com/api/dicts', {
+                method: 'GET',
+                headers: { Accept: 'application/json' },
+                signal: controller.signal,
+              });
+              if (!upstreamResp.ok) {
+                throw new Error(`HTTP ${upstreamResp.status}`);
+              }
+              const raw = (await upstreamResp.json()) as Record<string, unknown>;
+              const toCleanStringArray = (val: unknown, maxLen: number): string[] =>
+                Array.isArray(val)
+                  ? val.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, maxLen)
+                  : [];
 
-        if (!upstreamResp.ok) {
-          return res.status(502).json({
-            error: `External dicts API returned HTTP ${upstreamResp.status}`,
-          });
+              const parsedData = {
+                country: toCleanStringArray(raw.country, 300),
+                region: toCleanStringArray(raw.region, 200),
+                language: toCleanStringArray(raw.language, 100),
+                tag: toCleanStringArray(raw.tag, 3500),
+                sortBy: toCleanStringArray(raw.sortBy, 50),
+                sortOrder: toCleanStringArray(raw.sortOrder, 10),
+                gender: toCleanStringArray(raw.gender, 30),
+                broadcastGender: toCleanStringArray(raw.broadcastGender, 20),
+                profileEthnicity: toCleanStringArray(raw.profileEthnicity, 40),
+                profileBodyType: toCleanStringArray(raw.profileBodyType, 20),
+                profileHairColor: toCleanStringArray(raw.profileHairColor, 20),
+                profileEyesColor: toCleanStringArray(raw.profileEyesColor, 20),
+                profileSubculture: toCleanStringArray(raw.profileSubculture, 40),
+              };
+              externalDictsCache = { fetchedAt: Date.now(), data: parsedData };
+              return parsedData;
+            } finally {
+              clearTimeout(timeout);
+              externalDictsInflight = null;
+            }
+          })();
         }
-
-        const raw = (await upstreamResp.json()) as Record<string, unknown>;
-        const toCleanStringArray = (val: unknown, maxLen: number): string[] =>
-          Array.isArray(val)
-            ? val.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, maxLen)
-            : [];
-
-        externalDictsCache = {
-          fetchedAt: now,
-          data: {
-            country: toCleanStringArray(raw.country, 300),
-            region: toCleanStringArray(raw.region, 200),
-            language: toCleanStringArray(raw.language, 100),
-            tag: toCleanStringArray(raw.tag, 3500),
-            sortBy: toCleanStringArray(raw.sortBy, 50),
-            sortOrder: toCleanStringArray(raw.sortOrder, 10),
-            gender: toCleanStringArray(raw.gender, 30),
-            broadcastGender: toCleanStringArray(raw.broadcastGender, 20),
-            profileEthnicity: toCleanStringArray(raw.profileEthnicity, 40),
-            profileBodyType: toCleanStringArray(raw.profileBodyType, 20),
-            profileHairColor: toCleanStringArray(raw.profileHairColor, 20),
-            profileEyesColor: toCleanStringArray(raw.profileEyesColor, 20),
-            profileSubculture: toCleanStringArray(raw.profileSubculture, 40),
-          },
-        };
+        await externalDictsInflight;
       }
 
       const tagSearch = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
-      const cached = externalDictsCache.data;
+      const cached = externalDictsCache!.data;
       const filteredTags = tagSearch
         ? cached.tag.filter((t) => t.toLowerCase().includes(tagSearch)).slice(0, 60)
         : cached.tag;
 
+      res.setHeader('Cache-Control', 'public, max-age=120');
       return res.json({
         ...cached,
         tag: filteredTags,
@@ -465,8 +513,9 @@ async function startServer() {
     }
   });
 
-  // Short 60s response cache for /api/external-models batches
+  // Short 60s response cache + single-flight deduplication for /api/external-models batches
   const externalModelsBatchCache = new Map<string, { fetchedAt: number; payload: unknown }>();
+  const externalModelsInflight = new Map<string, Promise<unknown>>();
   const MODELS_CACHE_TTL_MS = 60 * 1000;
 
   // Whitetrafsa Live Models API Proxy (https://go.whitetrafsa.com/api/models)
@@ -542,145 +591,160 @@ async function startServer() {
     }
 
     const cacheKey = upstreamUrl.toString();
+    const now = Date.now();
     const cachedEntry = externalModelsBatchCache.get(cacheKey);
-    if (cachedEntry && Date.now() - cachedEntry.fetchedAt < MODELS_CACHE_TTL_MS) {
+    if (cachedEntry && now - cachedEntry.fetchedAt < MODELS_CACHE_TTL_MS) {
+      res.setHeader('Cache-Control', 'public, max-age=30');
       return res.json(cachedEntry.payload);
     }
 
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 12000);
-      const upstreamResp = await fetch(cacheKey, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
+      let inflight = externalModelsInflight.get(cacheKey);
+      if (!inflight) {
+        inflight = (async () => {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 12000);
+          try {
+            const upstreamResp = await fetch(cacheKey, {
+              method: 'GET',
+              headers: { Accept: 'application/json' },
+              signal: controller.signal,
+            });
+            if (!upstreamResp.ok) {
+              throw new Error(`HTTP ${upstreamResp.status}`);
+            }
 
-      if (!upstreamResp.ok) {
-        return res.status(502).json({
-          error: `External models API returned HTTP ${upstreamResp.status}`,
-          models: [],
-          total: 0,
-        });
+            const data = (await upstreamResp.json()) as {
+              count?: number;
+              total?: number;
+              models?: Array<Record<string, unknown>>;
+            };
+
+            const rawModels = Array.isArray(data?.models) ? data.models : [];
+            const normalizedAll = rawModels
+              .map((item) => {
+                const idStr = String(item.id ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+                const username = typeof item.username === 'string' ? item.username.trim().slice(0, 64) : '';
+                if (!idStr || !username) return null;
+
+                const status = typeof item.status === 'string' ? item.status.toLowerCase() : 'public';
+                const isPrivate = status !== 'public';
+                const avatarUrl = sanitizeHttpsUrl(item.avatarUrl);
+                const snapshotUrl =
+                  sanitizeHttpsUrl(item.previewUrlThumbBig) ||
+                  sanitizeHttpsUrl(item.snapshotUrl) ||
+                  sanitizeHttpsUrl(item.previewUrl) ||
+                  avatarUrl;
+
+                const streamObj = (item.stream && typeof item.stream === 'object' ? item.stream : {}) as Record<
+                  string,
+                  unknown
+                >;
+                const streamUrls = (streamObj.urls && typeof streamObj.urls === 'object'
+                  ? streamObj.urls
+                  : {}) as Record<string, unknown>;
+                const streamUrl =
+                  sanitizeHttpsUrl(streamObj.url) ||
+                  sanitizeHttpsUrl(streamUrls['480p']) ||
+                  sanitizeHttpsUrl(streamUrls.original) ||
+                  sanitizeHttpsUrl(streamUrls['240p']);
+
+                const countryCode =
+                  typeof item.modelsCountry === 'string' ? item.modelsCountry.trim().toUpperCase().slice(0, 4) : 'INTL';
+                const viewersCount = Number.isFinite(Number(item.viewersCount)) ? Number(item.viewersCount) : 0;
+                const favoritedCount = Number.isFinite(Number(item.favoritedCount)) ? Number(item.favoritedCount) : 0;
+                const languages = Array.isArray(item.languages)
+                  ? item.languages.filter((l): l is string => typeof l === 'string').slice(0, 5)
+                  : [];
+                const baseTags = Array.isArray(item.tags)
+                  ? item.tags.filter((t): t is string => typeof t === 'string')
+                  : [];
+                const inferredTags = new Set<string>(baseTags);
+                if (tagParam) {
+                  inferredTags.add(tagParam);
+                  const slug = tagParam.includes('/') ? tagParam.split('/').pop() || '' : tagParam;
+                  if (slug) inferredTags.add(slug);
+                  if (/teen/i.test(tagParam)) {
+                    inferredTags.add('teen');
+                    inferredTags.add('teens');
+                  }
+                  if (/pinay|filipina/i.test(tagParam)) {
+                    inferredTags.add('pinay');
+                  }
+                }
+                if (countryCode.toLowerCase() === 'ph') {
+                  inferredTags.add('pinay');
+                }
+                const tags = Array.from(inferredTags).slice(0, 12);
+
+                return {
+                  id: `ext_${idStr}`,
+                  externalId: idStr,
+                  username,
+                  avatarUrl,
+                  snapshotUrl,
+                  streamUrl,
+                  countryCode,
+                  gender: typeof item.gender === 'string' ? item.gender : 'female',
+                  status,
+                  isOnline: status !== 'offline',
+                  isPrivate,
+                  viewersCount,
+                  favoritedCount,
+                  broadcastHD: Boolean(item.broadcastHD),
+                  languages,
+                  tags,
+                };
+              })
+              .filter((m): m is NonNullable<typeof m> => m !== null);
+
+            const normalizedModels =
+              countryParam && countryParam !== 'all'
+                ? normalizedAll.filter((m) => m.countryCode.toLowerCase() === countryParam)
+                : normalizedAll;
+
+            const offsetNum = Number.isFinite(Number(req.query.offset)) ? Math.max(0, Math.floor(Number(req.query.offset))) : 0;
+            const upstreamTotal = Number(data?.total) || normalizedModels.length;
+            const isCountryPaddedOrExhausted =
+              Boolean(countryParam && countryParam !== 'all') &&
+              (normalizedModels.length < normalizedAll.length || normalizedAll.length < limit);
+            const effectiveTotal = isCountryPaddedOrExhausted
+              ? offsetNum + normalizedModels.length
+              : upstreamTotal;
+
+            const responsePayload = {
+              count: normalizedModels.length,
+              rawCount: normalizedAll.length,
+              total: effectiveTotal,
+              globalTotal: upstreamTotal,
+              onlineCount: normalizedModels.filter((m) => m.isOnline).length,
+              userIdConfigured: Boolean(sanitizedUserId),
+              models: normalizedModels,
+            };
+
+            const cacheTs = Date.now();
+            for (const [k, entry] of externalModelsBatchCache) {
+              if (cacheTs - entry.fetchedAt > MODELS_CACHE_TTL_MS) {
+                externalModelsBatchCache.delete(k);
+              }
+            }
+            if (externalModelsBatchCache.size >= 80) {
+              const firstKey = externalModelsBatchCache.keys().next().value;
+              if (firstKey) externalModelsBatchCache.delete(firstKey);
+            }
+            externalModelsBatchCache.set(cacheKey, { fetchedAt: cacheTs, payload: responsePayload });
+            return responsePayload;
+          } finally {
+            clearTimeout(timeout);
+            externalModelsInflight.delete(cacheKey);
+          }
+        })();
+        externalModelsInflight.set(cacheKey, inflight);
       }
 
-      const data = (await upstreamResp.json()) as {
-        count?: number;
-        total?: number;
-        models?: Array<Record<string, unknown>>;
-      };
-
-      const rawModels = Array.isArray(data?.models) ? data.models : [];
-      const normalizedAll = rawModels
-        .map((item) => {
-          const idStr = String(item.id ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
-          const username = typeof item.username === 'string' ? item.username.trim().slice(0, 64) : '';
-          if (!idStr || !username) return null;
-
-          const status = typeof item.status === 'string' ? item.status.toLowerCase() : 'public';
-          const isPrivate = status !== 'public';
-          const avatarUrl = sanitizeHttpsUrl(item.avatarUrl);
-          const snapshotUrl =
-            sanitizeHttpsUrl(item.previewUrlThumbBig) ||
-            sanitizeHttpsUrl(item.snapshotUrl) ||
-            sanitizeHttpsUrl(item.previewUrl) ||
-            avatarUrl;
-
-          const streamObj = (item.stream && typeof item.stream === 'object' ? item.stream : {}) as Record<
-            string,
-            unknown
-          >;
-          const streamUrls = (streamObj.urls && typeof streamObj.urls === 'object'
-            ? streamObj.urls
-            : {}) as Record<string, unknown>;
-          const streamUrl =
-            sanitizeHttpsUrl(streamObj.url) ||
-            sanitizeHttpsUrl(streamUrls['480p']) ||
-            sanitizeHttpsUrl(streamUrls.original) ||
-            sanitizeHttpsUrl(streamUrls['240p']);
-
-          const countryCode =
-            typeof item.modelsCountry === 'string' ? item.modelsCountry.trim().toUpperCase().slice(0, 4) : 'INTL';
-          const viewersCount = Number.isFinite(Number(item.viewersCount)) ? Number(item.viewersCount) : 0;
-          const favoritedCount = Number.isFinite(Number(item.favoritedCount)) ? Number(item.favoritedCount) : 0;
-          const languages = Array.isArray(item.languages)
-            ? item.languages.filter((l): l is string => typeof l === 'string').slice(0, 5)
-            : [];
-          const baseTags = Array.isArray(item.tags)
-            ? item.tags.filter((t): t is string => typeof t === 'string')
-            : [];
-          const inferredTags = new Set<string>(baseTags);
-          if (tagParam) {
-            inferredTags.add(tagParam);
-            const slug = tagParam.includes('/') ? tagParam.split('/').pop() || '' : tagParam;
-            if (slug) inferredTags.add(slug);
-            if (/teen/i.test(tagParam)) {
-              inferredTags.add('teen');
-              inferredTags.add('teens');
-            }
-            if (/pinay|filipina/i.test(tagParam)) {
-              inferredTags.add('pinay');
-            }
-          }
-          if (countryCode.toLowerCase() === 'ph') {
-            inferredTags.add('pinay');
-          }
-          const tags = Array.from(inferredTags).slice(0, 12);
-
-          return {
-            id: `ext_${idStr}`,
-            externalId: idStr,
-            username,
-            avatarUrl,
-            snapshotUrl,
-            streamUrl,
-            countryCode,
-            gender: typeof item.gender === 'string' ? item.gender : 'female',
-            status,
-            isOnline: status !== 'offline',
-            isPrivate,
-            viewersCount,
-            favoritedCount,
-            broadcastHD: Boolean(item.broadcastHD),
-            languages,
-            tags,
-          };
-        })
-        .filter((m): m is NonNullable<typeof m> => m !== null);
-
-      // If modelsCountry filter was explicitly requested, drop global tail padding so only that country appears
-      const normalizedModels =
-        countryParam && countryParam !== 'all'
-          ? normalizedAll.filter((m) => m.countryCode.toLowerCase() === countryParam)
-          : normalizedAll;
-
-      const offsetNum = Number.isFinite(Number(req.query.offset)) ? Math.max(0, Math.floor(Number(req.query.offset))) : 0;
-      const upstreamTotal = Number(data?.total) || normalizedModels.length;
-      const isCountryPaddedOrExhausted =
-        Boolean(countryParam && countryParam !== 'all') &&
-        (normalizedModels.length < normalizedAll.length || normalizedAll.length < limit);
-      const effectiveTotal = isCountryPaddedOrExhausted
-        ? offsetNum + normalizedModels.length
-        : upstreamTotal;
-
-      const responsePayload = {
-        count: normalizedModels.length,
-        rawCount: normalizedAll.length,
-        total: effectiveTotal,
-        globalTotal: upstreamTotal,
-        onlineCount: normalizedModels.filter((m) => m.isOnline).length,
-        userIdConfigured: Boolean(sanitizedUserId),
-        models: normalizedModels,
-      };
-
-      if (externalModelsBatchCache.size > 60) {
-        const firstKey = externalModelsBatchCache.keys().next().value;
-        if (firstKey) externalModelsBatchCache.delete(firstKey);
-      }
-      externalModelsBatchCache.set(cacheKey, { fetchedAt: Date.now(), payload: responsePayload });
-
-      return res.json(responsePayload);
+      const payload = await inflight;
+      res.setHeader('Cache-Control', 'public, max-age=30');
+      return res.json(payload);
     } catch {
       return res.status(502).json({
         error: 'Unable to fetch live models from external API right now.',
@@ -704,14 +768,44 @@ async function startServer() {
   }
   const wss = new WebSocketServer({ server, path: '/ws/live-chat' });
 
+  wss.on('error', (err) => {
+    console.error('[WS] WebSocket server error:', err);
+  });
+
+  const wsHeartbeatInterval = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (aliveSockets.get(ws) === false) {
+        leaveCurrentRoom(ws);
+        try {
+          ws.terminate();
+        } catch {}
+        continue;
+      }
+      aliveSockets.set(ws, false);
+      try {
+        ws.ping();
+      } catch {}
+    }
+  }, 30000);
+
+  server.on('close', () => {
+    clearInterval(wsHeartbeatInterval);
+  });
+
   wss.on('connection', (ws: WebSocket) => {
+    aliveSockets.set(ws, true);
     clientMeta.set(ws, {
       roomId: null,
       senderName: 'Guest',
       senderRole: 'user',
     });
 
+    ws.on('pong', () => {
+      aliveSockets.set(ws, true);
+    });
+
     ws.on('message', (rawBuf) => {
+      aliveSockets.set(ws, true);
       let data: Record<string, unknown>;
       try {
         data = JSON.parse(rawBuf.toString());
@@ -741,7 +835,8 @@ async function startServer() {
         getRoomClients(nextRoomId).add(ws);
 
         const history = roomMessages.get(nextRoomId) || [];
-        ws.send(
+        safeWsSend(
+          ws,
           JSON.stringify({
             type: 'room:history',
             roomId: nextRoomId,
@@ -790,8 +885,7 @@ async function startServer() {
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         };
 
-        const nextList = [...existing, chatMsg].slice(-MAX_MESSAGES_PER_ROOM);
-        roomMessages.set(roomId, nextList);
+        setBoundedRoomMessages(roomId, [...existing, chatMsg]);
 
         broadcastToRoom(roomId, {
           type: 'chat:message',
@@ -823,12 +917,31 @@ async function startServer() {
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distDir)) {
-      app.use(express.static(distDir));
+      app.use(
+        express.static(distDir, {
+          setHeaders: (res, filePath) => {
+            if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            } else if (filePath.endsWith(`${path.sep}index.html`)) {
+              res.setHeader('Cache-Control', 'no-cache');
+            }
+          },
+        })
+      );
       app.get('*', (_req, res) => {
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }
   }
+
+  // Global Express anti-crash error handler
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[Express Error Middleware]', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`CHIKAS.PH Server + Live Chat WebSocket listening on port ${PORT}`);

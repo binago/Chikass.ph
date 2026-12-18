@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useDeferredValue, startTransition, lazy, Suspense } from 'react';
 import { 
   Play, Heart, Share2, Search, Smartphone, Laptop, Tablet, 
   Flame, User, Video, ShieldCheck, MessageSquare, 
@@ -9,12 +9,40 @@ import {
   Image as ImageIcon, Plus, Trash2, ArrowLeft, LogOut, Radio, Circle, Bell, Shuffle, SwitchCamera, Copy, Home, Camera, RefreshCw,
   Coins, Gift, Maximize2, Minimize2, Clock, ChevronLeft, ChevronRight, Palette, Layout
 } from 'lucide-react';
-import { PromoterPortalWorkspace } from './components/PromoterPortalWorkspace';
-import { LiveStreamChat } from './components/LiveStreamChat';
-import { HlsLivePlayer } from './components/HlsLivePlayer';
-import { SwipeableLiveViewer } from './components/SwipeableLiveViewer';
-import { ChikasDatingPortal } from './components/ChikasDatingPortal';
-import { AdminThemeSelector } from './components/AdminThemeSelector';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { safeReadJson, safeWriteJson } from './utils/safeStorage';
+import { fetchWithTimeout, getNetworkQuality } from './utils/safeFetch';
+
+const PromoterPortalWorkspace = lazy(() =>
+  import('./components/PromoterPortalWorkspace').then((m) => ({ default: m.PromoterPortalWorkspace }))
+);
+const LiveStreamChat = lazy(() =>
+  import('./components/LiveStreamChat').then((m) => ({ default: m.LiveStreamChat }))
+);
+const HlsLivePlayer = lazy(() =>
+  import('./components/HlsLivePlayer').then((m) => ({ default: m.HlsLivePlayer }))
+);
+const SwipeableLiveViewer = lazy(() =>
+  import('./components/SwipeableLiveViewer').then((m) => ({ default: m.SwipeableLiveViewer }))
+);
+const ChikasDatingPortal = lazy(() =>
+  import('./components/ChikasDatingPortal').then((m) => ({ default: m.ChikasDatingPortal }))
+);
+const AdminThemeSelector = lazy(() =>
+  import('./components/AdminThemeSelector').then((m) => ({ default: m.AdminThemeSelector }))
+);
+
+const LazyFallback: React.FC<{ fullScreen?: boolean }> = ({ fullScreen = false }) => (
+  <div
+    className={
+      fullScreen
+        ? 'fixed inset-0 z-50 bg-black/90 flex items-center justify-center'
+        : 'w-full min-h-[160px] flex items-center justify-center p-4'
+    }
+  >
+    <div className="w-7 h-7 border-2 border-pink-500/40 border-t-pink-400 rounded-full animate-spin" />
+  </div>
+);
 import {
   NetflixBentoStage,
   NetflixEditorialSplit,
@@ -601,6 +629,7 @@ export default function App() {
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [activeVideo, setActiveVideo] = useState<VideoItem | null>(null);
   
   // Modals
@@ -838,17 +867,55 @@ export default function App() {
     profileBodyType: ['bodyTypeThin', 'bodyTypeAverage', 'bodyTypeAthletic', 'bodyTypeCurvy'],
     profileHairColor: ['hairColorBlack', 'hairColorBlonde', 'hairColorRed']
   });
-  const [externalModelsList, setExternalModelsList] = useState<ModelAccount[]>([]);
-  const [externalModelsTotal, setExternalModelsTotal] = useState<number>(0);
-  const [externalGlobalLiveTotal, setExternalGlobalLiveTotal] = useState<number>(0);
+  const cachedBootstrapModels = useMemo(() => {
+    try {
+      const cached = safeReadJson<{ savedAt?: number; total?: number; models?: ModelAccount[] } | null>(
+        'chikas_ext_models_cache_v1',
+        null,
+        'session'
+      );
+      if (
+        cached &&
+        typeof cached.savedAt === 'number' &&
+        Date.now() - cached.savedAt < 2 * 60 * 1000 &&
+        Array.isArray(cached.models) &&
+        cached.models.length > 0
+      ) {
+        return cached;
+      }
+    } catch {}
+    return null;
+  }, []);
+
+  const [externalModelsList, setExternalModelsList] = useState<ModelAccount[]>(
+    () => cachedBootstrapModels?.models || []
+  );
+  const [externalModelsTotal, setExternalModelsTotal] = useState<number>(
+    () => cachedBootstrapModels?.total || 0
+  );
+  const [externalGlobalLiveTotal, setExternalGlobalLiveTotal] = useState<number>(
+    () => cachedBootstrapModels?.total || 0
+  );
   const [externalModelsOffset, setExternalModelsOffset] = useState<number>(0);
   const [externalUserIdConfigured, setExternalUserIdConfigured] = useState<boolean>(false);
   const [isLoadingExternalModels, setIsLoadingExternalModels] = useState<boolean>(false);
   const [isSyncingAllModels, setIsSyncingAllModels] = useState<boolean>(false);
   const [syncAllProgress, setSyncAllProgress] = useState<{ synced: number; total: number } | null>(null);
   const syncSessionIdRef = useRef<number>(0);
-  const [visibleLiveCount, setVisibleLiveCount] = useState<number>(1500);
-  const [visibleFeaturedCount, setVisibleFeaturedCount] = useState<number>(200);
+  const syncAbortControllerRef = useRef<AbortController | null>(null);
+  const beginNewSyncSession = () => {
+    const mySessionId = ++syncSessionIdRef.current;
+    if (syncAbortControllerRef.current) {
+      try {
+        syncAbortControllerRef.current.abort();
+      } catch {}
+    }
+    const controller = new AbortController();
+    syncAbortControllerRef.current = controller;
+    return { mySessionId, signal: controller.signal };
+  };
+  const [visibleLiveCount, setVisibleLiveCount] = useState<number>(48);
+  const [visibleFeaturedCount, setVisibleFeaturedCount] = useState<number>(24);
   const [uploadedAppFile, setUploadedAppFile] = useState<{ name: string; url: string; size: string; uploadedAt: string } | null>({
     name: 'chikasph.apk',
     url: 'https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk',
@@ -997,8 +1064,25 @@ export default function App() {
     };
   };
 
-  const fetchModelsBatchWithFallback = async (queryString: string, countryParam: string) => {
+  const fetchModelsBatchWithFallback = async (
+    queryString: string,
+    countryParam: string,
+    signal?: AbortSignal
+  ) => {
     const queryTagParam = new URLSearchParams(queryString).get('tag') || '';
+    const { isSlow, isOffline } = getNetworkQuality();
+    if (isOffline) {
+      return {
+        ok: false,
+        data: {
+          error: 'Offline mode active. Showing cached models cleanly without hanging.',
+          models: [],
+          total: 0,
+        },
+      };
+    }
+    const timeoutMs = isSlow ? 6500 : 9000;
+
     const parseJsonSafe = async (resp: Response) => {
       try {
         const rawText = await resp.text();
@@ -1013,9 +1097,12 @@ export default function App() {
     let proxyStatusInfo = '';
     if (!useDirectExternalApiRef.current) {
       try {
-        const proxyResp = await fetch(`/api/external-models?${queryString}`, {
-          headers: { Accept: 'application/json' },
-        });
+        const proxyResp = await fetchWithTimeout(
+          `/api/external-models?${queryString}`,
+          { headers: { Accept: 'application/json' } },
+          timeoutMs,
+          signal
+        );
         const proxyJson = await parseJsonSafe(proxyResp);
         if (proxyResp.ok && proxyJson && Array.isArray(proxyJson.models)) {
           return { ok: true, data: proxyJson };
@@ -1026,15 +1113,21 @@ export default function App() {
         if (proxyResp.status === 404 || ctype.includes('text/html')) {
           useDirectExternalApiRef.current = true;
         }
-      } catch {
-        proxyStatusInfo = 'proxy:network';
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError' && signal?.aborted) {
+          throw err;
+        }
+        proxyStatusInfo = 'proxy:timeout';
       }
     }
 
     try {
-      const directResp = await fetch(`https://go.whitetrafsa.com/api/models?${queryString}`, {
-        headers: { Accept: 'application/json' },
-      });
+      const directResp = await fetchWithTimeout(
+        `https://go.whitetrafsa.com/api/models?${queryString}`,
+        { headers: { Accept: 'application/json' } },
+        timeoutMs,
+        signal
+      );
       const directJson = await parseJsonSafe(directResp);
       if (!directResp.ok || !directJson || typeof directJson !== 'object') {
         return {
@@ -1055,7 +1148,7 @@ export default function App() {
       return {
         ok: false,
         data: {
-          error: `Could not reach live models API (${proxyStatusInfo || 'network'}). Tap Retry Sync to try again.`,
+          error: `Mahina o walang internet connection (${proxyStatusInfo || 'network'}).`,
           models: [],
           total: 0,
         },
@@ -1064,21 +1157,26 @@ export default function App() {
   };
 
   const fetchExternalDicts = async () => {
+    const { isOffline, isSlow } = getNetworkQuality();
+    if (isOffline) return;
+
     const applyDictsData = (data: Record<string, unknown>) => {
-      setExternalDicts(prev => ({
-        country: Array.isArray(data.country) && data.country.length > 0 ? (data.country as string[]) : prev.country,
-        language: Array.isArray(data.language) && data.language.length > 0 ? (data.language as string[]) : prev.language,
-        tag: Array.isArray(data.tag) && data.tag.length > 0 ? (data.tag as string[]) : prev.tag,
-        sortBy: Array.isArray(data.sortBy) && data.sortBy.length > 0 ? (data.sortBy as string[]) : prev.sortBy,
-        gender: Array.isArray(data.gender) && data.gender.length > 0 ? (data.gender as string[]) : prev.gender,
-        profileEthnicity: Array.isArray(data.profileEthnicity) && data.profileEthnicity.length > 0 ? (data.profileEthnicity as string[]) : prev.profileEthnicity,
-        profileBodyType: Array.isArray(data.profileBodyType) && data.profileBodyType.length > 0 ? (data.profileBodyType as string[]) : prev.profileBodyType,
-        profileHairColor: Array.isArray(data.profileHairColor) && data.profileHairColor.length > 0 ? (data.profileHairColor as string[]) : prev.profileHairColor
-      }));
+      startTransition(() => {
+        setExternalDicts(prev => ({
+          country: Array.isArray(data.country) && data.country.length > 0 ? (data.country as string[]) : prev.country,
+          language: Array.isArray(data.language) && data.language.length > 0 ? (data.language as string[]) : prev.language,
+          tag: Array.isArray(data.tag) && data.tag.length > 0 ? (data.tag as string[]) : prev.tag,
+          sortBy: Array.isArray(data.sortBy) && data.sortBy.length > 0 ? (data.sortBy as string[]) : prev.sortBy,
+          gender: Array.isArray(data.gender) && data.gender.length > 0 ? (data.gender as string[]) : prev.gender,
+          profileEthnicity: Array.isArray(data.profileEthnicity) && data.profileEthnicity.length > 0 ? (data.profileEthnicity as string[]) : prev.profileEthnicity,
+          profileBodyType: Array.isArray(data.profileBodyType) && data.profileBodyType.length > 0 ? (data.profileBodyType as string[]) : prev.profileBodyType,
+          profileHairColor: Array.isArray(data.profileHairColor) && data.profileHairColor.length > 0 ? (data.profileHairColor as string[]) : prev.profileHairColor
+        }));
+      });
     };
 
     try {
-      const res = await fetch('/api/external-dicts', { headers: { Accept: 'application/json' } });
+      const res = await fetchWithTimeout('/api/external-dicts', { headers: { Accept: 'application/json' } }, isSlow ? 5500 : 7500);
       const text = await res.text();
       if (res.ok && text.trim().startsWith('{')) {
         applyDictsData(JSON.parse(text));
@@ -1087,9 +1185,11 @@ export default function App() {
     } catch {}
 
     try {
-      const directRes = await fetch('https://go.whitetrafsa.com/api/dicts', {
-        headers: { Accept: 'application/json' },
-      });
+      const directRes = await fetchWithTimeout(
+        'https://go.whitetrafsa.com/api/dicts',
+        { headers: { Accept: 'application/json' } },
+        isSlow ? 5500 : 7500
+      );
       const text = await directRes.text();
       if (directRes.ok && text.trim().startsWith('{')) {
         applyDictsData(JSON.parse(text));
@@ -1182,14 +1282,14 @@ export default function App() {
     override?: Partial<typeof externalApiConfig>,
     options?: { append?: boolean; offsetOverride?: number; mergeCountryAndTag?: boolean }
   ) => {
-    const mySessionId = ++syncSessionIdRef.current;
+    const { mySessionId, signal } = beginNewSyncSession();
     setIsSyncingAllModels(false);
     setSyncAllProgress(null);
 
     const cfg = { ...externalApiConfig, ...override };
     const nextOffset = options?.offsetOverride ?? 0;
     const isAppend = Boolean(options?.append);
-    if (!isAppend) setVisibleLiveCount((prev) => Math.max(prev, 2500));
+    if (!isAppend) setVisibleLiveCount(48);
 
     setIsLoadingExternalModels(true);
     setExternalModelsError('');
@@ -1223,8 +1323,8 @@ export default function App() {
 
       if (shouldMergePair) {
         const [countryBatch, tagBatch] = await Promise.all([
-          fetchModelsBatchWithFallback(buildParams(cfg.modelsCountry, '', 400), cfg.modelsCountry),
-          fetchModelsBatchWithFallback(buildParams('', cfg.tag, 120), '')
+          fetchModelsBatchWithFallback(buildParams(cfg.modelsCountry, '', 400), cfg.modelsCountry, signal),
+          fetchModelsBatchWithFallback(buildParams('', cfg.tag, 120), '', signal)
         ]);
         const countryData = countryBatch.data;
         const tagData = tagBatch.data;
@@ -1244,11 +1344,14 @@ export default function App() {
       } else {
         const batch = await fetchModelsBatchWithFallback(
           buildParams(cfg.modelsCountry, cfg.tag),
-          cfg.modelsCountry
+          cfg.modelsCountry,
+          signal
         );
         const data = batch.data;
         if (!batch.ok || !Array.isArray(data.models)) {
-          setExternalModelsError(data.error || 'Could not load live models feed.');
+          if (syncSessionIdRef.current === mySessionId) {
+            setExternalModelsError(data.error || 'Could not load live models feed.');
+          }
           return;
         }
         const tagExtras = cfg.tag ? [cfg.tag, ...(cfg.tag.includes('teen') ? ['teen', 'teens'] : []), ...(cfg.tag.includes('pinay') ? ['pinay'] : [])] : [];
@@ -1262,25 +1365,30 @@ export default function App() {
       const globalFromResp = !cfg.modelsCountry.trim() && !cfg.tag.trim() && !cfg.profileEthnicity.trim()
         ? totalCount
         : 0;
-      if (globalFromResp > 0) {
-        setExternalGlobalLiveTotal(globalFromResp);
-      }
-      setExternalModelsTotal(totalCount);
-      setExternalUserIdConfigured(userIdActive);
-      setExternalModelsOffset(nextOffset);
+      startTransition(() => {
+        if (globalFromResp > 0) {
+          setExternalGlobalLiveTotal(globalFromResp);
+        }
+        setExternalModelsTotal(totalCount);
+        setExternalUserIdConfigured(userIdActive);
+        setExternalModelsOffset(nextOffset);
 
-      if (isAppend) {
-        setExternalModelsList(prev => {
-          const mergedMap = new Map<string, ModelAccount>();
-          prev.forEach(m => mergedMap.set(m.id, m));
-          mappedModels.forEach(m => upsertModelIntoMap(mergedMap, m));
-          return Array.from(mergedMap.values());
-        });
-      } else {
-        setExternalModelsList(mappedModels);
+        if (isAppend) {
+          setExternalModelsList(prev => {
+            const mergedMap = new Map<string, ModelAccount>();
+            prev.forEach(m => mergedMap.set(m.id, m));
+            mappedModels.forEach(m => upsertModelIntoMap(mergedMap, m));
+            return Array.from(mergedMap.values());
+          });
+        } else {
+          setExternalModelsList(mappedModels);
+        }
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (syncSessionIdRef.current === mySessionId) {
+        setExternalModelsError('Mahina ang internet connection. Paki-retry mamaya.');
       }
-    } catch {
-      setExternalModelsError('Network error while connecting to live models feed.');
     } finally {
       if (syncSessionIdRef.current === mySessionId) {
         setIsLoadingExternalModels(false);
@@ -1319,9 +1427,17 @@ export default function App() {
 
   // Sync ALL live models progressively into the site (Pinay first + Teen 18+ synced + All Online Live models)
   const syncAllExternalModels = async (override?: Partial<typeof externalApiConfig>) => {
-    const mySessionId = ++syncSessionIdRef.current;
+    const { mySessionId, signal } = beginNewSyncSession();
+    const { isOffline, isSlow } = getNetworkQuality();
     const cfg = { ...externalApiConfig, ...override };
-    setVisibleLiveCount((prev) => Math.max(prev, 2500));
+    setVisibleLiveCount(48);
+
+    if (isOffline) {
+      setIsLoadingExternalModels(false);
+      setIsSyncingAllModels(false);
+      return;
+    }
+
     setIsLoadingExternalModels(true);
     setIsSyncingAllModels(true);
     setExternalModelsError('');
@@ -1356,14 +1472,23 @@ export default function App() {
       let firstRawCount = 0;
 
       if (isDefaultFullSync) {
-        // Wave 0 Priority Parallel Sync: Pinay (PH) + Pinay-tagged + Teen (18+) + Top Global Live Models
-        const [phBatch, pinayTagBatch, teenBatch, teenPhBatch, globalBatch0] = await Promise.all([
-          fetchModelsBatchWithFallback(buildBatchQuery(0, 'ph', '', 400), 'ph').catch(() => ({ ok: false, data: { models: [] } })),
-          fetchModelsBatchWithFallback(buildBatchQuery(0, '', 'girls/pinay', 120), '').catch(() => ({ ok: false, data: { models: [] } })),
-          fetchModelsBatchWithFallback(buildBatchQuery(0, '', 'girls/teens', 400), '').catch(() => ({ ok: false, data: { models: [] } })),
-          fetchModelsBatchWithFallback(buildBatchQuery(0, 'ph', 'girls/teens', 400), 'ph').catch(() => ({ ok: false, data: { models: [] } })),
-          fetchModelsBatchWithFallback(buildBatchQuery(0, '', '', 400), ''),
-        ]);
+        // Wave 0 Priority Parallel Sync: lightweight on slow connections so buttons/scroll stay instant
+        const emptyFallback = { ok: false, data: { models: [] } };
+        const [phBatch, pinayTagBatch, teenBatch, teenPhBatch, globalBatch0] = isSlow
+          ? await Promise.all([
+              fetchModelsBatchWithFallback(buildBatchQuery(0, 'ph', '', 120), 'ph', signal).catch(() => emptyFallback),
+              Promise.resolve(emptyFallback),
+              Promise.resolve(emptyFallback),
+              Promise.resolve(emptyFallback),
+              fetchModelsBatchWithFallback(buildBatchQuery(0, '', '', 200), '', signal),
+            ])
+          : await Promise.all([
+              fetchModelsBatchWithFallback(buildBatchQuery(0, 'ph', '', 400), 'ph', signal).catch(() => emptyFallback),
+              fetchModelsBatchWithFallback(buildBatchQuery(0, '', 'girls/pinay', 120), '', signal).catch(() => emptyFallback),
+              fetchModelsBatchWithFallback(buildBatchQuery(0, '', 'girls/teens', 400), '', signal).catch(() => emptyFallback),
+              fetchModelsBatchWithFallback(buildBatchQuery(0, 'ph', 'girls/teens', 400), 'ph', signal).catch(() => emptyFallback),
+              fetchModelsBatchWithFallback(buildBatchQuery(0, '', '', 400), '', signal),
+            ]);
 
         if (syncSessionIdRef.current !== mySessionId) return;
 
@@ -1396,7 +1521,11 @@ export default function App() {
         userIdActive = Boolean(globalBatch0.data?.userIdConfigured || phBatch.data?.userIdConfigured);
         firstRawCount = Number(globalBatch0.data?.rawCount ?? globalBatch0.data?.models?.length ?? 0);
       } else {
-        const firstBatch = await fetchModelsBatchWithFallback(buildBatchQuery(0), cfg.modelsCountry);
+        const firstBatch = await fetchModelsBatchWithFallback(
+          buildBatchQuery(0, undefined, undefined, isSlow ? 200 : 400),
+          cfg.modelsCountry,
+          signal
+        );
         const firstData = firstBatch.data;
         if (syncSessionIdRef.current !== mySessionId) return;
 
@@ -1414,12 +1543,26 @@ export default function App() {
         firstRawCount = Number(firstData.rawCount ?? firstData.models.length ?? 0);
       }
 
-      if (isDefaultFullSync && totalAvailable > 0) {
-        setExternalGlobalLiveTotal(totalAvailable);
+      const initialSnapshot = Array.from(seenMap.values());
+      startTransition(() => {
+        if (isDefaultFullSync && totalAvailable > 0) {
+          setExternalGlobalLiveTotal(totalAvailable);
+        }
+        setExternalModelsTotal(totalAvailable);
+        setExternalUserIdConfigured(userIdActive);
+        setExternalModelsList(initialSnapshot);
+      });
+      if (isDefaultFullSync && initialSnapshot.length > 0) {
+        safeWriteJson(
+          'chikas_ext_models_cache_v1',
+          {
+            savedAt: Date.now(),
+            total: totalAvailable,
+            models: initialSnapshot.slice(0, 150),
+          },
+          'session'
+        );
       }
-      setExternalModelsTotal(totalAvailable);
-      setExternalUserIdConfigured(userIdActive);
-      setExternalModelsList(Array.from(seenMap.values()));
       setIsLoadingExternalModels(false);
       setSyncAllProgress({ synced: seenMap.size, total: totalAvailable });
 
@@ -1430,12 +1573,22 @@ export default function App() {
         return;
       }
 
-      // Progressive waves of 4 x 400 batches until all online models are synced
-      const WAVE_SIZE = 4;
-      const BATCH_SIZE = 400;
-      const maxOffset = Math.min(totalAvailable + BATCH_SIZE, 14000);
+      // Adaptive background waves: smaller & fewer on slow connections so clicks/video stay butter-smooth
+      const currentNet = getNetworkQuality();
+      if (currentNet.isOffline || currentNet.saveData) {
+        setIsSyncingAllModels(false);
+        return;
+      }
+
+      const WAVE_SIZE = currentNet.isSlow ? 1 : 2;
+      const BATCH_SIZE = currentNet.isSlow ? 200 : 400;
+      const maxOffset = Math.min(totalAvailable + BATCH_SIZE, currentNet.isSlow ? 1200 : 6000);
+      const waveYieldMs = currentNet.isSlow ? 250 : 150;
 
       for (let offset = BATCH_SIZE; offset < maxOffset; offset += WAVE_SIZE * BATCH_SIZE) {
+        if (syncSessionIdRef.current !== mySessionId || getNetworkQuality().isOffline) return;
+
+        await new Promise((r) => setTimeout(r, waveYieldMs));
         if (syncSessionIdRef.current !== mySessionId) return;
 
         const offsets: number[] = [];
@@ -1446,14 +1599,14 @@ export default function App() {
         if (offsets.length === 0) break;
 
         const wavePromises = offsets.map(o =>
-          fetchModelsBatchWithFallback(buildBatchQuery(o), cfg.modelsCountry)
+          fetchModelsBatchWithFallback(buildBatchQuery(o, undefined, undefined, BATCH_SIZE), cfg.modelsCountry, signal)
             .then(res => (res.ok ? res.data : { models: [] }))
             .catch(() => ({ models: [] }))
         );
         // Also fetch extra Teen (18+) page on first background wave so Teen catalog is rich
         const extraTeenPromise =
-          isDefaultFullSync && offset === BATCH_SIZE
-            ? fetchModelsBatchWithFallback(buildBatchQuery(400, '', 'girls/teens', 400), '')
+          !currentNet.isSlow && isDefaultFullSync && offset === BATCH_SIZE
+            ? fetchModelsBatchWithFallback(buildBatchQuery(400, '', 'girls/teens', 400), '', signal)
                 .then(res => (res.ok ? res.data : { models: [] }))
                 .catch(() => ({ models: [] }))
             : Promise.resolve({ models: [] });
@@ -1489,12 +1642,14 @@ export default function App() {
 
         const snapshot = Array.from(seenMap.values());
         totalAvailable = Math.max(latestWaveTotal, snapshot.length);
-        if (isDefaultFullSync) {
-          setExternalGlobalLiveTotal(totalAvailable);
-        }
-        setExternalModelsTotal(totalAvailable);
-        setExternalModelsList(snapshot);
-        setSyncAllProgress({ synced: snapshot.length, total: totalAvailable });
+        startTransition(() => {
+          if (isDefaultFullSync) {
+            setExternalGlobalLiveTotal(totalAvailable);
+          }
+          setExternalModelsTotal(totalAvailable);
+          setExternalModelsList(snapshot);
+          setSyncAllProgress({ synced: snapshot.length, total: totalAvailable });
+        });
 
         if (addedInWave === 0 || (isStrictCountry && lastBatchEmpty)) {
           break;
@@ -1502,12 +1657,15 @@ export default function App() {
       }
       if (isDefaultFullSync && seenMap.size > 0) {
         const finalGlobalCount = Math.max(totalAvailable, seenMap.size);
-        setExternalGlobalLiveTotal(finalGlobalCount);
-        setExternalModelsTotal(finalGlobalCount);
+        startTransition(() => {
+          setExternalGlobalLiveTotal(finalGlobalCount);
+          setExternalModelsTotal(finalGlobalCount);
+        });
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       if (syncSessionIdRef.current === mySessionId) {
-        setExternalModelsError('Network error while syncing all live models.');
+        setExternalModelsError('Mahina ang internet connection. Paki-retry mamaya.');
       }
     } finally {
       if (syncSessionIdRef.current === mySessionId) {
@@ -1517,16 +1675,6 @@ export default function App() {
     }
   };
 
-  // Auto-expand scrollable catalog grid smoothly so ALL synced online models are visible when scrolling down
-  useEffect(() => {
-    const targetTotal = modelsList.length + externalModelsList.length;
-    if (visibleLiveCount >= targetTotal) return;
-    const timer = setTimeout(() => {
-      setVisibleLiveCount(prev => Math.min(targetTotal + 500, prev + 1500));
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [visibleLiveCount, modelsList.length, externalModelsList.length]);
-
   // Auto-load more cards smoothly as the user scrolls near the bottom of the Live Models grid
   useEffect(() => {
     const sentinel = loadMoreSentinelRef.current;
@@ -1534,10 +1682,12 @@ export default function App() {
     const observer = new IntersectionObserver(
       entries => {
         if (entries.some(e => e.isIntersecting)) {
-          setVisibleLiveCount(prev => prev + 1500);
+          startTransition(() => {
+            setVisibleLiveCount(prev => prev + 48);
+          });
         }
       },
-      { rootMargin: '1200px 0px' }
+      { rootMargin: '800px 0px' }
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
@@ -1673,7 +1823,9 @@ export default function App() {
   };
 
   const handleSelectCategory = (category: string) => {
-    setSelectedCategory(category);
+    startTransition(() => {
+      setSelectedCategory(category);
+    });
     if (category === '🍒 Teen (18+)') {
       void syncTeenModelsIntoPool();
     }
@@ -1695,9 +1847,13 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery]);
 
-  // Periodically sync the live count of ALL online models + top live rooms every 45 seconds
+  // Periodically sync the live count of ALL online models + top live rooms every 60 seconds (skips when offline/hidden/slow)
   useEffect(() => {
     const syncLiveTotalHeartbeat = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const net = getNetworkQuality();
+      if (net.isOffline || net.isSlow) return;
+
       try {
         const genderQuery =
           externalApiConfig.gender && externalApiConfig.gender !== 'all'
@@ -1709,35 +1865,37 @@ export default function App() {
         ]);
 
         const apiLiveTotal = Number((globalRes.data as { globalTotal?: number; total?: number })?.globalTotal ?? globalRes.data?.total ?? 0);
-        if (globalRes.ok && apiLiveTotal > 0) {
-          setExternalGlobalLiveTotal(apiLiveTotal);
-          if (!externalApiConfig.modelsCountry.trim() && !externalApiConfig.tag.trim() && !externalApiConfig.profileEthnicity.trim()) {
-            setExternalModelsTotal((prev) => Math.max(apiLiveTotal, prev > apiLiveTotal ? apiLiveTotal : prev));
+        startTransition(() => {
+          if (globalRes.ok && apiLiveTotal > 0) {
+            setExternalGlobalLiveTotal(apiLiveTotal);
+            if (!externalApiConfig.modelsCountry.trim() && !externalApiConfig.tag.trim() && !externalApiConfig.profileEthnicity.trim()) {
+              setExternalModelsTotal((prev) => Math.max(apiLiveTotal, prev > apiLiveTotal ? apiLiveTotal : prev));
+            }
           }
-        }
 
-        const freshModels: ModelAccount[] = [];
-        for (const raw of Array.isArray(phRes.data?.models) ? phRes.data.models : []) {
-          freshModels.push(mapApiModelItem({ ...raw, countryCode: 'PH' }, ['pinay']));
-        }
-        for (const raw of Array.isArray(globalRes.data?.models) ? globalRes.data.models : []) {
-          freshModels.push(mapApiModelItem(raw));
-        }
+          const freshModels: ModelAccount[] = [];
+          for (const raw of Array.isArray(phRes.data?.models) ? phRes.data.models : []) {
+            freshModels.push(mapApiModelItem({ ...raw, countryCode: 'PH' }, ['pinay']));
+          }
+          for (const raw of Array.isArray(globalRes.data?.models) ? globalRes.data.models : []) {
+            freshModels.push(mapApiModelItem(raw));
+          }
 
-        if (freshModels.length > 0) {
-          setExternalModelsList((prev) => {
-            const merged = new Map<string, ModelAccount>();
-            prev.forEach((m) => merged.set(m.id, m));
-            freshModels.forEach((m) => upsertModelIntoMap(merged, m));
-            return Array.from(merged.values());
-          });
-        }
+          if (freshModels.length > 0) {
+            setExternalModelsList((prev) => {
+              const merged = new Map<string, ModelAccount>();
+              prev.forEach((m) => merged.set(m.id, m));
+              freshModels.forEach((m) => upsertModelIntoMap(merged, m));
+              return Array.from(merged.values());
+            });
+          }
+        });
       } catch {}
     };
 
     const interval = setInterval(() => {
       void syncLiveTotalHeartbeat();
-    }, 45000);
+    }, 60000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalApiConfig.gender, externalApiConfig.modelsCountry, externalApiConfig.tag, externalApiConfig.profileEthnicity]);
@@ -2546,6 +2704,7 @@ export default function App() {
 
     let active = true;
     const checkAudienceChatCount = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const res = await fetch(`/api/live-chat/${encodeURIComponent(cleanedRoomId)}`);
         const ctype = (res.headers.get('content-type') || '').toLowerCase();
@@ -2559,7 +2718,7 @@ export default function App() {
     };
 
     void checkAudienceChatCount();
-    const timer = window.setInterval(checkAudienceChatCount, 4000);
+    const timer = window.setInterval(checkAudienceChatCount, 6000);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -2747,11 +2906,25 @@ export default function App() {
       }
     }
     void fetchExternalDicts();
-    void syncAllExternalModels();
-    fetch('/api/app-file')
+    fetchWithTimeout('/api/app-file', {}, 5000)
       .then(r => r.json())
       .then(d => { if (d?.appFile) setUploadedAppFile(d.appFile); })
       .catch(() => {});
+    const syncTimer = window.setTimeout(() => {
+      void syncAllExternalModels();
+    }, 60);
+    const handleBackOnline = () => {
+      void fetchExternalDicts();
+      void syncAllExternalModels();
+    };
+    window.addEventListener('online', handleBackOnline);
+    return () => {
+      window.clearTimeout(syncTimer);
+      window.removeEventListener('online', handleBackOnline);
+      try {
+        syncAbortControllerRef.current?.abort();
+      } catch {}
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -3945,7 +4118,7 @@ export default function App() {
 
   // Filter videos: Free Live Models under '🔴 Live Model', Paid models under '🔒 Private Model', Teen under '🍒 Teen (18+)'
   const filteredVideos = useMemo(() => {
-    const qLower = searchQuery.trim().toLowerCase();
+    const qLower = deferredSearchQuery.trim().toLowerCase();
     return allStreamVideos.filter(video => {
       const matchesSearch =
         !qLower ||
@@ -3967,7 +4140,7 @@ export default function App() {
       }
       return matchesSearch && video.category.toLowerCase().includes(selectedCategory.replace(/[^a-zA-Z]/g, '').toLowerCase());
     });
-  }, [allStreamVideos, searchQuery, activeSmartSearchLabel, selectedCategory]);
+  }, [allStreamVideos, deferredSearchQuery, activeSmartSearchLabel, selectedCategory]);
 
   // Token System Handlers (1 Token = ₱10 GCash for Male User, ₱5 Peso payout value for Model)
   const handleBuyTokensWithCredit = (tokensToBuy: number) => {
@@ -4125,25 +4298,29 @@ export default function App() {
           </div>
         )}
 
-        <PromoterPortalWorkspace
-          mode="standalone"
-          promoterForm={promoterForm}
-          setPromoterForm={setPromoterForm}
-          handlePromoterSubmit={handlePromoterSubmit}
-          promoterShareLink={promoterShareLink}
-          promoterSubmissions={promoterSubmissions}
-          getPromoterRewardAmount={getPromoterRewardAmount}
-          getPromoterDurationLabel={getPromoterDurationLabel}
-          onBack={() => {
-            if (typeof window !== 'undefined') {
-              window.location.href = window.location.pathname;
-            }
-          }}
-          onCopyShareLink={() => {
-            navigator.clipboard?.writeText(promoterShareLink);
-            showToast('Promoter Upload Link copied to clipboard!', 'success');
-          }}
-        />
+        <ErrorBoundary variant="section">
+          <Suspense fallback={<LazyFallback fullScreen />}>
+            <PromoterPortalWorkspace
+              mode="standalone"
+              promoterForm={promoterForm}
+              setPromoterForm={setPromoterForm}
+              handlePromoterSubmit={handlePromoterSubmit}
+              promoterShareLink={promoterShareLink}
+              promoterSubmissions={promoterSubmissions}
+              getPromoterRewardAmount={getPromoterRewardAmount}
+              getPromoterDurationLabel={getPromoterDurationLabel}
+              onBack={() => {
+                if (typeof window !== 'undefined') {
+                  window.location.href = window.location.pathname;
+                }
+              }}
+              onCopyShareLink={() => {
+                navigator.clipboard?.writeText(promoterShareLink);
+                showToast('Promoter Upload Link copied to clipboard!', 'success');
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       </div>
     );
   }
@@ -4176,38 +4353,40 @@ export default function App() {
       )}
 
       {(isChikasDatingStandalone || isChikasDatingOpen) ? (
-        <ChikasDatingPortal
-          models={(() => {
-            const merged = [...chikasPinayModels, ...modelsList, ...externalModelsList];
-            const seen = new Set<string>();
-            return merged.filter(m => {
-              if (seen.has(m.id)) return false;
-              seen.add(m.id);
-              return true;
-            });
-          })()}
-          maleUser={maleUser}
-          loggedInModel={modelsList.find(m => m.id === loggedInModelId) || null}
-          hasAvailVideoCall={hasAvailVideoCall || isAdminLoggedIn}
-          isPreviewModeFromAdmin={isChikasDatingOpen && !isChikasDatingStandalone}
-          isAdminLoggedIn={isAdminLoggedIn}
-          onBackToAdminOrMain={() => {
-            if (isChikasDatingOpen && !isChikasDatingStandalone) {
-              setIsChikasDatingOpen(false);
-              setIsAdminDashboardOpen(true);
-              setAdminActiveTab('chikas_dating');
-            } else if (typeof window !== 'undefined') {
-              window.location.href = window.location.pathname;
-            }
-          }}
-          onOpenCashIn={(preset) => handleOpenGcashTopUp(preset)}
-          onOpenBuyTokens={() => setIsBuyTokensModalOpen(true)}
-          onOpenAvailCall={(chosen) => {
-            const matched = chosen
-              ? [...chikasPinayModels, ...modelsList, ...externalModelsList].find(m => m.id === chosen.id || m.stageName === chosen.stageName)
-              : undefined;
-            handleAvailVideoCall(matched);
-          }}
+        <ErrorBoundary variant="section">
+          <Suspense fallback={<LazyFallback fullScreen />}>
+            <ChikasDatingPortal
+              models={(() => {
+                const merged = [...chikasPinayModels, ...modelsList, ...externalModelsList];
+                const seen = new Set<string>();
+                return merged.filter(m => {
+                  if (seen.has(m.id)) return false;
+                  seen.add(m.id);
+                  return true;
+                });
+              })()}
+              maleUser={maleUser}
+              loggedInModel={modelsList.find(m => m.id === loggedInModelId) || null}
+              hasAvailVideoCall={hasAvailVideoCall || isAdminLoggedIn}
+              isPreviewModeFromAdmin={isChikasDatingOpen && !isChikasDatingStandalone}
+              isAdminLoggedIn={isAdminLoggedIn}
+              onBackToAdminOrMain={() => {
+                if (isChikasDatingOpen && !isChikasDatingStandalone) {
+                  setIsChikasDatingOpen(false);
+                  setIsAdminDashboardOpen(true);
+                  setAdminActiveTab('chikas_dating');
+                } else if (typeof window !== 'undefined') {
+                  window.location.href = window.location.pathname;
+                }
+              }}
+              onOpenCashIn={(preset) => handleOpenGcashTopUp(preset)}
+              onOpenBuyTokens={() => setIsBuyTokensModalOpen(true)}
+              onOpenAvailCall={(chosen) => {
+                const matched = chosen
+                  ? [...chikasPinayModels, ...modelsList, ...externalModelsList].find(m => m.id === chosen.id || m.stageName === chosen.stageName)
+                  : undefined;
+                handleAvailVideoCall(matched);
+              }}
           onSendTokens={handleSendTokens}
           onOpenRegisterUser={() => {
             setAuthError('');
@@ -4220,9 +4399,11 @@ export default function App() {
             setLoginPassword('');
             setIsLoginModalOpen(true);
           }}
-          onLogout={handleLogoutAccount}
-          onToast={showToast}
-        />
+              onLogout={handleLogoutAccount}
+              onToast={showToast}
+            />
+          </Suspense>
+        </ErrorBoundary>
       ) : (
       <>
       {/* 18+ AGE VERIFICATION GATE MODAL */}
@@ -5001,7 +5182,7 @@ export default function App() {
 
         {/* STRICTLY SEPARATED LIVE MODELS & PRIVATE MODELS GRIDS */}
         {(() => {
-          const qLower = searchQuery.trim().toLowerCase();
+          const qLower = deferredSearchQuery.trim().toLowerCase();
           const seenIds = new Set<string>();
           const seenStageNames = new Set<string>();
           const seenCompactNames = new Set<string>();
@@ -5900,12 +6081,12 @@ export default function App() {
                           <div ref={loadMoreSentinelRef} className="flex flex-wrap items-center justify-center gap-2 pt-3 pb-1">
                             <button
                               type="button"
-                              onClick={() => setVisibleLiveCount(prev => prev + 1500)}
+                              onClick={() => setVisibleLiveCount(prev => prev + 48)}
                               className="theme-surface px-5 py-2.5 rounded-xl border text-xs font-extrabold flex items-center gap-2 shadow cursor-pointer"
                             >
                               <RefreshCw className="w-3.5 h-3.5 theme-accent-text" />
                               <span>
-                                Load +1,500 Online ({visibleFreeLiveModels.length.toLocaleString()} / {scrollableAllModels.length.toLocaleString()})
+                                Load +48 Online ({visibleFreeLiveModels.length.toLocaleString()} / {scrollableAllModels.length.toLocaleString()})
                               </span>
                             </button>
                             <button
@@ -7120,15 +7301,19 @@ export default function App() {
                   {/* Remote Match Feed */}
                   <div className="relative aspect-video bg-[#0c1018] rounded-2xl overflow-hidden border border-pink-500/40 flex items-center justify-center">
                     {randomMatch.modelRef?.streamUrl ? (
-                      <HlsLivePlayer
-                        streamUrl={randomMatch.modelRef.streamUrl}
-                        fallbackImage={randomMatch.avatar || MODEL_ONLINE_PROMO_PIC}
-                        alt={randomMatch.name}
-                        muted={false}
-                        fitMode="cover"
-                        className="w-full h-full"
-                        audioButtonClassName="absolute top-2 right-2 z-30 flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/70 hover:bg-black/90 border border-white/20 text-white text-[10px] font-bold shadow cursor-pointer"
-                      />
+                      <ErrorBoundary variant="section">
+                        <Suspense fallback={<LazyFallback />}>
+                          <HlsLivePlayer
+                            streamUrl={randomMatch.modelRef.streamUrl}
+                            fallbackImage={randomMatch.avatar || MODEL_ONLINE_PROMO_PIC}
+                            alt={randomMatch.name}
+                            muted={false}
+                            fitMode="cover"
+                            className="w-full h-full"
+                            audioButtonClassName="absolute top-2 right-2 z-30 flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/70 hover:bg-black/90 border border-white/20 text-white text-[10px] font-bold shadow cursor-pointer"
+                          />
+                        </Suspense>
+                      </ErrorBoundary>
                     ) : randomMatch.avatar ? (
                       <img
                         src={randomMatch.avatar}
@@ -7867,15 +8052,19 @@ export default function App() {
                   </div>
 
                   {/* LIVE AUDIENCE, USERS & ADMIN CHAT (Prominent Top View for Model) */}
-                  <LiveStreamChat
-                    roomName={currentModel.stageName}
-                    currentUserName={currentModel.stageName}
-                    currentUserRole="model"
-                    isAuthenticated={true}
-                    title={`Live Audience, Users & Admin Chat — ${currentModel.stageName}`}
-                    subtitle="Nababasa mo rito lahat ng live messages & requests mula sa audience, users, at Admin"
-                    onMessagesCountChange={setModelChatMessageCount}
-                  />
+                  <ErrorBoundary variant="section">
+                    <Suspense fallback={<LazyFallback />}>
+                      <LiveStreamChat
+                        roomName={currentModel.stageName}
+                        currentUserName={currentModel.stageName}
+                        currentUserRole="model"
+                        isAuthenticated={true}
+                        title={`Live Audience, Users & Admin Chat — ${currentModel.stageName}`}
+                        subtitle="Nababasa mo rito lahat ng live messages & requests mula sa audience, users, at Admin"
+                        onMessagesCountChange={setModelChatMessageCount}
+                      />
+                    </Suspense>
+                  </ErrorBoundary>
 
                   {/* UNLIMITED PHOTO ALBUM UPLOAD MANAGER */}
                   <div className="bg-[#181d2a] p-4 sm:p-5 rounded-2xl border border-[#262f44] space-y-4">
@@ -7976,15 +8165,19 @@ export default function App() {
                 </button>
               </div>
               <div className="flex-1 min-h-0 p-3 sm:p-4">
-                <LiveStreamChat
-                  roomName={currentModel.stageName}
-                  currentUserName={currentModel.stageName}
-                  currentUserRole="model"
-                  isAuthenticated={true}
-                  title={`Audience, Users & Admin — ${currentModel.stageName}`}
-                  subtitle="Nababasa at nasasagot mo rito lahat ng messages ng viewers at admin"
-                  onMessagesCountChange={setModelChatMessageCount}
-                />
+                <ErrorBoundary variant="section">
+                  <Suspense fallback={<LazyFallback />}>
+                    <LiveStreamChat
+                      roomName={currentModel.stageName}
+                      currentUserName={currentModel.stageName}
+                      currentUserRole="model"
+                      isAuthenticated={true}
+                      title={`Audience, Users & Admin — ${currentModel.stageName}`}
+                      subtitle="Nababasa at nasasagot mo rito lahat ng messages ng viewers at admin"
+                      onMessagesCountChange={setModelChatMessageCount}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
               </div>
             </div>
           </div>
@@ -9578,24 +9771,32 @@ export default function App() {
 
                       <div className="grid grid-cols-1 lg:grid-cols-12 bg-black border-t border-[#242e44]">
                         <div className="lg:col-span-7 relative aspect-video max-h-[55dvh] w-full bg-black flex items-center justify-center">
-                          <HlsLivePlayer
-                            streamUrl={adminWatchModel.streamUrl}
-                            fallbackImage={adminWatchModel.profilePic || MODEL_ONLINE_PROMO_PIC}
-                            alt={adminWatchModel.stageName}
-                            fitMode={adminWatchFit}
-                            className="w-full h-full"
-                          />
+                          <ErrorBoundary variant="section">
+                            <Suspense fallback={<LazyFallback />}>
+                              <HlsLivePlayer
+                                streamUrl={adminWatchModel.streamUrl}
+                                fallbackImage={adminWatchModel.profilePic || MODEL_ONLINE_PROMO_PIC}
+                                alt={adminWatchModel.stageName}
+                                fitMode={adminWatchFit}
+                                className="w-full h-full"
+                              />
+                            </Suspense>
+                          </ErrorBoundary>
                         </div>
                         <div className="lg:col-span-5 p-3 bg-[#0f131c] border-t lg:border-t-0 lg:border-l border-[#242e44]">
-                          <LiveStreamChat
-                            roomName={adminWatchModel.stageName}
-                            currentUserName="Admin Edwin"
-                            currentUserRole="admin"
-                            isAuthenticated={true}
-                            title={`Admin Live Chat — ${adminWatchModel.stageName}`}
-                            subtitle="Talk to models & audience in real-time chat"
-                            compact
-                          />
+                          <ErrorBoundary variant="section">
+                            <Suspense fallback={<LazyFallback />}>
+                              <LiveStreamChat
+                                roomName={adminWatchModel.stageName}
+                                currentUserName="Admin Edwin"
+                                currentUserRole="admin"
+                                isAuthenticated={true}
+                                title={`Admin Live Chat — ${adminWatchModel.stageName}`}
+                                subtitle="Talk to models & audience in real-time chat"
+                                compact
+                              />
+                            </Suspense>
+                          </ErrorBoundary>
                         </div>
                       </div>
                     </div>
@@ -9797,20 +9998,24 @@ export default function App() {
 
             {/* BOX 9: WEBSITE THEME & LAYOUT STUDIO (20 MIXED-COLOR UI/UX DESIGNS) */}
             {adminActiveTab === 'themes' && (
-              <AdminThemeSelector
-                activeThemeId={activeSiteTheme.id}
-                layoutOverride={layoutOverride}
-                onSelectTheme={(id, clearLayout) => handleApplySiteTheme(id, clearLayout)}
-                onSelectLayoutOverride={(lv) => handleApplyLayoutOverride(lv)}
-                onResetDefault={() => handleApplySiteTheme(SITE_DESIGN_THEMES[0].id, true)}
-                onPreviewOnWebsite={() => {
-                  setIsAdminDashboardOpen(false);
-                  showToast(
-                    `Active Theme: ${activeSiteTheme.number}. ${activeSiteTheme.name} · ${LAYOUT_VARIANT_LABELS[effectiveSiteLayout]}`,
-                    'success'
-                  );
-                }}
-              />
+              <ErrorBoundary variant="section">
+                <Suspense fallback={<LazyFallback />}>
+                  <AdminThemeSelector
+                    activeThemeId={activeSiteTheme.id}
+                    layoutOverride={layoutOverride}
+                    onSelectTheme={(id, clearLayout) => handleApplySiteTheme(id, clearLayout)}
+                    onSelectLayoutOverride={(lv) => handleApplyLayoutOverride(lv)}
+                    onResetDefault={() => handleApplySiteTheme(SITE_DESIGN_THEMES[0].id, true)}
+                    onPreviewOnWebsite={() => {
+                      setIsAdminDashboardOpen(false);
+                      showToast(
+                        `Active Theme: ${activeSiteTheme.number}. ${activeSiteTheme.name} · ${LAYOUT_VARIANT_LABELS[effectiveSiteLayout]}`,
+                        'success'
+                      );
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             )}
 
             {/* BOX 10: APP FILE UPLOAD & MOBILE APK MANAGEMENT */}
@@ -10047,27 +10252,31 @@ export default function App() {
       {isPromoterPortalOpen && (
         <div className="fixed inset-0 z-50 bg-black/92 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           <div className="w-full max-w-6xl max-h-[95dvh] overflow-y-auto rounded-2xl">
-            <PromoterPortalWorkspace
-              mode="modal"
-              promoterForm={promoterForm}
-              setPromoterForm={setPromoterForm}
-              handlePromoterSubmit={handlePromoterSubmit}
-              promoterShareLink={promoterShareLink}
-              promoterSubmissions={promoterSubmissions}
-              getPromoterRewardAmount={getPromoterRewardAmount}
-              getPromoterDurationLabel={getPromoterDurationLabel}
-              onCopyShareLink={() => {
-                navigator.clipboard?.writeText(promoterShareLink);
-                showToast('Promoter Upload Link copied to clipboard!', 'success');
-              }}
-              onBack={() => {
-                setIsPromoterPortalOpen(false);
-                if (typeof window !== 'undefined' && window.location.search.includes('promoter')) {
-                  window.history.replaceState({}, '', window.location.pathname);
-                }
-              }}
-              onClose={() => setIsPromoterPortalOpen(false)}
-            />
+            <ErrorBoundary variant="section">
+              <Suspense fallback={<LazyFallback />}>
+                <PromoterPortalWorkspace
+                  mode="modal"
+                  promoterForm={promoterForm}
+                  setPromoterForm={setPromoterForm}
+                  handlePromoterSubmit={handlePromoterSubmit}
+                  promoterShareLink={promoterShareLink}
+                  promoterSubmissions={promoterSubmissions}
+                  getPromoterRewardAmount={getPromoterRewardAmount}
+                  getPromoterDurationLabel={getPromoterDurationLabel}
+                  onCopyShareLink={() => {
+                    navigator.clipboard?.writeText(promoterShareLink);
+                    showToast('Promoter Upload Link copied to clipboard!', 'success');
+                  }}
+                  onBack={() => {
+                    setIsPromoterPortalOpen(false);
+                    if (typeof window !== 'undefined' && window.location.search.includes('promoter')) {
+                      window.history.replaceState({}, '', window.location.pathname);
+                    }
+                  }}
+                  onClose={() => setIsPromoterPortalOpen(false)}
+                />
+              </Suspense>
+            </ErrorBoundary>
           </div>
         </div>
       )}
@@ -10214,38 +10423,42 @@ export default function App() {
         const isAuthed = Boolean(activeModelAccount || isAdminLoggedIn || (maleUser.isRegistered && maleUser.username));
 
         return (
-          <SwipeableLiveViewer
-            activeVideo={activeVideo}
-            streams={swipeStreams}
-            onSelectVideo={(nextVideo) => openModelStream(nextVideo as VideoItem)}
-            onClose={() => setActiveVideo(null)}
-            matchingModelTokens={matchingModel?.tokensReceived ?? 0}
-            userTokens={maleUser.tokens ?? 0}
-            onOpenBuyTokens={() => setIsBuyTokensModalOpen(true)}
-            hasLiked={hasLiked}
-            likesCount={likesCount}
-            onLike={handleLike}
-            isGiftDrawerOpen={isGiftDrawerOpen}
-            onToggleGiftDrawer={() => setIsGiftDrawerOpen(prev => !prev)}
-            onCloseGiftDrawer={() => setIsGiftDrawerOpen(false)}
-            onSendTokens={handleSendTokens}
-            onShare={() => {
-              navigator.clipboard?.writeText(window.location.href);
-              showToast('Live stream link copied!', 'success');
-            }}
-            chatName={chatName}
-            chatRole={chatRole}
-            isAuthenticated={isAuthed}
-            latestGiftEvent={latestGiftEvent}
-            freePreviewSecondsLeft={!hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn ? freePreviewSecondsLeft : null}
-            onOpenAvailModal={() => {
-              if (document.fullscreenElement) {
-                document.exitFullscreen().catch(() => {});
-              }
-              setActiveVideo(null);
-              handleAvailVideoCall(matchingModel);
-            }}
-          />
+          <ErrorBoundary variant="section">
+            <Suspense fallback={<LazyFallback fullScreen />}>
+              <SwipeableLiveViewer
+                activeVideo={activeVideo}
+                streams={swipeStreams}
+                onSelectVideo={(nextVideo) => openModelStream(nextVideo as VideoItem)}
+                onClose={() => setActiveVideo(null)}
+                matchingModelTokens={matchingModel?.tokensReceived ?? 0}
+                userTokens={maleUser.tokens ?? 0}
+                onOpenBuyTokens={() => setIsBuyTokensModalOpen(true)}
+                hasLiked={hasLiked}
+                likesCount={likesCount}
+                onLike={handleLike}
+                isGiftDrawerOpen={isGiftDrawerOpen}
+                onToggleGiftDrawer={() => setIsGiftDrawerOpen(prev => !prev)}
+                onCloseGiftDrawer={() => setIsGiftDrawerOpen(false)}
+                onSendTokens={handleSendTokens}
+                onShare={() => {
+                  navigator.clipboard?.writeText(window.location.href);
+                  showToast('Live stream link copied!', 'success');
+                }}
+                chatName={chatName}
+                chatRole={chatRole}
+                isAuthenticated={isAuthed}
+                latestGiftEvent={latestGiftEvent}
+                freePreviewSecondsLeft={!hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn ? freePreviewSecondsLeft : null}
+                onOpenAvailModal={() => {
+                  if (document.fullscreenElement) {
+                    document.exitFullscreen().catch(() => {});
+                  }
+                  setActiveVideo(null);
+                  handleAvailVideoCall(matchingModel);
+                }}
+              />
+            </Suspense>
+          </ErrorBoundary>
         );
       })()}
 
@@ -10326,13 +10539,17 @@ export default function App() {
                 <div className="relative aspect-video bg-black flex items-center justify-center group">
                   {!(activeVideo.isPrivateModel && !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn) && (
                     activeVideo.streamUrl ? (
-                      <HlsLivePlayer
-                        streamUrl={activeVideo.streamUrl}
-                        fallbackImage={activeVideo.thumbnail}
-                        alt={activeVideo.title}
-                        fitMode={privatePlayerFit}
-                        className="w-full h-full"
-                      />
+                      <ErrorBoundary variant="section">
+                        <Suspense fallback={<LazyFallback />}>
+                          <HlsLivePlayer
+                            streamUrl={activeVideo.streamUrl}
+                            fallbackImage={activeVideo.thumbnail}
+                            alt={activeVideo.title}
+                            fitMode={privatePlayerFit}
+                            className="w-full h-full"
+                          />
+                        </Suspense>
+                      </ErrorBoundary>
                     ) : (
                       <img 
                         src={activeVideo.thumbnail} 
@@ -10405,18 +10622,22 @@ export default function App() {
                   const isAuthed = Boolean(activeModelAccount || isAdminLoggedIn || (maleUser.isRegistered && maleUser.username));
 
                   return (
-                    <LiveStreamChat
-                      roomName={activeVideo.creator}
-                      currentUserName={chatName}
-                      currentUserRole={chatRole}
-                      isAuthenticated={isAuthed}
-                      onRequestAuth={() => {
-                        setActiveVideo(null);
-                        setIsLoginModalOpen(true);
-                      }}
-                      title={`Live Chat with ${activeVideo.creator}`}
-                      subtitle="Real-time chat between viewers & live model"
-                    />
+                    <ErrorBoundary variant="section">
+                      <Suspense fallback={<LazyFallback />}>
+                        <LiveStreamChat
+                          roomName={activeVideo.creator}
+                          currentUserName={chatName}
+                          currentUserRole={chatRole}
+                          isAuthenticated={isAuthed}
+                          onRequestAuth={() => {
+                            setActiveVideo(null);
+                            setIsLoginModalOpen(true);
+                          }}
+                          title={`Live Chat with ${activeVideo.creator}`}
+                          subtitle="Real-time chat between viewers & live model"
+                        />
+                      </Suspense>
+                    </ErrorBoundary>
                   );
                 })()}
               </div>

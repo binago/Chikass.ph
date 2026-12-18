@@ -121,8 +121,14 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
 
     const fetchHttpHistory = async () => {
       if (unmountedRef.current) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 5000);
       try {
-        const res = await fetch(`/api/live-chat/${encodeURIComponent(roomId)}`);
+        const res = await fetch(`/api/live-chat/${encodeURIComponent(roomId)}`, {
+          signal: controller.signal,
+        });
         const ctype = (res.headers.get('content-type') || '').toLowerCase();
         if (res.ok && ctype.includes('application/json')) {
           const data = await res.json();
@@ -134,7 +140,9 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
           }
           setConnectionState('connected');
         }
-      } catch {}
+      } catch {} finally {
+        window.clearTimeout(timeoutId);
+      }
     };
 
     const startHttpFallback = () => {
@@ -156,7 +164,7 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
       if (httpPollTimer === null) {
         httpPollTimer = window.setInterval(() => {
           void fetchHttpHistory();
-        }, 2500);
+        }, 4000);
       }
     };
 
@@ -166,43 +174,51 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
       if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
         void fetchHttpHistory();
       }
-    }, 2500);
+    }, 4000);
 
     const connect = () => {
       if (unmountedRef.current || usingHttpFallback) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${proto}//${window.location.host}/ws/live-chat`;
-      const ws = new WebSocket(wsUrl);
+      let ws: WebSocket;
+      try {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${proto}//${window.location.host}/ws/live-chat`;
+        ws = new WebSocket(wsUrl);
+      } catch {
+        startHttpFallback();
+        return;
+      }
       wsRef.current = ws;
 
       ws.onopen = () => {
         if (unmountedRef.current) {
-          ws.close();
+          try { ws.close(); } catch {}
           return;
         }
         retryAttempt = 0;
         setConnectionState('connected');
-        ws.send(
-          JSON.stringify({
-            type: 'join',
-            roomId,
-            senderName: effectiveName,
-            senderRole: currentUserRole,
-          })
-        );
+        try {
+          ws.send(
+            JSON.stringify({
+              type: 'join',
+              roomId,
+              senderName: effectiveName,
+              senderRole: currentUserRole,
+            })
+          );
 
-        if (pendingQueueRef.current.length > 0) {
-          const queued = [...pendingQueueRef.current];
-          pendingQueueRef.current = [];
-          queued.forEach((msg) => {
-            ws.send(
-              JSON.stringify({
-                type: 'chat:send',
-                ...msg,
-              })
-            );
-          });
-        }
+          if (pendingQueueRef.current.length > 0) {
+            const queued = [...pendingQueueRef.current];
+            pendingQueueRef.current = [];
+            queued.forEach((msg) => {
+              ws.send(
+                JSON.stringify({
+                  type: 'chat:send',
+                  ...msg,
+                })
+              );
+            });
+          }
+        } catch {}
       };
 
       ws.onmessage = (event) => {
@@ -229,7 +245,7 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
           return;
         }
         setConnectionState('reconnecting');
-        reconnectTimerRef.current = window.setTimeout(connect, 900);
+        reconnectTimerRef.current = window.setTimeout(connect, 1200);
       };
 
       ws.onerror = () => {
@@ -248,7 +264,7 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
         window.clearInterval(httpPollTimer);
       }
       if (wsRef.current) {
-        wsRef.current.close();
+        try { wsRef.current.close(); } catch {}
         wsRef.current = null;
       }
     };
@@ -258,27 +274,31 @@ export const LiveStreamChat: React.FC<LiveStreamChatProps> = ({
   useEffect(() => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(
-        JSON.stringify({
-          type: 'join',
-          roomId,
-          senderName: effectiveName,
-          senderRole: currentUserRole,
-        })
-      );
+      try {
+        ws.send(
+          JSON.stringify({
+            type: 'join',
+            roomId,
+            senderName: effectiveName,
+            senderRole: currentUserRole,
+          })
+        );
+      } catch {}
     }
   }, [effectiveName, currentUserRole, roomId]);
 
   const sendMessageThroughTransport = (msg: LiveChatMessage) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(
-        JSON.stringify({
-          type: 'chat:send',
-          ...msg,
-        })
-      );
-      return;
+      try {
+        ws.send(
+          JSON.stringify({
+            type: 'chat:send',
+            ...msg,
+          })
+        );
+        return;
+      } catch {}
     }
     fetch(`/api/live-chat/${encodeURIComponent(roomId)}`, {
       method: 'POST',

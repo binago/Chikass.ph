@@ -112,6 +112,21 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
     return () => ro.disconnect();
   }, [models.length, cardAspect, rankedTop10]);
 
+  const isInViewportRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        isInViewportRef.current = entries.some((entry) => entry.isIntersecting);
+      },
+      { rootMargin: '120px 0px' }
+    );
+    io.observe(viewport);
+    return () => io.disconnect();
+  }, [models.length]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const prefersReduced =
@@ -126,11 +141,12 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
       const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
       lastTs = now;
 
+      const isPageVisible = typeof document === 'undefined' || !document.hidden;
       const loopWidth = singleSetWidthRef.current;
       const track = trackRef.current;
       const viewport = viewportRef.current;
 
-      if (track && viewport && loopWidth > 0) {
+      if (isPageVisible && isInViewportRef.current && track && viewport && loopWidth > 0) {
         if (Math.abs(nudgeRemainingRef.current) > 0.4) {
           const step = nudgeRemainingRef.current * Math.min(1, dt * 11);
           offsetRef.current += step;
@@ -186,7 +202,7 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
           if (didDragRef.current) return;
           onSelectModel(model);
         }}
-        className={`theme-card group shrink-0 border overflow-hidden cursor-pointer flex flex-col transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl select-none ${
+        className={`theme-card group shrink-0 border overflow-hidden cursor-pointer flex flex-col transition-transform duration-150 ease-out hover:-translate-y-1 select-none ${
           rankedTop10
             ? 'w-[200px] sm:w-[238px] lg:w-[260px]'
             : cardAspect === 'poster'
@@ -207,7 +223,7 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
               loading="lazy"
               decoding="async"
               draggable={false}
-              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-150"
               referrerPolicy="no-referrer"
             />
           ) : (

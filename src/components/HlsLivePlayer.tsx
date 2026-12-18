@@ -68,61 +68,105 @@ export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
     if (!streamUrl || !videoEl) return;
 
     let hls: Hls | null = null;
+    let isDisposed = false;
+    let recoveryAttempts = 0;
 
     const startPlayback = () => {
-      videoEl.volume = 1;
-      videoEl.muted = desiredMutedRef.current;
-      videoEl.play().catch(() => {
-        // If unmuted autoplay is blocked by browser policy, fall back cleanly to muted playback
-        if (!videoEl.muted) {
-          videoEl.muted = true;
-          if (typeof controlledMuted !== 'boolean') {
-            setInternalMuted(true);
+      if (isDisposed) return;
+      try {
+        videoEl.volume = 1;
+        videoEl.muted = desiredMutedRef.current;
+        videoEl.play().catch(() => {
+          // If unmuted autoplay is blocked by browser policy, fall back cleanly to muted playback
+          if (isDisposed) return;
+          if (!videoEl.muted) {
+            videoEl.muted = true;
+            if (typeof controlledMuted !== 'boolean') {
+              setInternalMuted(true);
+            }
+            onMutedChange?.(true);
+            videoEl.play().catch(() => {});
           }
-          onMutedChange?.(true);
-          videoEl.play().catch(() => {});
-        }
-      });
+        });
+      } catch {}
     };
 
-    if (Hls.isSupported()) {
-      hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-        maxBufferLength: 10,
-      });
-      hls.loadSource(streamUrl);
-      hls.attachMedia(videoEl);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        setStreamReady(true);
-        startPlayback();
-      });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal) {
+    try {
+      if (Hls.isSupported()) {
+        hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: true,
+          capLevelToPlayerSize: true,
+          startLevel: -1,
+          abrEwmaDefaultEstimate: 400000,
+          maxBufferLength: 10,
+          maxMaxBufferLength: 20,
+          backBufferLength: 15,
+          manifestLoadingTimeOut: 8000,
+          manifestLoadingMaxRetry: 2,
+          levelLoadingTimeOut: 8000,
+          levelLoadingMaxRetry: 2,
+          fragLoadingTimeOut: 10000,
+          fragLoadingMaxRetry: 2,
+        });
+        hls.loadSource(streamUrl);
+        hls.attachMedia(videoEl);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (isDisposed) return;
+          setStreamReady(true);
+          startPlayback();
+        });
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (isDisposed || !data.fatal) return;
+          recoveryAttempts += 1;
+          if (recoveryAttempts <= 2 && hls) {
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+              try {
+                hls.startLoad();
+                return;
+              } catch {}
+            } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+              try {
+                hls.recoverMediaError();
+                return;
+              } catch {}
+            }
+          }
           setStreamFailed(true);
-          hls?.destroy();
-        }
-      });
-    } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-      videoEl.src = streamUrl;
-      const onLoaded = () => {
-        setStreamReady(true);
-        startPlayback();
-      };
-      const onErr = () => setStreamFailed(true);
-      videoEl.addEventListener('loadedmetadata', onLoaded);
-      videoEl.addEventListener('error', onErr);
-      return () => {
-        videoEl.removeEventListener('loadedmetadata', onLoaded);
-        videoEl.removeEventListener('error', onErr);
-      };
-    } else {
+          try {
+            hls?.destroy();
+          } catch {}
+        });
+      } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+        videoEl.src = streamUrl;
+        const onLoaded = () => {
+          if (isDisposed) return;
+          setStreamReady(true);
+          startPlayback();
+        };
+        const onErr = () => {
+          if (!isDisposed) setStreamFailed(true);
+        };
+        videoEl.addEventListener('loadedmetadata', onLoaded);
+        videoEl.addEventListener('error', onErr);
+        return () => {
+          isDisposed = true;
+          videoEl.removeEventListener('loadedmetadata', onLoaded);
+          videoEl.removeEventListener('error', onErr);
+        };
+      } else {
+        setStreamFailed(true);
+      }
+    } catch {
       setStreamFailed(true);
     }
 
     return () => {
+      isDisposed = true;
       if (hls) {
-        hls.destroy();
+        try {
+          hls.destroy();
+        } catch {}
       }
     };
   }, [streamUrl]);

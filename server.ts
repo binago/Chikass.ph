@@ -680,7 +680,7 @@ async function startServer() {
     }
 
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, user: toPublicUser(record, true) });
+    return res.json({ ok: true, user: toPublicUser(record, true), obmModelsOnline: obmSwitchState.obmModelsOnline });
   });
 
   app.post('/api/users/login', async (req, res) => {
@@ -748,7 +748,7 @@ async function startServer() {
     }
 
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, user: toPublicUser(found, true) });
+    return res.json({ ok: true, user: toPublicUser(found, true), obmModelsOnline: obmSwitchState.obmModelsOnline });
   });
 
   app.post('/api/users/sync', async (req, res) => {
@@ -783,7 +783,7 @@ async function startServer() {
     await persistUsersToDisk();
 
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, user: toPublicUser(existing, true) });
+    return res.json({ ok: true, user: toPublicUser(existing, true), obmModelsOnline: obmSwitchState.obmModelsOnline });
   });
 
   // Migrate any legacy browser-only localStorage users into persistent server disk once

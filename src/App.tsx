@@ -10,26 +10,26 @@ import {
   Coins, Gift, Maximize2, Minimize2, Clock, ChevronLeft, ChevronRight, Palette, Layout
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { safeReadJson, safeWriteJson } from './utils/safeStorage';
+import { safeReadJson, safeWriteJson, importWithRetry } from './utils/safeStorage';
 import { fetchWithTimeout, getNetworkQuality } from './utils/safeFetch';
 
 const PromoterPortalWorkspace = lazy(() =>
-  import('./components/PromoterPortalWorkspace').then((m) => ({ default: m.PromoterPortalWorkspace }))
+  importWithRetry(() => import('./components/PromoterPortalWorkspace')).then((m) => ({ default: m.PromoterPortalWorkspace }))
 );
 const LiveStreamChat = lazy(() =>
-  import('./components/LiveStreamChat').then((m) => ({ default: m.LiveStreamChat }))
+  importWithRetry(() => import('./components/LiveStreamChat')).then((m) => ({ default: m.LiveStreamChat }))
 );
 const HlsLivePlayer = lazy(() =>
-  import('./components/HlsLivePlayer').then((m) => ({ default: m.HlsLivePlayer }))
+  importWithRetry(() => import('./components/HlsLivePlayer')).then((m) => ({ default: m.HlsLivePlayer }))
 );
 const SwipeableLiveViewer = lazy(() =>
-  import('./components/SwipeableLiveViewer').then((m) => ({ default: m.SwipeableLiveViewer }))
+  importWithRetry(() => import('./components/SwipeableLiveViewer')).then((m) => ({ default: m.SwipeableLiveViewer }))
 );
 const ChikasDatingPortal = lazy(() =>
-  import('./components/ChikasDatingPortal').then((m) => ({ default: m.ChikasDatingPortal }))
+  importWithRetry(() => import('./components/ChikasDatingPortal')).then((m) => ({ default: m.ChikasDatingPortal }))
 );
 const AdminThemeSelector = lazy(() =>
-  import('./components/AdminThemeSelector').then((m) => ({ default: m.AdminThemeSelector }))
+  importWithRetry(() => import('./components/AdminThemeSelector')).then((m) => ({ default: m.AdminThemeSelector }))
 );
 
 const LazyFallback: React.FC<{ fullScreen?: boolean }> = ({ fullScreen = false }) => (
@@ -4731,33 +4731,6 @@ export default function App() {
         {/* Right Actions Zone */}
         <div className="flex items-center gap-1 sm:gap-2 lg:gap-2.5 shrink-0 relative">
           
-          {/* MALE USER CREDIT & TOKEN BALANCES (Visible on Mobile & Desktop) */}
-          {maleUser.isRegistered && (
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-              {/* Credit Balance */}
-              <button
-                onClick={() => handleOpenGcashTopUp(150)}
-                title="Tap to Cash In Credit Balance via GCash"
-                className="flex items-center gap-1 bg-[#181d2a] hover:bg-[#222a3d] border border-amber-500/40 px-1.5 sm:px-3 py-1.5 min-h-[34px] sm:min-h-[40px] rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-bold text-amber-400 transition-colors whitespace-nowrap shrink-0 tabular-nums shadow"
-              >
-                <Wallet className="w-3 h-3 sm:w-4 sm:h-4 shrink-0" />
-                <span>₱{maleUser.balanceCredit}</span>
-                <span className="hidden md:inline text-cyan-300">+ Cash In</span>
-              </button>
-
-              {/* Token Balance */}
-              <button
-                onClick={() => setIsBuyTokensModalOpen(true)}
-                title="Tokens Balance (₱10 each) — Click to Buy Tokens to Gift Models"
-                className="flex items-center gap-1 bg-gradient-to-r from-amber-500/15 via-yellow-500/10 to-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 px-1.5 sm:px-3 py-1.5 min-h-[34px] sm:min-h-[40px] rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-extrabold text-amber-300 transition-colors whitespace-nowrap shrink-0 tabular-nums shadow"
-              >
-                <Coins className="w-3 h-3 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
-                <span>{maleUser.tokens ?? 0}</span>
-                <span className="hidden md:inline bg-amber-500 text-black px-1.5 py-0.5 rounded text-[10px] font-black">+ Buy</span>
-              </button>
-            </div>
-          )}
-
           {/* RANDOM VIDEO CALL */}
           <button
             onClick={handleOpenRandomCall}
@@ -4895,116 +4868,119 @@ export default function App() {
 
                   {/* Profile Dropdown Menu */}
                   {isProfileMenuOpen && (
-                    <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] bg-[#141925] border border-[#263148] rounded-2xl shadow-2xl py-2 z-50 text-slate-200 divide-y divide-[#212a3d]">
-                      <div className="px-4 py-3 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full border border-pink-500 overflow-hidden bg-[#121622] flex items-center justify-center shrink-0">
-                          {activeProfilePic ? (
-                            <img src={activeProfilePic} alt="User" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                          ) : (
-                            <User className="w-5 h-5 text-slate-400" />
-                          )}
-                        </div>
-                        <div className="overflow-hidden">
-                          <h4 className="font-bold text-white text-xs truncate">
-                            {maleUser.isRegistered
-                              ? `@${maleUser.username}`
-                              : (loggedInModel ? loggedInModel.stageName : 'Guest Account')}
-                          </h4>
-                          {isAnyLoggedIn ? (
-                            <span 
-                              onClick={() => {
-                                const newPic = prompt('Enter Image URL for your Profile Picture:', activeProfilePic);
-                                if (newPic !== null) {
-                                  if (maleUser.isRegistered) {
-                                    const updatedUser = { ...maleUser, profilePic: newPic };
-                                    setMaleUser(updatedUser);
-                                    const norm = updatedUser.username.trim().replace(/^@/, '').toLowerCase();
-                                    const nextUsers = registeredUsers.map(u =>
-                                      u.username.trim().replace(/^@/, '').toLowerCase() === norm ? updatedUser : u
-                                    );
-                                    setRegisteredUsers(nextUsers);
-                                    try {
-                                      localStorage.setItem('chikas_active_male_user', JSON.stringify(updatedUser));
-                                      localStorage.setItem('chikas_registered_users', JSON.stringify(nextUsers));
-                                    } catch {}
-                                  } else if (loggedInModel) {
-                                    setModelsList(prev => prev.map(m => m.id === loggedInModel.id ? { ...m, profilePic: newPic } : m));
-                                  }
-                                }
-                              }}
-                              className="text-[10px] text-pink-400 font-medium cursor-pointer hover:underline block"
-                            >
-                              {activeProfilePic ? 'Change Profile Pic' : '+ Upload Profile Pic'}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-slate-400 block">Sign Up or Log In</span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* DIRECT DOWNLOAD CHIKAS APP & INSTALL BUTTON */}
-                      <div className="p-2.5 bg-gradient-to-r from-pink-950/60 via-purple-950/40 to-cyan-950/60 border-b border-[#212a3d]">
-                        <a
-                          href="https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk"
-                          download="chikasph.apk"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => {
-                            setIsProfileMenuOpen(false);
-                            showToast('Nagsisimula na ang direct download ng chikasph.apk...', 'success');
-                          }}
-                          className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 via-rose-500 to-cyan-500 hover:opacity-95 text-white font-black text-xs shadow-lg flex items-center justify-between gap-2 group transition-all border border-pink-400/40 cursor-pointer"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="p-1.5 bg-white/20 rounded-lg group-hover:scale-110 transition-transform">
-                              <DownloadCloud className="w-4 h-4 text-white" />
+                    <>
+                      <div
+                        className="fixed inset-0 z-40"
+                        onClick={() => setIsProfileMenuOpen(false)}
+                      />
+                      <div className="absolute top-full right-0 mt-2 w-72 max-w-[calc(100vw-1rem)] max-h-[82dvh] overflow-y-auto bg-[#141925] border border-[#2d3a54] rounded-2xl shadow-2xl py-2 z-50 text-slate-200 divide-y divide-[#212a3d]">
+                        <div className="px-4 py-3 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-10 h-10 rounded-full border border-pink-500 overflow-hidden bg-[#121622] flex items-center justify-center shrink-0">
+                              {activeProfilePic ? (
+                                <img src={activeProfilePic} alt="User" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                              ) : (
+                                <User className="w-5 h-5 text-slate-400" />
+                              )}
                             </div>
-                            <div className="min-w-0 text-left">
-                              <span className="block font-black truncate text-[11px] sm:text-xs text-white">Download Chikas App</span>
-                              <span className="block text-[9px] text-cyan-200 font-medium truncate">Direct APK Download &amp; Install</span>
+                            <div className="overflow-hidden">
+                              <h4 className="font-bold text-white text-xs truncate">
+                                {maleUser.isRegistered
+                                  ? `@${maleUser.username}`
+                                  : (loggedInModel ? loggedInModel.stageName : 'Guest Account')}
+                              </h4>
+                              {isAnyLoggedIn ? (
+                                <span 
+                                  onClick={() => {
+                                    const newPic = prompt('Enter Image URL for your Profile Picture:', activeProfilePic);
+                                    if (newPic !== null) {
+                                      if (maleUser.isRegistered) {
+                                        const updatedUser = { ...maleUser, profilePic: newPic };
+                                        setMaleUser(updatedUser);
+                                        const norm = updatedUser.username.trim().replace(/^@/, '').toLowerCase();
+                                        const nextUsers = registeredUsers.map(u =>
+                                          u.username.trim().replace(/^@/, '').toLowerCase() === norm ? updatedUser : u
+                                        );
+                                        setRegisteredUsers(nextUsers);
+                                        try {
+                                          localStorage.setItem('chikas_active_male_user', JSON.stringify(updatedUser));
+                                          localStorage.setItem('chikas_registered_users', JSON.stringify(nextUsers));
+                                        } catch {}
+                                      } else if (loggedInModel) {
+                                        setModelsList(prev => prev.map(m => m.id === loggedInModel.id ? { ...m, profilePic: newPic } : m));
+                                      }
+                                    }
+                                  }}
+                                  className="text-[10px] text-pink-400 font-medium cursor-pointer hover:underline block"
+                                >
+                                  {activeProfilePic ? 'Change Profile Pic' : '+ Upload Profile Pic'}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-cyan-300 font-semibold block">Sign Up or Log In Below</span>
+                              )}
                             </div>
                           </div>
-                          <span className="px-2 py-0.5 rounded-md bg-white text-pink-600 text-[10px] font-black uppercase shrink-0 shadow">
-                            APK
-                          </span>
-                        </a>
-                      </div>
+                          <button
+                            type="button"
+                            onClick={() => setIsProfileMenuOpen(false)}
+                            className="p-1.5 rounded-lg bg-[#1d2436] text-slate-300 hover:text-white cursor-pointer shrink-0"
+                            aria-label="Close Profile Menu"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
 
-                      <div className="py-1">
-                        {!isAnyLoggedIn ? (
-                          <>
-                            <button 
-                              onClick={() => { setIsProfileMenuOpen(false); setAuthError(''); setIsUserRegisterModalOpen(true); }}
-                              className="w-full px-4 py-2.5 text-left text-xs font-semibold flex items-center gap-3 hover:bg-[#1f283d] text-cyan-400 transition-colors"
-                            >
-                              <UserPlus className="w-4 h-4 text-cyan-400" />
-                              <span>Sign Up (User)</span>
-                            </button>
-
-                            <button 
-                              onClick={() => { setIsProfileMenuOpen(false); setAuthError(''); setIsModelRegisterModalOpen(true); }}
-                              className="w-full px-4 py-2.5 text-left text-xs font-semibold flex items-center gap-3 hover:bg-[#1f283d] text-pink-400 transition-colors"
-                            >
-                              <UserPlus className="w-4 h-4 text-pink-400" />
-                              <span>Sign Up (Model)</span>
-                            </button>
-
-                            <button 
+                        {!isAnyLoggedIn && (
+                          <div className="p-2.5 space-y-1.5 bg-[#101520]">
+                            <button
+                              type="button"
                               onClick={() => {
                                 setIsProfileMenuOpen(false);
                                 setAuthError('');
-                                setLoginRole('user');
-                                setLoginIdentifier('');
-                                setLoginPassword('');
-                                setIsLoginModalOpen(true);
+                                setIsUserRegisterModalOpen(true);
                               }}
-                              className="w-full px-4 py-2.5 text-left text-xs font-semibold flex items-center gap-3 hover:bg-[#1f283d] text-emerald-400 transition-colors"
+                              className="w-full px-3 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:opacity-95 text-white text-xs font-black flex items-center justify-between gap-2 shadow-lg shadow-cyan-500/25 cursor-pointer"
                             >
-                              <KeyRound className="w-4 h-4 text-emerald-400" />
-                              <span>Log In (User)</span>
+                              <span className="flex items-center gap-2">
+                                <UserPlus className="w-4 h-4 shrink-0" />
+                                <span>Sign Up (User)</span>
+                              </span>
+                              <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-md font-extrabold">Register</span>
                             </button>
 
-                            <button 
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsProfileMenuOpen(false);
+                                  setAuthError('');
+                                  setLoginRole('user');
+                                  setLoginIdentifier('');
+                                  setLoginPassword('');
+                                  setIsLoginModalOpen(true);
+                                }}
+                                className="px-2.5 py-2 rounded-xl bg-[#182235] hover:bg-[#202d46] border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                                <span>Log In (User)</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsProfileMenuOpen(false);
+                                  setAuthError('');
+                                  setIsModelRegisterModalOpen(true);
+                                }}
+                                className="px-2.5 py-2 rounded-xl bg-[#22182b] hover:bg-[#2d2038] border border-pink-500/40 text-pink-300 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                                <span>Sign Up (Model)</span>
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
                               onClick={() => {
                                 setIsProfileMenuOpen(false);
                                 setAuthError('');
@@ -5013,13 +4989,44 @@ export default function App() {
                                 setLoginPassword('');
                                 setIsLoginModalOpen(true);
                               }}
-                              className="w-full px-4 py-2.5 text-left text-xs font-semibold flex items-center gap-3 hover:bg-[#1f283d] text-amber-400 transition-colors"
+                              className="w-full px-3 py-2 rounded-xl bg-[#192030] hover:bg-[#212b40] border border-amber-500/30 text-amber-300 text-[11px] font-semibold flex items-center justify-center gap-2 cursor-pointer"
                             >
-                              <KeyRound className="w-4 h-4 text-amber-400" />
+                              <KeyRound className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                               <span>Log In (Model)</span>
                             </button>
-                          </>
-                        ) : (
+                          </div>
+                        )}
+
+                        {/* DIRECT DOWNLOAD CHIKAS APP & INSTALL BUTTON */}
+                        <div className="p-2.5 bg-gradient-to-r from-pink-950/60 via-purple-950/40 to-cyan-950/60">
+                          <a
+                            href="https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk"
+                            download="chikasph.apk"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => {
+                              setIsProfileMenuOpen(false);
+                              showToast('Nagsisimula na ang direct download ng chikasph.apk...', 'success');
+                            }}
+                            className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 via-rose-500 to-cyan-500 hover:opacity-95 text-white font-black text-xs shadow-lg flex items-center justify-between gap-2 group transition-all border border-pink-400/40 cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className="p-1.5 bg-white/20 rounded-lg group-hover:scale-110 transition-transform">
+                                <DownloadCloud className="w-4 h-4 text-white" />
+                              </div>
+                              <div className="min-w-0 text-left">
+                                <span className="block font-black truncate text-[11px] sm:text-xs text-white">Download Chikas App</span>
+                                <span className="block text-[9px] text-cyan-200 font-medium truncate">Direct APK Download &amp; Install</span>
+                              </div>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-md bg-white text-pink-600 text-[10px] font-black uppercase shrink-0 shadow">
+                              APK
+                            </span>
+                          </a>
+                        </div>
+
+                        <div className="py-1">
+                          {isAnyLoggedIn && (
                           <>
                             {maleUser.isRegistered && (
                               <div className="px-4 py-2.5 space-y-2 border-b border-[#212a3d]">
@@ -5027,14 +5034,46 @@ export default function App() {
                                   <span className="flex items-center gap-1.5 truncate">
                                     <Check className="w-4 h-4 text-emerald-400 shrink-0" /> @{maleUser.username}
                                   </span>
-                                  <span className="text-amber-400 font-black shrink-0">Credit: ₱{maleUser.balanceCredit}.00</span>
+                                  {isObmFreeUser && (
+                                    <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.5 rounded font-black shrink-0">
+                                      OBM FREE
+                                    </span>
+                                  )}
                                 </div>
-                                <div className="flex items-center justify-between text-[11px] bg-[#1a2130] px-2.5 py-1.5 rounded-lg border border-amber-500/30">
-                                  <span className="text-slate-300 flex items-center gap-1">
-                                    <Coins className="w-3.5 h-3.5 text-amber-400" /> Token Balance:
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsProfileMenuOpen(false);
+                                    handleOpenGcashTopUp(150);
+                                  }}
+                                  title="Tap to Cash In Credit Balance via GCash"
+                                  className="w-full flex items-center justify-between text-[11px] bg-[#181d2a] hover:bg-[#222a3d] px-2.5 py-2 rounded-lg border border-amber-500/40 transition-colors cursor-pointer tabular-nums"
+                                >
+                                  <span className="text-slate-200 flex items-center gap-1.5 font-semibold">
+                                    <Wallet className="w-3.5 h-3.5 text-amber-400 shrink-0" /> Credit Balance:
                                   </span>
-                                  <strong className="text-amber-300 font-extrabold">{maleUser.tokens ?? 0} Tokens</strong>
-                                </div>
+                                  <span className="flex items-center gap-1.5">
+                                    <strong className="text-amber-400 font-black">₱{maleUser.balanceCredit}.00</strong>
+                                    <span className="text-[10px] text-cyan-300 font-bold">+ Cash In</span>
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsProfileMenuOpen(false);
+                                    setIsBuyTokensModalOpen(true);
+                                  }}
+                                  title="Tap to Buy Tokens to Gift Models"
+                                  className="w-full flex items-center justify-between text-[11px] bg-[#1a2130] hover:bg-[#232c42] px-2.5 py-2 rounded-lg border border-amber-500/30 transition-colors cursor-pointer tabular-nums"
+                                >
+                                  <span className="text-slate-200 flex items-center gap-1.5 font-semibold">
+                                    <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" /> Token Balance:
+                                  </span>
+                                  <span className="flex items-center gap-1.5">
+                                    <strong className="text-amber-300 font-extrabold">{maleUser.tokens ?? 0} Tokens</strong>
+                                    <span className="text-[10px] text-amber-400 font-bold">+ Buy</span>
+                                  </span>
+                                </button>
                                 <span className="text-[10px] text-slate-400 block">
                                   {isObmFreeUser
                                     ? 'Free Watch (OBM) Active • Naka-unlock lahat ng models nang libre.'
@@ -5129,6 +5168,7 @@ export default function App() {
                         </div>
                       )}
                     </div>
+                    </>
                   )}
                   </div>
               );
@@ -6547,7 +6587,7 @@ export default function App() {
 
       {/* 1. MALE USER REGISTRATION MODAL */}
       {isUserRegisterModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[80] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
           <div className="bg-[#121620] border border-cyan-500/40 rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
             <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button 
@@ -7576,7 +7616,7 @@ export default function App() {
 
       {/* 3. MODEL REGISTRATION MODAL */}
       {isModelRegisterModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[80] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
           <div className="bg-[#121620] border border-pink-500/40 rounded-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
             <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button 
@@ -10353,7 +10393,7 @@ export default function App() {
 
       {/* 8. USER & MODEL LOG IN MODAL */}
       {isLoginModalOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[80] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
           <div className="bg-[#121620] border border-emerald-500/40 rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
             <div className="flex items-center justify-between border-b border-[#212635] px-5 py-3.5 bg-[#121620] shrink-0">
               <button 

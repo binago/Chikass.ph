@@ -53,3 +53,22 @@ export function installGlobalCrashGuards(): void {
     console.warn('[Anti-Crash] Caught global error:', event.message);
   });
 }
+
+export async function importWithRetry<T>(
+  importer: () => Promise<T>,
+  retries = 2,
+  delayMs = 350
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await importer();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}

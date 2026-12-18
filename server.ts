@@ -867,7 +867,7 @@ async function startServer() {
 
     pruneStalePresence();
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, serverTime: now });
+    return res.json({ ok: true, serverTime: now, obmModelsOnline: obmSwitchState.obmModelsOnline });
   });
 
   app.post('/api/presence/offline', (req, res) => {

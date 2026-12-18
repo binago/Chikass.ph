@@ -2809,31 +2809,53 @@ export default function App() {
     const syncObmSwitch = async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       try {
-        const res = await fetchWithTimeout('/api/obm-switch', { headers: { Accept: 'application/json' } }, 4000);
+        const res = await fetchWithTimeout('/api/obm-switch', { headers: { Accept: 'application/json' } }, 3000);
         if (!res.ok) return;
         const data = await res.json() as { obmModelsOnline?: boolean };
         if (active && typeof data.obmModelsOnline === 'boolean') {
-          setObmModelsOnline(data.obmModelsOnline);
+          const nextVal = data.obmModelsOnline;
+          if (nextVal !== obmModelsOnline) {
+            if (!nextVal) {
+              setActiveVideo(null);
+              setIsVideoCallModalOpen(false);
+              stopModelLiveStream();
+              showToast('Admin Switch OFF: Naka-offline ang mga models at live streams. Babalik sila pagka-on ng Admin.', 'error');
+            } else {
+              showToast('Admin Switch ON: Online na ulit ang mga models at live streams. Puwede nang manood!', 'success');
+            }
+          }
+          setObmModelsOnline(nextVal);
           try {
-            localStorage.setItem('chikas_obm_models_online', String(data.obmModelsOnline));
+            localStorage.setItem('chikas_obm_models_online', String(nextVal));
           } catch {}
         }
       } catch {}
     };
     void syncObmSwitch();
-    const intervalId = isObmFreeUser || isAdminLoggedIn ? window.setInterval(syncObmSwitch, 5000) : null;
+    const intervalId = window.setInterval(syncObmSwitch, 3000);
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'chikas_obm_models_online' && e.newValue !== null) {
-        setObmModelsOnline(e.newValue !== 'false');
+        const nextVal = e.newValue !== 'false';
+        if (nextVal !== obmModelsOnline) {
+          if (!nextVal) {
+            setActiveVideo(null);
+            setIsVideoCallModalOpen(false);
+            stopModelLiveStream();
+            showToast('Admin Switch OFF: Naka-offline ang mga models at live streams.', 'error');
+          } else {
+            showToast('Admin Switch ON: Online na ulit ang mga models at live streams!', 'success');
+          }
+        }
+        setObmModelsOnline(nextVal);
       }
     };
     window.addEventListener('storage', onStorage);
     return () => {
       active = false;
-      if (intervalId !== null) window.clearInterval(intervalId);
+      window.clearInterval(intervalId);
       window.removeEventListener('storage', onStorage);
     };
-  }, [isObmFreeUser, isAdminLoggedIn]);
+  }, [obmModelsOnline]);
 
   // Ensure restricted accounts (e.g. obm.nhess and OBM users) can never open or inherit the Admin Dashboard
   useEffect(() => {

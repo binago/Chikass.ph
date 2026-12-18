@@ -1,6 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { Volume2, VolumeX } from 'lucide-react';
+import { isLowEndDevice } from '../utils/deviceInfo';
+import { getNetworkQuality } from '../utils/safeFetch';
 
 interface HlsLivePlayerProps {
   streamUrl?: string;
@@ -17,7 +19,7 @@ interface HlsLivePlayerProps {
   onVideoRef?: (el: HTMLVideoElement | null) => void;
 }
 
-export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
+const HlsLivePlayerInner: React.FC<HlsLivePlayerProps> = ({
   streamUrl,
   fallbackImage,
   alt,
@@ -34,6 +36,7 @@ export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [internalMuted, setInternalMuted] = useState(false);
   const [streamReady, setStreamReady] = useState(false);
+  const [streamBuffering, setStreamBuffering] = useState(false);
   const [streamFailed, setStreamFailed] = useState(false);
 
   const isMuted = typeof controlledMuted === 'boolean' ? controlledMuted : internalMuted;
@@ -62,6 +65,7 @@ export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
 
   useEffect(() => {
     setStreamReady(false);
+    setStreamBuffering(false);
     setStreamFailed(false);
 
     const videoEl = videoRef.current;
@@ -71,13 +75,27 @@ export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
     let isDisposed = false;
     let recoveryAttempts = 0;
 
+    const netQuality = getNetworkQuality();
+    const lowEndAndroid = isLowEndDevice() || netQuality.isSlow;
+
+    const onWaiting = () => {
+      if (!isDisposed) setStreamBuffering(true);
+    };
+    const onPlaying = () => {
+      if (!isDisposed) {
+        setStreamReady(true);
+        setStreamBuffering(false);
+      }
+    };
+    videoEl.addEventListener('waiting', onWaiting);
+    videoEl.addEventListener('playing', onPlaying);
+
     const startPlayback = () => {
       if (isDisposed) return;
       try {
         videoEl.volume = 1;
         videoEl.muted = desiredMutedRef.current;
         videoEl.play().catch(() => {
-          // If unmuted autoplay is blocked by browser policy, fall back cleanly to muted playback
           if (isDisposed) return;
           if (!videoEl.muted) {
             videoEl.muted = true;
@@ -94,32 +112,42 @@ export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
     try {
       if (Hls.isSupported()) {
         hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: true,
+          enableWorker: typeof Worker !== 'undefined',
+          lowLatencyMode: !lowEndAndroid,
           capLevelToPlayerSize: true,
-          startLevel: -1,
-          abrEwmaDefaultEstimate: 400000,
-          maxBufferLength: 10,
-          maxMaxBufferLength: 20,
-          backBufferLength: 15,
-          manifestLoadingTimeOut: 8000,
-          manifestLoadingMaxRetry: 2,
-          levelLoadingTimeOut: 8000,
-          levelLoadingMaxRetry: 2,
-          fragLoadingTimeOut: 10000,
-          fragLoadingMaxRetry: 2,
+          startLevel: lowEndAndroid ? 0 : -1,
+          abrEwmaDefaultEstimate: lowEndAndroid ? 220000 : 400000,
+          maxBufferLength: lowEndAndroid ? 6 : 10,
+          maxMaxBufferLength: lowEndAndroid ? 12 : 20,
+          maxBufferSize: lowEndAndroid ? 12 * 1000 * 1000 : 35 * 1000 * 1000,
+          backBufferLength: lowEndAndroid ? 4 : 12,
+          manifestLoadingTimeOut: lowEndAndroid ? 9000 : 8000,
+          manifestLoadingMaxRetry: 3,
+          levelLoadingTimeOut: lowEndAndroid ? 9000 : 8000,
+          levelLoadingMaxRetry: 3,
+          fragLoadingTimeOut: lowEndAndroid ? 12000 : 10000,
+          fragLoadingMaxRetry: 3,
         });
         hls.loadSource(streamUrl);
         hls.attachMedia(videoEl);
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
           if (isDisposed) return;
+          // On low-end Android / slow data, cap max resolution <= 480p so video never lags or drops frames
+          if (lowEndAndroid && hls && Array.isArray(data?.levels) && data.levels.length > 1) {
+            let capIdx = 0;
+            for (let i = 0; i < data.levels.length; i++) {
+              const h = data.levels[i]?.height || 0;
+              if (h > 0 && h <= 480) capIdx = i;
+            }
+            hls.autoLevelCapping = capIdx;
+          }
           setStreamReady(true);
           startPlayback();
         });
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (isDisposed || !data.fatal) return;
           recoveryAttempts += 1;
-          if (recoveryAttempts <= 2 && hls) {
+          if (recoveryAttempts <= 3 && hls) {
             if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
               try {
                 hls.startLoad();
@@ -151,8 +179,15 @@ export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
         videoEl.addEventListener('error', onErr);
         return () => {
           isDisposed = true;
+          videoEl.removeEventListener('waiting', onWaiting);
+          videoEl.removeEventListener('playing', onPlaying);
           videoEl.removeEventListener('loadedmetadata', onLoaded);
           videoEl.removeEventListener('error', onErr);
+          try {
+            videoEl.pause();
+            videoEl.removeAttribute('src');
+            videoEl.load();
+          } catch {}
         };
       } else {
         setStreamFailed(true);
@@ -163,11 +198,19 @@ export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
 
     return () => {
       isDisposed = true;
+      videoEl.removeEventListener('waiting', onWaiting);
+      videoEl.removeEventListener('playing', onPlaying);
       if (hls) {
         try {
           hls.destroy();
         } catch {}
       }
+      // Immediately release Android hardware media decoder so switching models never hangs
+      try {
+        videoEl.pause();
+        videoEl.removeAttribute('src');
+        videoEl.load();
+      } catch {}
     };
   }, [streamUrl]);
 
@@ -223,19 +266,26 @@ export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
         autoPlay
         muted={isMuted}
         playsInline
+        preload="none"
         style={videoStyle}
-        className={`${mediaClassName} ${streamReady ? 'opacity-100' : 'opacity-0'} transition-[opacity,transform] duration-200 ease-out`}
+        className={`${mediaClassName} ${streamReady ? 'opacity-100' : 'opacity-0'} transition-opacity duration-200 ease-out`}
       />
+      {streamBuffering && streamReady && (
+        <div className="pointer-events-none absolute top-3 right-3 z-20 px-2.5 py-1 rounded-full bg-black/75 border border-white/15 text-[10px] font-bold text-slate-200 flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 border-2 border-pink-400 border-t-transparent rounded-full animate-spin" />
+          <span>Smooth Sync...</span>
+        </div>
+      )}
       {showAudioToggle && (
         <button
           type="button"
           onClick={toggleMute}
           className={
             audioButtonClassName ||
-            `absolute top-3 left-3 z-30 flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-full backdrop-blur-md border text-white text-[11px] font-bold shadow-lg cursor-pointer transition-colors ${
+            `absolute top-3 left-3 z-30 flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-full border text-white text-[11px] font-bold shadow-lg cursor-pointer transition-colors ${
               isMuted
-                ? 'bg-pink-600/90 hover:bg-pink-500 border-pink-300/70 animate-pulse'
-                : 'bg-black/65 hover:bg-black/85 border-emerald-400/50'
+                ? 'bg-pink-600/90 hover:bg-pink-500 border-pink-300/70'
+                : 'bg-black/75 hover:bg-black/90 border-emerald-400/50'
             }`
           }
           title={isMuted ? 'Unmute Live Audio' : 'Mute Live Audio'}
@@ -252,3 +302,5 @@ export const HlsLivePlayer: React.FC<HlsLivePlayerProps> = ({
     </div>
   );
 };
+
+export const HlsLivePlayer = memo(HlsLivePlayerInner);

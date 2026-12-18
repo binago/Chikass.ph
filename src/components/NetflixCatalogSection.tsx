@@ -9,6 +9,7 @@ import {
   User,
   Video,
 } from 'lucide-react';
+import { isLowEndDevice, isAndroidDevice } from '../utils/deviceInfo';
 import { SiteDesignTheme, ThemeCardAspect } from '../themes/siteThemes';
 
 export interface CatalogModelItem {
@@ -80,8 +81,16 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
   const dragStartOffsetRef = useRef<number>(0);
   const nudgeRemainingRef = useRef<number>(0);
   const [canLoop, setCanLoop] = useState<boolean>(false);
+  const useNativeLightScroll = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return isLowEndDevice() || isAndroidDevice() || window.innerWidth < 768;
+  }, []);
 
   useEffect(() => {
+    if (useNativeLightScroll) {
+      setCanLoop(false);
+      return;
+    }
     const viewport = viewportRef.current;
     const firstSet = firstSetRef.current;
     if (!viewport || !firstSet) return;
@@ -89,11 +98,9 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
     const measure = () => {
       const vw = viewport.clientWidth;
       const sw = firstSet.scrollWidth;
-      // Add gap between set 1 and set 2 (~14px on sm+, 12px on mobile)
       const gapPx = vw >= 640 ? 14 : 12;
       const loopWidth = sw + gapPx;
       singleSetWidthRef.current = loopWidth;
-      // Only enable seamless infinite loop when track is at least one card wider than viewport
       const shouldLoop = models.length >= 4 && sw > vw + 260;
       setCanLoop(shouldLoop);
       if (!shouldLoop) {
@@ -110,11 +117,12 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
     ro.observe(viewport);
     ro.observe(firstSet);
     return () => ro.disconnect();
-  }, [models.length, cardAspect, rankedTop10]);
+  }, [models.length, cardAspect, rankedTop10, useNativeLightScroll]);
 
   const isInViewportRef = useRef<boolean>(true);
 
   useEffect(() => {
+    if (useNativeLightScroll) return;
     const viewport = viewportRef.current;
     if (!viewport || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver(
@@ -125,17 +133,17 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
     );
     io.observe(viewport);
     return () => io.disconnect();
-  }, [models.length]);
+  }, [models.length, useNativeLightScroll]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || useNativeLightScroll) return;
     const prefersReduced =
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     if (prefersReduced) return;
 
     let rafId = 0;
     let lastTs = performance.now();
-    const SPEED_PX_PER_SEC = 34; // Silky-smooth leftward glide
+    const SPEED_PX_PER_SEC = 34;
 
     const tick = (now: number) => {
       const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
@@ -175,13 +183,17 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [canLoop]);
+  }, [canLoop, useNativeLightScroll]);
 
   if (models.length === 0 && !emptyText) return null;
 
   const scrollByAmount = (dir: -1 | 1) => {
     const viewport = viewportRef.current;
     const step = viewport ? Math.max(240, Math.round(viewport.clientWidth * 0.65)) : 320;
+    if (useNativeLightScroll && viewport) {
+      viewport.scrollBy({ left: dir * step, behavior: 'smooth' });
+      return;
+    }
     nudgeRemainingRef.current += dir * step;
   };
 
@@ -346,6 +358,15 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
 
       {models.length === 0 ? (
         <div className="theme-surface rounded-xl border p-4 text-xs theme-muted">{emptyText}</div>
+      ) : useNativeLightScroll ? (
+        <div
+          ref={viewportRef}
+          className="relative overflow-x-auto scrollbar-none pb-2 min-w-0 w-full touch-pan-x"
+        >
+          <div className="flex gap-3 shrink-0 w-max">
+            {models.map((model, idx) => renderModelCardItem(model, idx, 'mob'))}
+          </div>
+        </div>
       ) : (
         <div
           ref={viewportRef}

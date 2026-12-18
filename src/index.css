@@ -228,6 +228,29 @@
   }
 }
 
+/* Low-end Android GPU/RAM Fast Mode: eliminates backdrop-blur & continuous repaint jank */
+html.low-end-device .backdrop-blur-md,
+html.low-end-device .backdrop-blur-xl,
+html.low-end-device .backdrop-blur-sm,
+html.low-end-device .backdrop-blur {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.low-end-device .animate-pulse,
+html.low-end-device .animate-bounce,
+html.low-end-device .glow-effect {
+  animation: none !important;
+}
+
+html.low-end-device .theme-card {
+  transition: none !important;
+}
+
+html.low-end-device * {
+  scroll-behavior: auto !important;
+}
+
 /* Custom Video Hub Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;

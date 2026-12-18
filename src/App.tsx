@@ -12,6 +12,12 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { safeReadJson, safeWriteJson, importWithRetry } from './utils/safeStorage';
 import { fetchWithTimeout, getNetworkQuality } from './utils/safeFetch';
+import {
+  getDeviceInfoAsync,
+  getDeviceInfoSync,
+  getOrCreateClientSessionId,
+  isLowEndDevice,
+} from './utils/deviceInfo';
 
 const PromoterPortalWorkspace = lazy(() =>
   importWithRetry(() => import('./components/PromoterPortalWorkspace')).then((m) => ({ default: m.PromoterPortalWorkspace }))
@@ -209,6 +215,31 @@ interface MaleUser {
   profilePic: string;
   hasVipPass?: boolean;
   vipExpiresAt?: number;
+  isObm?: boolean;
+  lastDeviceName?: string;
+  lastAppMode?: 'Android App' | 'Mobile Web' | 'Desktop Web';
+  lastSeenAt?: number;
+  createdAt?: number;
+  isOnlineNow?: boolean;
+}
+
+interface OnlinePresenceSession {
+  sessionId: string;
+  username: string;
+  fullName: string;
+  isRegistered: boolean;
+  isObm: boolean;
+  deviceName: string;
+  appMode: 'Android App' | 'Mobile Web' | 'Desktop Web';
+  lastSeenAt: number;
+}
+
+interface AdminOnlineSummary {
+  totalOnlineAll: number;
+  onlineRegisteredUsers: number;
+  onlineObmUsers: number;
+  onlineGuestViewers: number;
+  activeSessions: OnlinePresenceSession[];
 }
 
 const INITIAL_MODELS: ModelAccount[] = [
@@ -740,6 +771,17 @@ export default function App() {
   const [adminWatchFit, setAdminWatchFit] = useState<'contain' | 'cover'>('contain');
   const [adminVisibleLiveCount, setAdminVisibleLiveCount] = useState(60);
   const [adminPreviewImage, setAdminPreviewImage] = useState<{ src: string; title: string } | null>(null);
+  const lowEndHardware = useMemo(() => isLowEndDevice(), []);
+  const clientSessionIdRef = useRef<string>(getOrCreateClientSessionId());
+  const [adminServerUsers, setAdminServerUsers] = useState<MaleUser[]>([]);
+  const [adminOnlineSummary, setAdminOnlineSummary] = useState<AdminOnlineSummary>({
+    totalOnlineAll: 0,
+    onlineRegisteredUsers: 0,
+    onlineObmUsers: 0,
+    onlineGuestViewers: 0,
+    activeSessions: [],
+  });
+  const [isLoadingAdminUsers, setIsLoadingAdminUsers] = useState(false);
 
   // Admin Notifications Feed (Model Registration Live Scan, Model Withdrawals, Cash-In, Promoters)
   const [adminNotifications, setAdminNotifications] = useState<AdminNotificationItem[]>(() => {
@@ -940,8 +982,8 @@ export default function App() {
     syncAbortControllerRef.current = controller;
     return { mySessionId, signal: controller.signal };
   };
-  const [visibleLiveCount, setVisibleLiveCount] = useState<number>(48);
-  const [visibleFeaturedCount, setVisibleFeaturedCount] = useState<number>(24);
+  const [visibleLiveCount, setVisibleLiveCount] = useState<number>(() => (isLowEndDevice() ? 24 : 48));
+  const [visibleFeaturedCount, setVisibleFeaturedCount] = useState<number>(() => (isLowEndDevice() ? 12 : 24));
   const [uploadedAppFile, setUploadedAppFile] = useState<{ name: string; url: string; size: string; uploadedAt: string } | null>({
     name: 'chikasph.apk',
     url: 'https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk',
@@ -1315,7 +1357,7 @@ export default function App() {
     const cfg = { ...externalApiConfig, ...override };
     const nextOffset = options?.offsetOverride ?? 0;
     const isAppend = Boolean(options?.append);
-    if (!isAppend) setVisibleLiveCount(48);
+    if (!isAppend) setVisibleLiveCount(lowEndHardware ? 24 : 48);
 
     setIsLoadingExternalModels(true);
     setExternalModelsError('');
@@ -1455,8 +1497,9 @@ export default function App() {
   const syncAllExternalModels = async (override?: Partial<typeof externalApiConfig>) => {
     const { mySessionId, signal } = beginNewSyncSession();
     const { isOffline, isSlow } = getNetworkQuality();
+    const isConstrained = isSlow || lowEndHardware;
     const cfg = { ...externalApiConfig, ...override };
-    setVisibleLiveCount(48);
+    setVisibleLiveCount(isConstrained ? 24 : 48);
 
     if (isOffline) {
       setIsLoadingExternalModels(false);
@@ -1498,15 +1541,15 @@ export default function App() {
       let firstRawCount = 0;
 
       if (isDefaultFullSync) {
-        // Wave 0 Priority Parallel Sync: lightweight on slow connections so buttons/scroll stay instant
+        // Wave 0 Priority Parallel Sync: super lightweight on low-end Android / slow connections so UI loads instantly
         const emptyFallback = { ok: false, data: { models: [] } };
-        const [phBatch, pinayTagBatch, teenBatch, teenPhBatch, globalBatch0] = isSlow
+        const [phBatch, pinayTagBatch, teenBatch, teenPhBatch, globalBatch0] = isConstrained
           ? await Promise.all([
-              fetchModelsBatchWithFallback(buildBatchQuery(0, 'ph', '', 120), 'ph', signal).catch(() => emptyFallback),
+              fetchModelsBatchWithFallback(buildBatchQuery(0, 'ph', '', 60), 'ph', signal).catch(() => emptyFallback),
               Promise.resolve(emptyFallback),
               Promise.resolve(emptyFallback),
               Promise.resolve(emptyFallback),
-              fetchModelsBatchWithFallback(buildBatchQuery(0, '', '', 200), '', signal),
+              fetchModelsBatchWithFallback(buildBatchQuery(0, '', '', 80), '', signal),
             ])
           : await Promise.all([
               fetchModelsBatchWithFallback(buildBatchQuery(0, 'ph', '', 400), 'ph', signal).catch(() => emptyFallback),
@@ -1599,17 +1642,17 @@ export default function App() {
         return;
       }
 
-      // Adaptive background waves: smaller & fewer on slow connections so clicks/video stay butter-smooth
+      // Adaptive background waves: ultra-lightweight on low-end Android / slow connections so touches & video stay butter-smooth
       const currentNet = getNetworkQuality();
-      if (currentNet.isOffline || currentNet.saveData) {
+      if (currentNet.isOffline || currentNet.saveData || lowEndHardware) {
         setIsSyncingAllModels(false);
         return;
       }
 
       const WAVE_SIZE = currentNet.isSlow ? 1 : 2;
-      const BATCH_SIZE = currentNet.isSlow ? 200 : 400;
-      const maxOffset = Math.min(totalAvailable + BATCH_SIZE, currentNet.isSlow ? 1200 : 6000);
-      const waveYieldMs = currentNet.isSlow ? 250 : 150;
+      const BATCH_SIZE = currentNet.isSlow ? 160 : 400;
+      const maxOffset = Math.min(totalAvailable + BATCH_SIZE, currentNet.isSlow ? 600 : 6000);
+      const waveYieldMs = currentNet.isSlow ? 320 : 150;
 
       for (let offset = BATCH_SIZE; offset < maxOffset; offset += WAVE_SIZE * BATCH_SIZE) {
         if (syncSessionIdRef.current !== mySessionId || getNetworkQuality().isOffline) return;
@@ -1877,6 +1920,7 @@ export default function App() {
   useEffect(() => {
     const syncLiveTotalHeartbeat = async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
+      if (lowEndHardware || activeVideo) return;
       const net = getNetworkQuality();
       if (net.isOffline || net.isSlow) return;
 
@@ -2802,6 +2846,156 @@ export default function App() {
       localStorage.removeItem('chikas_admin_logged_in');
     } catch {}
   }, [isAdminBlockedUser, isAdminLoggedIn, isAdminDashboardOpen, isAdminLoginModalOpen, isChikasLogoMenuOpen]);
+
+  // Apply low-end Android CSS fast-path once on mount + migrate legacy local users to persistent server storage
+  useEffect(() => {
+    if (typeof document !== 'undefined' && lowEndHardware) {
+      document.documentElement.classList.add('low-end-device');
+    }
+    const migrateLocalUsers = async () => {
+      try {
+        const stored = localStorage.getItem('chikas_registered_users');
+        if (!stored) return;
+        const parsed = JSON.parse(stored);
+        if (!Array.isArray(parsed) || parsed.length === 0) return;
+        const dev = await getDeviceInfoAsync();
+        await fetchWithTimeout(
+          '/api/users/migrate-local',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              users: parsed,
+              deviceName: dev.deviceName,
+              appMode: dev.appMode,
+            }),
+          },
+          5000
+        );
+      } catch {}
+    };
+    void migrateLocalUsers();
+  }, [lowEndHardware]);
+
+  // Live Online Presence Heartbeat (tracks online user count + phone/device model for Admin Dashboard)
+  useEffect(() => {
+    let active = true;
+    const sendHeartbeat = async () => {
+      if (!active) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      try {
+        const dev = await getDeviceInfoAsync();
+        await fetchWithTimeout(
+          '/api/presence/heartbeat',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sessionId: clientSessionIdRef.current,
+              username: maleUser.isRegistered ? maleUser.username : '',
+              fullName: maleUser.isRegistered ? maleUser.fullName : 'Guest',
+              isRegistered: Boolean(maleUser.isRegistered),
+              deviceName: dev.deviceName,
+              appMode: dev.appMode,
+            }),
+          },
+          4000
+        );
+      } catch {}
+    };
+
+    void sendHeartbeat();
+    const timer = window.setInterval(sendHeartbeat, 18000);
+    const onVisChange = () => {
+      if (!document.hidden) void sendHeartbeat();
+    };
+    const onPageExit = () => {
+      try {
+        if (navigator.sendBeacon) {
+          const blob = new Blob(
+            [JSON.stringify({ sessionId: clientSessionIdRef.current })],
+            { type: 'application/json' }
+          );
+          navigator.sendBeacon('/api/presence/offline', blob);
+        }
+      } catch {}
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    window.addEventListener('pagehide', onPageExit);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisChange);
+      window.removeEventListener('pagehide', onPageExit);
+    };
+  }, [maleUser.isRegistered, maleUser.username, maleUser.fullName]);
+
+  // Sync logged-in user's credit, tokens, profile pic & VIP state to server so they never lose balances across app/browser
+  useEffect(() => {
+    if (!maleUser.isRegistered || !maleUser.username.trim()) return;
+    const timer = window.setTimeout(() => {
+      const dev = getDeviceInfoSync();
+      void fetchWithTimeout(
+        '/api/users/sync',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: maleUser.username,
+            balanceCredit: maleUser.balanceCredit,
+            tokens: maleUser.tokens ?? 0,
+            profilePic: maleUser.profilePic || '',
+            hasVipPass: maleUser.hasVipPass,
+            vipExpiresAt: maleUser.vipExpiresAt,
+            deviceName: dev.deviceName,
+            appMode: dev.appMode,
+          }),
+        },
+        4500
+      ).catch(() => {});
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [
+    maleUser.isRegistered,
+    maleUser.username,
+    maleUser.balanceCredit,
+    maleUser.tokens,
+    maleUser.profilePic,
+    maleUser.hasVipPass,
+    maleUser.vipExpiresAt,
+  ]);
+
+  const fetchAdminUsersAndPresence = async () => {
+    setIsLoadingAdminUsers(true);
+    try {
+      const res = await fetchWithTimeout('/api/admin/users', { headers: { Accept: 'application/json' } }, 5000);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        users?: MaleUser[];
+        onlineSummary?: AdminOnlineSummary;
+      };
+      if (Array.isArray(data.users)) {
+        setAdminServerUsers(data.users);
+      }
+      if (data.onlineSummary) {
+        setAdminOnlineSummary(data.onlineSummary);
+      }
+    } catch {} finally {
+      setIsLoadingAdminUsers(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isAdminDashboardOpen || !isAdminLoggedIn || isAdminBlockedUser) return;
+    void fetchAdminUsersAndPresence();
+    const timer = window.setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        void fetchAdminUsersAndPresence();
+      }
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [isAdminDashboardOpen, isAdminLoggedIn, isAdminBlockedUser]);
 
   // Immediately close active model stream or female call when Admin flips OBM switch OFF
   useEffect(() => {
@@ -3961,7 +4155,7 @@ export default function App() {
     showToast(`Paid ₱${cost} (${durationText}) for ${selectedModel.stageName}! Bukas na ang 1-Day Free Live access. Credit: ₱${updatedBalance}.00.`, 'success');
   };
 
-  const handleUserRegisterSubmit = (e: React.FormEvent) => {
+  const handleUserRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
     const cleanUsername = maleUser.username.trim().replace(/^@/, '');
@@ -3971,22 +4165,69 @@ export default function App() {
       setAuthError('Please fill in Username, Full Name, Password, and GCash number.');
       return;
     }
-    const duplicateUser = registeredUsers.find(
-      u => u.username.trim().replace(/^@/, '').toLowerCase() === cleanUsername.toLowerCase()
-    );
-    if (duplicateUser) {
-      setAuthError(`Username @${cleanUsername} is already registered! Click "Already have an account? Log In here" below.`);
+
+    const dev = await getDeviceInfoAsync();
+    let serverUser: Partial<MaleUser> | null = null;
+    let serverDuplicateMsg = '';
+
+    try {
+      const resp = await fetchWithTimeout(
+        '/api/users/register',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: cleanUsername,
+            fullName: cleanFullName,
+            password: maleUser.password,
+            gcashNumber: cleanGcash,
+            profilePic: maleUser.profilePic || '',
+            deviceName: dev.deviceName,
+            appMode: dev.appMode,
+            sessionId: clientSessionIdRef.current,
+          }),
+        },
+        6000
+      );
+      const data = (await resp.json().catch(() => ({}))) as { user?: Partial<MaleUser>; error?: string };
+      if (resp.status === 409) {
+        serverDuplicateMsg = data.error || `Username @${cleanUsername} is already registered! Click "Already have an account? Log In here" below.`;
+      } else if (resp.ok && data.user) {
+        serverUser = data.user;
+      }
+    } catch {}
+
+    if (serverDuplicateMsg) {
+      setAuthError(serverDuplicateMsg);
       return;
     }
+
+    if (!serverUser) {
+      const duplicateUser = registeredUsers.find(
+        u => u.username.trim().replace(/^@/, '').toLowerCase() === cleanUsername.toLowerCase()
+      );
+      if (duplicateUser) {
+        setAuthError(`Username @${cleanUsername} is already registered! Click "Already have an account? Log In here" below.`);
+        return;
+      }
+    }
+
     const isObmAccount = /obm/i.test(cleanUsername);
     const registeredUser: MaleUser = {
       ...maleUser,
-      username: cleanUsername,
-      fullName: cleanFullName,
-      gcashNumber: cleanGcash,
-      balanceCredit: 0,
+      password: serverUser ? '' : maleUser.password,
+      username: serverUser?.username || cleanUsername,
+      fullName: serverUser?.fullName || cleanFullName,
+      gcashNumber: serverUser?.gcashNumber || cleanGcash,
+      balanceCredit: serverUser?.balanceCredit ?? 0,
+      tokens: serverUser?.tokens ?? 0,
       isRegistered: true,
-      hasVipPass: isObmAccount
+      isObm: isObmAccount,
+      hasVipPass: isObmAccount,
+      lastDeviceName: serverUser?.lastDeviceName || dev.deviceName,
+      lastAppMode: (serverUser?.lastAppMode as MaleUser['lastAppMode']) || dev.appMode,
+      lastSeenAt: serverUser?.lastSeenAt || Date.now(),
+      isOnlineNow: true,
     };
     const nextRegisteredUsers = [
       registeredUser,
@@ -4018,9 +4259,9 @@ export default function App() {
     setIsModelDashboardOpen(false);
     setIsUserRegisterModalOpen(false);
     if (isObmAccount) {
-      showToast(`Registration successful! Welcome @${cleanUsername}. Free Watch Active — libre ka nang manood at naka-unlock lahat ng models!`, 'success');
+      showToast(`Registration successful! Welcome @${cleanUsername}. Free Watch Active — saved na ang account mo para makapag-login anytime sa app o browser!`, 'success');
     } else {
-      showToast(`Registration successful! Welcome @${cleanUsername}. Credit Balance: ₱0.00 (Top up via GCash to avail calls).`, 'success');
+      showToast(`Registration successful! Welcome @${cleanUsername}. Saved na ang account mo — pwede ka mag-log in anytime sa app o browser!`, 'success');
       setIsVideoCallModalOpen(true);
     }
   };
@@ -4130,7 +4371,7 @@ export default function App() {
     showToast('Logged out successfully! You can sign up or log in again anytime.', 'success');
   };
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
     const rawQuery = loginIdentifier.trim();
@@ -4141,6 +4382,64 @@ export default function App() {
     }
 
     if (loginRole === 'user') {
+      const dev = await getDeviceInfoAsync();
+      let foundUser: MaleUser | null = null;
+      let serverAuthFailedMsg = '';
+      let serverNotFound = false;
+
+      try {
+        const resp = await fetchWithTimeout(
+          '/api/users/login',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              identifier: rawQuery,
+              password: loginPassword,
+              deviceName: dev.deviceName,
+              appMode: dev.appMode,
+              sessionId: clientSessionIdRef.current,
+            }),
+          },
+          6000
+        );
+        const data = (await resp.json().catch(() => ({}))) as {
+          user?: Partial<MaleUser>;
+          error?: string;
+          notFound?: boolean;
+        };
+        if (resp.ok && data.user?.username) {
+          foundUser = {
+            username: data.user.username,
+            fullName: data.user.fullName || data.user.username,
+            password: '',
+            gcashNumber: data.user.gcashNumber || '',
+            balanceCredit: Number(data.user.balanceCredit) || 0,
+            tokens: Number(data.user.tokens) || 0,
+            isRegistered: true,
+            profilePic: data.user.profilePic || '',
+            isObm: Boolean(data.user.isObm || /obm/i.test(data.user.username)),
+            hasVipPass: Boolean(data.user.hasVipPass),
+            vipExpiresAt: data.user.vipExpiresAt,
+            lastDeviceName: data.user.lastDeviceName || dev.deviceName,
+            lastAppMode: (data.user.lastAppMode as MaleUser['lastAppMode']) || dev.appMode,
+            lastSeenAt: data.user.lastSeenAt || Date.now(),
+            isOnlineNow: true,
+          };
+        } else if (resp.status === 401) {
+          serverAuthFailedMsg = data.error || 'Incorrect password for this account! Please check your password.';
+        } else if (resp.status === 404 || data.notFound) {
+          serverNotFound = true;
+        }
+      } catch {
+        serverNotFound = true;
+      }
+
+      if (serverAuthFailedMsg) {
+        setAuthError(serverAuthFailedMsg);
+        return;
+      }
+
       let allUsers = [...registeredUsers];
       try {
         const stored = localStorage.getItem('chikas_registered_users');
@@ -4161,28 +4460,55 @@ export default function App() {
         u.username.trim().replace(/^@/, '').toLowerCase() === cleanQuery ||
         u.fullName.trim().toLowerCase() === rawQuery.toLowerCase();
 
-      const foundUser = allUsers.find(
-        u => matchesIdentifier(u) && (u.password === loginPassword || u.password.trim() === loginPassword.trim())
-      );
+      // Fallback for legacy browser-only users; migrate to server immediately on match
+      if (!foundUser && serverNotFound) {
+        const localMatch = allUsers.find(
+          u => matchesIdentifier(u) && (u.password === loginPassword || u.password.trim() === loginPassword.trim())
+        );
+        if (localMatch) {
+          foundUser = localMatch;
+          void fetchWithTimeout(
+            '/api/users/migrate-local',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                users: [localMatch],
+                deviceName: dev.deviceName,
+                appMode: dev.appMode,
+              }),
+            },
+            4500
+          ).catch(() => {});
+        }
+      }
 
       if (foundUser) {
         stopModelLiveStream();
         const isObmAccount = /obm/i.test(foundUser.username || '');
-        const activeUser = {
+        const activeUser: MaleUser = {
           ...foundUser,
           isRegistered: true,
+          isObm: isObmAccount,
           hasVipPass: isObmAccount ? true : foundUser.hasVipPass,
-          vipExpiresAt: isObmAccount ? undefined : foundUser.vipExpiresAt
+          vipExpiresAt: isObmAccount ? undefined : foundUser.vipExpiresAt,
+          lastDeviceName: foundUser.lastDeviceName || dev.deviceName,
+          lastAppMode: foundUser.lastAppMode || dev.appMode,
         };
         const expTs = isObmAccount ? null : (activeUser.vipExpiresAt || null);
         const userHasVip = isObmAccount || Boolean(activeUser.hasVipPass && (!expTs || expTs > Date.now()));
         const nextExp = isObmAccount ? null : (userHasVip ? (expTs || Date.now() + ONE_DAY_VIP_MS) : null);
+        const updatedAllUsers = [
+          activeUser,
+          ...allUsers.filter(u => u.username.trim().replace(/^@/, '').toLowerCase() !== activeUser.username.trim().replace(/^@/, '').toLowerCase())
+        ];
         setMaleUser(activeUser);
-        setRegisteredUsers(allUsers);
+        setRegisteredUsers(updatedAllUsers);
         setVipExpiresAt(nextExp);
         setHasAvailVideoCall(userHasVip);
         setIsPreviewLockedModalOpen(false);
         try {
+          localStorage.setItem('chikas_registered_users', JSON.stringify(updatedAllUsers));
           localStorage.setItem('chikas_active_male_user', JSON.stringify(activeUser));
           localStorage.removeItem('chikas_admin_logged_in');
           if (userHasVip && (nextExp || isObmAccount)) {
@@ -8607,8 +8933,8 @@ export default function App() {
           },
           {
             id: 'users',
-            label: 'Registered Users',
-            badge: registeredUsers.length,
+            label: `Users (${adminOnlineSummary.totalOnlineAll} Online)`,
+            badge: Math.max(adminServerUsers.length, registeredUsers.length),
             activeClass: 'bg-sky-600/25 border-sky-400 text-white',
             badgeClass: 'bg-sky-500 text-black',
             icon: <User className="w-4 h-4 text-sky-400" />
@@ -8733,8 +9059,24 @@ export default function App() {
 
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
 
-            {/* 3 KPI Summary Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* 4 KPI Summary Cards (Includes Live Online Users & Devices) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div
+                onClick={() => handleSelectAdminTab('users')}
+                className="bg-[#181d2a] hover:bg-[#1e2536] p-4 rounded-xl border border-emerald-500/45 space-y-1 cursor-pointer transition-colors"
+              >
+                <span className="text-[11px] text-emerald-300 font-bold flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" />
+                  <span>Mga User na Naka-Online</span>
+                </span>
+                <span className="text-xl font-black text-emerald-400 block tabular-nums">
+                  {adminOnlineSummary.totalOnlineAll} Online Ngayon
+                </span>
+                <span className="text-[11px] text-slate-300 block">
+                  {adminOnlineSummary.onlineRegisteredUsers} Users ({adminOnlineSummary.onlineObmUsers} OBM) • {adminOnlineSummary.onlineGuestViewers} Guests
+                </span>
+              </div>
+
               <div className="bg-[#181d2a] p-4 rounded-xl border border-orange-500/30 space-y-1">
                 <span className="text-[11px] text-slate-400 block">Pending Model Withdrawals</span>
                 <span className="text-xl font-black text-orange-400 block">
@@ -8755,10 +9097,10 @@ export default function App() {
                 </span>
               </div>
 
-              <div className="bg-[#181d2a] p-4 rounded-xl border border-emerald-500/30 space-y-1">
-                <span className="text-[11px] text-slate-400 block">Accounts & System Balance</span>
-                <span className="text-xl font-black text-emerald-400 block">
-                  {registeredUsers.length} Users • {modelsList.length} Models
+              <div className="bg-[#181d2a] p-4 rounded-xl border border-sky-500/30 space-y-1">
+                <span className="text-[11px] text-slate-400 block">Saved Accounts &amp; Balance</span>
+                <span className="text-xl font-black text-sky-400 block">
+                  {Math.max(adminServerUsers.length, registeredUsers.length)} Users • {modelsList.length} Models
                 </span>
                 <span className="text-[11px] text-slate-300">
                   ₱{modelsList.reduce((acc, m) => acc + m.balance, 0)}.00 Model Balance
@@ -9178,15 +9520,44 @@ export default function App() {
               </div>
             )}
 
-            {/* BOX 4B: REGISTERED USERS ACCOUNTS */}
+            {/* BOX 4B: REGISTERED USERS ACCOUNTS + LIVE ONLINE & PHONE MODEL MONITOR */}
             {adminActiveTab === 'users' && (() => {
+              const mergedUsersMap = new Map<string, MaleUser>();
+              for (const su of adminServerUsers) {
+                const norm = su.username.trim().replace(/^@/, '').toLowerCase();
+                if (norm) mergedUsersMap.set(norm, su);
+              }
+              for (const lu of registeredUsers) {
+                const norm = lu.username.trim().replace(/^@/, '').toLowerCase();
+                if (!norm) continue;
+                const existing = mergedUsersMap.get(norm);
+                if (!existing) {
+                  mergedUsersMap.set(norm, lu);
+                } else if (!existing.password && lu.password) {
+                  mergedUsersMap.set(norm, { ...existing, password: lu.password });
+                }
+              }
+              const combinedUsers = Array.from(mergedUsersMap.values()).sort(
+                (a, b) => Number(Boolean(b.isOnlineNow)) - Number(Boolean(a.isOnlineNow)) || (b.lastSeenAt || 0) - (a.lastSeenAt || 0)
+              );
+
               const userQuery = adminUserSearch.trim().toLowerCase();
-              const filteredUsers = registeredUsers.filter(u =>
+              const filteredUsers = combinedUsers.filter(u =>
                 !userQuery ||
                 u.username.toLowerCase().includes(userQuery) ||
                 u.fullName.toLowerCase().includes(userQuery) ||
-                u.gcashNumber.toLowerCase().includes(userQuery)
+                u.gcashNumber.toLowerCase().includes(userQuery) ||
+                (u.lastDeviceName || '').toLowerCase().includes(userQuery)
               );
+
+              const formatLastSeen = (ts?: number) => {
+                if (!ts) return 'Saved';
+                const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+                if (diffSec < 45) return 'Active now';
+                if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+                if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+                return new Date(ts).toLocaleDateString();
+              };
 
               return (
                 <div className="bg-[#181d2a] p-5 rounded-2xl border border-sky-500/40 space-y-4">
@@ -9194,11 +9565,69 @@ export default function App() {
                     <div className="flex items-center gap-2.5">
                       <User className="w-5 h-5 text-sky-400" />
                       <div>
-                        <h3 className="text-sm font-black text-white">Registered Users Accounts Box (Separate from Models)</h3>
-                        <p className="text-xs text-slate-400">View every User account, Full Name, Username, Password, GCash Number, and Credit Balance</p>
+                        <h3 className="text-sm font-black text-white">Registered Users &amp; Live Phone Monitor</h3>
+                        <p className="text-xs text-slate-400">Permanent server-saved accounts (app + browser) with live online count and exact phone/device used</p>
                       </div>
                     </div>
-                    <span className="text-xs font-bold text-sky-400">{registeredUsers.length} Registered User{registeredUsers.length === 1 ? '' : 's'}</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void fetchAdminUsersAndPresence()}
+                        disabled={isLoadingAdminUsers}
+                        className="px-3 py-1.5 rounded-lg bg-[#222b40] hover:bg-[#2c3852] text-xs font-bold text-cyan-300 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isLoadingAdminUsers ? 'animate-spin' : ''}`} />
+                        <span>Refresh Live</span>
+                      </button>
+                      <span className="text-xs font-bold text-sky-400">{combinedUsers.length} Total User{combinedUsers.length === 1 ? '' : 's'}</span>
+                    </div>
+                  </div>
+
+                  {/* LIVE ONLINE USERS & PHONES SUMMARY BOX */}
+                  <div className="bg-[#121620] p-4 rounded-xl border border-emerald-500/40 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block" />
+                        <h4 className="text-xs sm:text-sm font-black text-emerald-300">
+                          Live Online Users: {adminOnlineSummary.totalOnlineAll} Active ({adminOnlineSummary.onlineRegisteredUsers} Registered • {adminOnlineSummary.onlineObmUsers} OBM • {adminOnlineSummary.onlineGuestViewers} Guests)
+                        </h4>
+                      </div>
+                      <span className="text-[10px] font-bold text-slate-400">Auto-updates every 8s</span>
+                    </div>
+
+                    {adminOnlineSummary.activeSessions.length === 0 ? (
+                      <p className="text-[11px] text-slate-400">No active viewer sessions detected right now.</p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
+                        {adminOnlineSummary.activeSessions.map((sess) => (
+                          <div
+                            key={sess.sessionId}
+                            className="bg-[#181d2a] border border-emerald-500/25 rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                                <strong className="text-white truncate">
+                                  {sess.isRegistered ? `@${sess.username}` : 'Guest Viewer'}
+                                </strong>
+                                {sess.isObm && (
+                                  <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-black shrink-0">
+                                    OBM
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-cyan-300 font-semibold truncate flex items-center gap-1 mt-0.5">
+                                <Smartphone className="w-3 h-3 shrink-0" />
+                                <span className="truncate">{sess.deviceName}</span>
+                              </div>
+                            </div>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#232c42] text-slate-200 font-bold shrink-0">
+                              {sess.appMode}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Quick Search Bar for Users */}
@@ -9208,23 +9637,26 @@ export default function App() {
                       type="text"
                       value={adminUserSearch}
                       onChange={(e) => setAdminUserSearch(e.target.value)}
-                      placeholder="Search User (Username, Full Name, or GCash)..."
+                      placeholder="Search User (Username, Full Name, GCash, or Phone Model)..."
                       className="w-full bg-[#121620] border border-[#28334d] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400"
                     />
                   </div>
 
                   {filteredUsers.length === 0 ? (
                     <div className="bg-[#121620] p-8 rounded-xl border border-[#252e44] text-center text-xs text-slate-400">
-                      {registeredUsers.length === 0
-                        ? 'No registered User accounts yet. Every new user signup will appear here automatically.'
+                      {combinedUsers.length === 0
+                        ? 'No registered User accounts yet. Every new user signup (app or browser) will be saved permanently here.'
                         : 'No matching users found for your search query.'}
                     </div>
                   ) : (
                     <div className="space-y-3">
                       {filteredUsers.map((u, idx) => {
+                        const normU = u.username.trim().replace(/^@/, '').toLowerCase();
                         const isCurrentSession =
                           maleUser.isRegistered &&
-                          maleUser.username.trim().replace(/^@/, '').toLowerCase() === u.username.trim().replace(/^@/, '').toLowerCase();
+                          maleUser.username.trim().replace(/^@/, '').toLowerCase() === normU;
+                        const isObmAcct = Boolean(u.isObm || /obm/i.test(u.username || ''));
+                        const isOnline = Boolean(u.isOnlineNow || isCurrentSession);
 
                         return (
                           <div key={`${u.username}-${idx}`} className="bg-[#121620] p-4 rounded-xl border border-[#262f44] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -9242,14 +9674,35 @@ export default function App() {
                                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">
                                     USER ACCOUNT
                                   </span>
-                                  {isCurrentSession && (
-                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400">
-                                      🟢 Active Session
+                                  {isObmAcct && (
+                                    <span className="text-[10px] font-black px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                      OBM FREE
                                     </span>
                                   )}
+                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                                    isOnline
+                                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                      : 'bg-slate-800 text-slate-400 border border-slate-700'
+                                  }`}>
+                                    {isOnline ? '🟢 ONLINE NOW' : `⚫ Offline (${formatLastSeen(u.lastSeenAt)})`}
+                                  </span>
                                 </div>
 
-                                {/* Separate Highlighted Username & Password Credentials */}
+                                {/* Phone / Device Used + App/Browser Mode */}
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <div className="bg-[#181d2a] border border-cyan-500/35 rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs">
+                                    <Smartphone className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                                    <span className="text-slate-400">Phone/Device:</span>
+                                    <strong className="text-cyan-300">{u.lastDeviceName || 'Unknown Device'}</strong>
+                                    {u.lastAppMode && (
+                                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-200 font-bold">
+                                        {u.lastAppMode}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Username & Account Status */}
                                 <div className="flex flex-wrap items-center gap-2 pt-0.5 max-w-full">
                                   <div className="bg-[#181d2a] border border-sky-500/30 rounded-lg px-2.5 py-1 flex flex-wrap items-center gap-1.5 text-xs max-w-full">
                                     <span className="text-slate-400">Username:</span>
@@ -9267,23 +9720,9 @@ export default function App() {
                                     </button>
                                   </div>
 
-                                  <div className="bg-[#181d2a] border border-pink-500/35 rounded-lg px-2.5 py-1 flex flex-wrap items-center gap-1.5 text-xs max-w-full">
-                                    <KeyRound className="w-3 h-3 text-pink-400 shrink-0" />
-                                    <span className="text-slate-400">Password:</span>
-                                    <strong className="text-pink-300 font-mono select-all break-all">{u.password || '(no password)'}</strong>
-                                    {u.password && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          navigator.clipboard.writeText(u.password);
-                                          showToast(`Copied password for @${u.username}`, 'success');
-                                        }}
-                                        className="text-slate-400 hover:text-white ml-1 shrink-0"
-                                        title="Copy Password"
-                                      >
-                                        <Copy className="w-3 h-3" />
-                                      </button>
-                                    )}
+                                  <div className="bg-[#181d2a] border border-emerald-500/35 rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs">
+                                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                    <span className="text-emerald-300 font-bold">Saved Permanently (App + Web)</span>
                                   </div>
                                 </div>
 
@@ -9296,8 +9735,12 @@ export default function App() {
                             <div className="flex items-center gap-2 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => {
+                                onClick={async () => {
                                   const normTarget = u.username.trim().replace(/^@/, '').toLowerCase();
+                                  try {
+                                    await fetchWithTimeout(`/api/admin/users/${encodeURIComponent(normTarget)}`, { method: 'DELETE' }, 4000);
+                                  } catch {}
+                                  setAdminServerUsers(prev => prev.filter(item => item.username.trim().replace(/^@/, '').toLowerCase() !== normTarget));
                                   const nextUsers = registeredUsers.filter(
                                     item => item.username.trim().replace(/^@/, '').toLowerCase() !== normTarget
                                   );

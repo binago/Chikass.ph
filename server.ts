@@ -39,12 +39,23 @@ function normalizeRoomId(raw: unknown): string {
 async function startServer() {
   const app = express();
   app.use((req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, Range');
+    res.header('Access-Control-Expose-Headers', 'Content-Length, Content-Range');
+    if (req.method === 'OPTIONS') {
+      return res.status(200).end();
+    }
+    next();
+  });
+  app.use((req, res, next) => {
     if (/\/\.env/i.test(req.path)) {
       return res.status(404).end();
     }
     next();
   });
-  app.use(express.json({ limit: '1500kb' }));
+  app.use(express.json({ limit: '50mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
   // Server-authoritative room chat history & active socket tracking
   const roomMessages = new Map<string, ChatMessage[]>();
@@ -189,22 +200,16 @@ async function startServer() {
     }
   } catch {}
 
-  // If no saved config, check disk files
+  const DEFAULT_APP_FILE_INFO = {
+    name: 'chikasph.apk',
+    url: 'https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk',
+    size: 'Official Direct APK',
+    uploadedAt: 'Active Verified Build',
+  };
+
   if (!uploadedAppFileInfo) {
-    try {
-      const existingFiles = fs.readdirSync(uploadsDir);
-      const appFile = existingFiles.find((f) => /\.(apk|ipa|app|zip|dmg|exe)$/i.test(f) && !f.startsWith('chunk_'));
-      if (appFile) {
-        const stats = fs.statSync(path.join(uploadsDir, appFile));
-        uploadedAppFileInfo = {
-          name: appFile.replace(/^\d+_/, ''),
-          url: `/uploads/${appFile}`,
-          size: `${(stats.size / (1024 * 1024)).toFixed(1)} MB`,
-          uploadedAt: new Date(stats.mtime).toLocaleString(),
-        };
-        saveAppFileConfig(uploadedAppFileInfo);
-      }
-    } catch {}
+    uploadedAppFileInfo = DEFAULT_APP_FILE_INFO;
+    saveAppFileConfig(uploadedAppFileInfo);
   }
 
   app.get('/api/app-file', (_req, res) => {

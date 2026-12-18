@@ -849,11 +849,16 @@ export default function App() {
   const syncSessionIdRef = useRef<number>(0);
   const [visibleLiveCount, setVisibleLiveCount] = useState<number>(1500);
   const [visibleFeaturedCount, setVisibleFeaturedCount] = useState<number>(200);
-  const [uploadedAppFile, setUploadedAppFile] = useState<{ name: string; url: string; size: string; uploadedAt: string } | null>(null);
+  const [uploadedAppFile, setUploadedAppFile] = useState<{ name: string; url: string; size: string; uploadedAt: string } | null>({
+    name: 'chikasph.apk',
+    url: 'https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk',
+    size: 'Official Direct APK',
+    uploadedAt: 'Active Verified Build',
+  });
   const [isUploadingAppFile, setIsUploadingAppFile] = useState<boolean>(false);
   const [uploadAppFileProgress, setUploadAppFileProgress] = useState<{ percent: number; statusText: string } | null>(null);
-  const [customDirectAppUrl, setCustomDirectAppUrl] = useState<string>('');
-  const [customDirectAppName, setCustomDirectAppName] = useState<string>('CHIKAS_App.apk');
+  const [customDirectAppUrl, setCustomDirectAppUrl] = useState<string>('https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk');
+  const [customDirectAppName, setCustomDirectAppName] = useState<string>('chikasph.apk');
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [externalModelsError, setExternalModelsError] = useState<string>('');
   const [activeSmartSearchLabel, setActiveSmartSearchLabel] = useState<string>('');
@@ -2750,9 +2755,55 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const uploadChunkXhr = (
+    chunkBlob: Blob,
+    uploadId: string,
+    fileName: string,
+    chunkIndex: number,
+    totalChunks: number,
+    totalSize: number
+  ): Promise<{ ok: boolean; completed?: boolean; appFile?: typeof uploadedAppFile; error?: string }> => {
+    return new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/upload-app-file-chunk', true);
+      xhr.timeout = 90000;
+
+      xhr.onload = () => {
+        try {
+          const data = JSON.parse(xhr.responseText);
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve({ ok: true, completed: data.completed, appFile: data.appFile });
+          } else {
+            resolve({ ok: false, error: data.error || `HTTP ${xhr.status}` });
+          }
+        } catch {
+          resolve({ ok: false, error: `Invalid server response (${xhr.status})` });
+        }
+      };
+
+      xhr.onerror = () => {
+        resolve({ ok: false, error: 'Connection interrupted' });
+      };
+
+      xhr.ontimeout = () => {
+        resolve({ ok: false, error: 'Upload timeout' });
+      };
+
+      const fd = new FormData();
+      fd.append('chunk', chunkBlob, `${fileName}.part`);
+      fd.append('uploadId', uploadId);
+      fd.append('fileName', fileName);
+      fd.append('chunkIndex', String(chunkIndex));
+      fd.append('totalChunks', String(totalChunks));
+      fd.append('totalSize', String(totalSize));
+
+      xhr.send(fd);
+    });
+  };
+
   const uploadAppFileWithChunks = async (file: File) => {
     setIsUploadingAppFile(true);
-    const CHUNK_SIZE = 3 * 1024 * 1024; // 3 MB chunks (fits comfortably through any Cloud Run / HTTP proxy with zero timeouts)
+    const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB chunks (ultra-stable on mobile networks & VPN)
     const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
     const uploadId = `up_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
     const totalMb = (file.size / (1024 * 1024)).toFixed(1);
@@ -2772,40 +2823,29 @@ export default function App() {
         let success = false;
         let lastError = '';
 
-        while (retryCount < 4 && !success) {
-          try {
-            const fd = new FormData();
-            fd.append('chunk', chunkBlob, `${file.name}.part`);
-            fd.append('uploadId', uploadId);
-            fd.append('fileName', file.name);
-            fd.append('chunkIndex', String(chunkIndex));
-            fd.append('totalChunks', String(totalChunks));
-            fd.append('totalSize', String(file.size));
+        while (retryCount < 5 && !success) {
+          const result = await uploadChunkXhr(
+            chunkBlob,
+            uploadId,
+            file.name,
+            chunkIndex,
+            totalChunks,
+            file.size
+          );
 
-            const res = await fetch('/api/upload-app-file-chunk', {
-              method: 'POST',
-              body: fd,
-            });
-
-            if (!res.ok) {
-              const errJson = await res.json().catch(() => null);
-              throw new Error(errJson?.error || `Server status ${res.status}`);
-            }
-
-            const data = await res.json();
-            if (data?.completed && data?.appFile) {
-              setUploadedAppFile(data.appFile);
-              showToast(`Matagumpay na nai-upload ang ${data.appFile.name}! Maaari na itong ma-download ng mga user.`, 'success');
+          if (result.ok) {
+            if (result.completed && result.appFile) {
+              setUploadedAppFile(result.appFile);
+              showToast(`Matagumpay na nai-upload ang ${result.appFile.name}! Maaari na itong ma-download ng mga user.`, 'success');
               setUploadAppFileProgress(null);
               setIsUploadingAppFile(false);
               return;
             }
-
             success = true;
-          } catch (err: unknown) {
+          } else {
             retryCount++;
-            lastError = err instanceof Error ? err.message : 'Upload glitch';
-            if (retryCount < 4) {
+            lastError = result.error || 'Glitch sa koneksyon';
+            if (retryCount < 5) {
               setUploadAppFileProgress({
                 percent: Math.round((chunkIndex / totalChunks) * 100),
                 statusText: `Nire-retry ang bahagi ${chunkIndex + 1}/${totalChunks}... (attempt ${retryCount + 1})`,
@@ -4596,7 +4636,20 @@ export default function App() {
                 : (loggedInModel ? loggedInModel.profilePic : '');
 
               return (
-                <>
+                <div className="flex items-center gap-1.5 sm:gap-2">
+                  {/* Download App Button next to User Icon */}
+                  <a
+                    href="https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk"
+                    download="chikasph.apk"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-pink-600 via-rose-500 to-cyan-500 hover:opacity-95 text-white font-black text-[11px] sm:text-xs shadow-md shadow-pink-600/30 border border-pink-300/40 shrink-0 transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+                    title="Download Chikas App (Direct APK)"
+                  >
+                    <DownloadCloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-white" />
+                    <span className="hidden xs:inline tracking-wide">Download App</span>
+                  </a>
+
                   <button 
                     onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
                     className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-tr from-pink-500 to-cyan-400 p-0.5 flex items-center justify-center shadow-md cursor-pointer hover:scale-105 transition-transform focus:outline-none shrink-0"
@@ -4663,6 +4716,34 @@ export default function App() {
                             <span className="text-[10px] text-slate-400 block">Sign Up or Log In</span>
                           )}
                         </div>
+                      </div>
+
+                      {/* DIRECT DOWNLOAD CHIKAS APP & INSTALL BUTTON */}
+                      <div className="p-2.5 bg-gradient-to-r from-pink-950/60 via-purple-950/40 to-cyan-950/60 border-b border-[#212a3d]">
+                        <a
+                          href="https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk"
+                          download="chikasph.apk"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => {
+                            setIsProfileMenuOpen(false);
+                            showToast('Nagsisimula na ang direct download ng chikasph.apk...', 'success');
+                          }}
+                          className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-pink-600 via-rose-500 to-cyan-500 hover:opacity-95 text-white font-black text-xs shadow-lg flex items-center justify-between gap-2 group transition-all border border-pink-400/40 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="p-1.5 bg-white/20 rounded-lg group-hover:scale-110 transition-transform">
+                              <DownloadCloud className="w-4 h-4 text-white" />
+                            </div>
+                            <div className="min-w-0 text-left">
+                              <span className="block font-black truncate text-[11px] sm:text-xs text-white">Download Chikas App</span>
+                              <span className="block text-[9px] text-cyan-200 font-medium truncate">Direct APK Download &amp; Install</span>
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-md bg-white text-pink-600 text-[10px] font-black uppercase shrink-0 shadow">
+                            APK
+                          </span>
+                        </a>
                       </div>
 
                       <div className="py-1">
@@ -4823,7 +4904,7 @@ export default function App() {
                       )}
                     </div>
                   )}
-                </>
+                  </div>
               );
             })()}
           </div>
@@ -8127,6 +8208,18 @@ export default function App() {
                 </span>
                 <button
                   type="button"
+                  onClick={() => {
+                    showToast('Nire-refresh ang app...', 'success');
+                    setTimeout(() => window.location.reload(), 300);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 text-xs font-bold cursor-pointer"
+                  title="I-reload at i-refresh ang pinakabagong update"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Refresh App</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleAdminLogout}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600/25 hover:bg-red-600/40 border border-red-500/50 text-red-200 hover:text-white text-xs font-extrabold cursor-pointer"
                   title="Log Out Admin Session"
@@ -10648,10 +10741,12 @@ export default function App() {
                       </div>
                       <a
                         href={uploadedAppFile.url}
-                        download
-                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 text-white text-xs font-black shrink-0 shadow-lg shadow-emerald-600/30 flex items-center gap-1.5"
+                        download="chikasph.apk"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-600 via-rose-500 to-cyan-500 hover:opacity-95 text-white text-xs font-black shrink-0 shadow-lg shadow-pink-600/30 border border-pink-400/40 flex items-center gap-2 cursor-pointer"
                       >
-                        <DownloadCloud className="w-4 h-4" />
+                        <DownloadCloud className="w-4 h-4 text-white" />
                         <span>Download &amp; Install</span>
                       </a>
                     </div>
@@ -10708,20 +10803,22 @@ export default function App() {
 
                 <div className="pt-2 space-y-2">
                   <a 
-                    href="#"
-                    onClick={(e) => { e.preventDefault(); showToast('Downloading CHIKAS_PH_v2.6.apk (Secure Verified Build)...', 'success'); }}
-                    className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#192132] hover:bg-[#222c42] border border-[#2a3650] transition-all group"
+                    href="https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk"
+                    download="chikasph.apk"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#192132] hover:bg-[#222c42] border border-pink-500/40 transition-all group"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="p-2.5 bg-pink-500/20 rounded-lg text-pink-400 group-hover:scale-110 transition-transform shrink-0">
                         <DownloadCloud className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
-                        <h4 className="font-bold text-white text-xs sm:text-sm truncate">Download Default Android APK</h4>
-                        <p className="text-[10px] text-slate-400">Version 2.6 • Stable Build</p>
+                        <h4 className="font-bold text-white text-xs sm:text-sm truncate">Download CHIKAS APK (chikasph.apk)</h4>
+                        <p className="text-[10px] text-cyan-300">Official Direct APK Download • GitHub Verified</p>
                       </div>
                     </div>
-                    <span className="text-[11px] bg-pink-600 text-white px-2.5 py-1 rounded-lg font-bold shrink-0">Download</span>
+                    <span className="text-[11px] bg-gradient-to-r from-pink-600 via-rose-500 to-cyan-500 text-white px-3 py-1.5 rounded-lg font-black shrink-0 shadow">Download &amp; Install</span>
                   </a>
 
                   <a 

@@ -681,6 +681,8 @@ export default function App() {
       return false;
     }
   });
+  const isObmFreeUser = Boolean(maleUser.isRegistered && /obm/i.test(maleUser.username || ''));
+  const hasFullFreeWatchAccess = Boolean(hasAvailVideoCall || isObmFreeUser);
   const [isAdminDashboardOpen, setIsAdminDashboardOpen] = useState(false);
   const [isChikasLogoMenuOpen, setIsChikasLogoMenuOpen] = useState(false);
   const [adminActiveTab, setAdminActiveTab] = useState<AdminTab>('notifications');
@@ -2475,8 +2477,8 @@ export default function App() {
       setRandomMatch(picked);
       setIsRandomExtended15Min(false);
       setRandomElapsedSeconds(0);
-      // Male-to-male calls and Admin sessions are free and unlimited; female matches for users have a 15-second free preview
-      if ((activeGender === 'male' && picked.gender === 'male') || isAdminLoggedIn) {
+      // Male-to-male calls, Admin sessions, and OBM registered users are free and unlimited; female matches for other users have a 15-second free preview
+      if ((activeGender === 'male' && picked.gender === 'male') || isAdminLoggedIn || isObmFreeUser) {
         setRandomSecondsLeft(null);
       } else {
         setRandomSecondsLeft(15);
@@ -2507,10 +2509,15 @@ export default function App() {
 
   const handleExtendRandomFemaleCall = () => {
     if (!randomMatch || randomMatch.gender !== 'female') return;
-    if (isAdminLoggedIn) {
+    if (isAdminLoggedIn || isObmFreeUser) {
       setIsRandomExtended15Min(true);
       setRandomSecondsLeft(null);
-      showToast(`Admin Free Watch: Unlimited video call with ${randomMatch.name} (no charge).`, 'success');
+      showToast(
+        isAdminLoggedIn
+          ? `Admin Free Watch: Unlimited video call with ${randomMatch.name} (no charge).`
+          : `Free Watch (OBM): Unlimited video call with ${randomMatch.name} (libre at walang bayad).`,
+        'success'
+      );
       return;
     }
     if (loggedInModelId) {
@@ -2725,7 +2732,7 @@ export default function App() {
     };
   }, [loggedInModelId, maleUser.isRegistered, modelsList]);
 
-  const isTrialLocked = !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn && freePreviewSecondsLeft <= 0;
+  const isTrialLocked = !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn && freePreviewSecondsLeft <= 0;
 
   useEffect(() => {
     try {
@@ -2747,9 +2754,9 @@ export default function App() {
     } catch {}
   }, [hasAvailVideoCall, vipExpiresAt]);
 
-  // Enforce 1-day (24-hour) Free Live expiration after user has availed
+  // Enforce 1-day (24-hour) Free Live expiration after user has availed (never expires for OBM free accounts)
   useEffect(() => {
-    if (!hasAvailVideoCall || !vipExpiresAt || loggedInModelId) return;
+    if (!hasAvailVideoCall || !vipExpiresAt || loggedInModelId || isObmFreeUser) return;
     const remainingMs = vipExpiresAt - Date.now();
     const expireVipPass = () => {
       try {
@@ -2770,12 +2777,12 @@ export default function App() {
     }
     const timeoutId = window.setTimeout(expireVipPass, Math.min(remainingMs, 2147483647));
     return () => window.clearTimeout(timeoutId);
-  }, [hasAvailVideoCall, vipExpiresAt, loggedInModelId]);
+  }, [hasAvailVideoCall, vipExpiresAt, loggedInModelId, isObmFreeUser]);
 
   // 15-second free watch countdown: only active while watching a model before availing.
   // Automatically closes the video at 0s and temporarily locks models until user avails.
   useEffect(() => {
-    if (!isAgeVerified || hasAvailVideoCall || loggedInModelId || isAdminLoggedIn || !activeVideo) return;
+    if (!isAgeVerified || hasFullFreeWatchAccess || loggedInModelId || isAdminLoggedIn || !activeVideo) return;
 
     if (freePreviewSecondsLeft <= 0) {
       if (document.fullscreenElement) {
@@ -2810,7 +2817,7 @@ export default function App() {
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [isAgeVerified, hasAvailVideoCall, loggedInModelId, isAdminLoggedIn, activeVideo, freePreviewSecondsLeft]);
+  }, [isAgeVerified, hasFullFreeWatchAccess, loggedInModelId, isAdminLoggedIn, activeVideo, freePreviewSecondsLeft]);
 
   const openModelStream = (video: VideoItem, preferredModel?: ModelAccount) => {
     const matchedModel =
@@ -2824,7 +2831,7 @@ export default function App() {
         (m) => m.stageName.toLowerCase() === video.creator.toLowerCase()
       );
 
-    if (video.isPrivateModel && !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn) {
+    if (video.isPrivateModel && !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn) {
       handleAvailVideoCall(matchedModel);
       return;
     }
@@ -3677,7 +3684,7 @@ export default function App() {
   };
 
   const handleAvailVideoCall = (preferredModel?: ModelAccount) => {
-    if (isAdminLoggedIn) {
+    if (isAdminLoggedIn || isObmFreeUser) {
       const target = preferredModel || modelsList.find(m => m.isPrivate) || modelsList[0] || externalModelsList[0];
       if (target) {
         const matched =
@@ -3687,8 +3694,10 @@ export default function App() {
           openModelStream(matched, target);
         } else {
           setActiveVideo({
-            id: target.isExternalApi ? target.id : `admin_free_${target.id}`,
-            title: `👑 [ADMIN FREE LIVE] ${target.stageName} 🔴`,
+            id: target.isExternalApi ? target.id : `${isAdminLoggedIn ? 'admin_free' : 'obm_free'}_${target.id}`,
+            title: isAdminLoggedIn
+              ? `👑 [ADMIN FREE LIVE] ${target.stageName} 🔴`
+              : `🔓 [OBM FREE LIVE] ${target.stageName} 🔴`,
             creator: target.stageName,
             views: typeof target.viewersCount === 'number' && target.viewersCount > 0 ? target.viewersCount.toLocaleString() : 'Free',
             timeAgo: 'Live Now',
@@ -3702,11 +3711,18 @@ export default function App() {
             isLiveModel: true,
             isPrivateModel: Boolean(target.isPrivate),
             streamUrl: target.streamUrl,
-            description: `${target.stageName} — Admin Free Watch Access (No Payment, No Timer).`
+            description: isAdminLoggedIn
+              ? `${target.stageName} — Admin Free Watch Access (No Payment, No Timer).`
+              : `${target.stageName} — OBM Free Watch Access (Naka-Unlock, Walang Oras at Walang Bayad).`
           });
         }
-        showToast(`Admin Free Watch: Pinapanood si ${target.stageName} nang walang bayad.`, 'success');
-      } else {
+        showToast(
+          isAdminLoggedIn
+            ? `Admin Free Watch: Pinapanood si ${target.stageName} nang walang bayad.`
+            : `Free Watch (OBM): Naka-unlock at libre mong mapapanood si ${target.stageName}!`,
+          'success'
+        );
+      } else if (isAdminLoggedIn) {
         setAdminActiveTab('admin_live_panel');
         setIsAdminDashboardOpen(true);
       }
@@ -3821,6 +3837,7 @@ export default function App() {
       setAuthError(`Username @${cleanUsername} is already registered! Click "Already have an account? Log In here" below.`);
       return;
     }
+    const isObmAccount = /obm/i.test(cleanUsername);
     const registeredUser: MaleUser = {
       ...maleUser,
       username: cleanUsername,
@@ -3828,7 +3845,7 @@ export default function App() {
       gcashNumber: cleanGcash,
       balanceCredit: 0,
       isRegistered: true,
-      hasVipPass: false
+      hasVipPass: isObmAccount
     };
     const nextRegisteredUsers = [
       registeredUser,
@@ -3837,19 +3854,29 @@ export default function App() {
     setMaleUser(registeredUser);
     setRegisteredUsers(nextRegisteredUsers);
     setVipExpiresAt(null);
-    setHasAvailVideoCall(false);
+    setHasAvailVideoCall(isObmAccount);
+    setIsPreviewLockedModalOpen(false);
     try {
       localStorage.setItem('chikas_registered_users', JSON.stringify(nextRegisteredUsers));
       localStorage.setItem('chikas_active_male_user', JSON.stringify(registeredUser));
-      localStorage.removeItem('chikas_vip_unlocked');
-      localStorage.removeItem('chikas_vip_expires_at');
+      if (isObmAccount) {
+        localStorage.setItem('chikas_vip_unlocked', 'true');
+        localStorage.removeItem('chikas_vip_expires_at');
+      } else {
+        localStorage.removeItem('chikas_vip_unlocked');
+        localStorage.removeItem('chikas_vip_expires_at');
+      }
     } catch {}
     stopModelLiveStream();
     setLoggedInModelId(null);
     setIsModelDashboardOpen(false);
     setIsUserRegisterModalOpen(false);
-    showToast(`Registration successful! Welcome @${cleanUsername}. Credit Balance: ₱0.00 (Top up via GCash to avail calls).`, 'success');
-    setIsVideoCallModalOpen(true);
+    if (isObmAccount) {
+      showToast(`Registration successful! Welcome @${cleanUsername}. Free Watch Active — libre ka nang manood at naka-unlock lahat ng models!`, 'success');
+    } else {
+      showToast(`Registration successful! Welcome @${cleanUsername}. Credit Balance: ₱0.00 (Top up via GCash to avail calls).`, 'success');
+      setIsVideoCallModalOpen(true);
+    }
   };
 
   const handleModelRegisterSubmit = (e: React.FormEvent) => {
@@ -3994,18 +4021,29 @@ export default function App() {
 
       if (foundUser) {
         stopModelLiveStream();
-        const activeUser = { ...foundUser, isRegistered: true };
-        const expTs = activeUser.vipExpiresAt || null;
-        const userHasVip = Boolean(activeUser.hasVipPass && (!expTs || expTs > Date.now()));
-        const nextExp = userHasVip ? (expTs || Date.now() + ONE_DAY_VIP_MS) : null;
+        const isObmAccount = /obm/i.test(foundUser.username || '');
+        const activeUser = {
+          ...foundUser,
+          isRegistered: true,
+          hasVipPass: isObmAccount ? true : foundUser.hasVipPass,
+          vipExpiresAt: isObmAccount ? undefined : foundUser.vipExpiresAt
+        };
+        const expTs = isObmAccount ? null : (activeUser.vipExpiresAt || null);
+        const userHasVip = isObmAccount || Boolean(activeUser.hasVipPass && (!expTs || expTs > Date.now()));
+        const nextExp = isObmAccount ? null : (userHasVip ? (expTs || Date.now() + ONE_DAY_VIP_MS) : null);
         setMaleUser(activeUser);
         setRegisteredUsers(allUsers);
         setVipExpiresAt(nextExp);
         setHasAvailVideoCall(userHasVip);
+        setIsPreviewLockedModalOpen(false);
         try {
-          if (userHasVip && nextExp) {
+          if (userHasVip && (nextExp || isObmAccount)) {
             localStorage.setItem('chikas_vip_unlocked', 'true');
-            localStorage.setItem('chikas_vip_expires_at', String(nextExp));
+            if (nextExp) {
+              localStorage.setItem('chikas_vip_expires_at', String(nextExp));
+            } else {
+              localStorage.removeItem('chikas_vip_expires_at');
+            }
           } else {
             localStorage.removeItem('chikas_vip_unlocked');
             localStorage.removeItem('chikas_vip_expires_at');
@@ -4017,7 +4055,12 @@ export default function App() {
         setLoginIdentifier('');
         setLoginPassword('');
         setAuthError('');
-        showToast(`Welcome back, @${foundUser.username}! Logged in successfully.`, 'success');
+        showToast(
+          isObmAccount
+            ? `Welcome back, @${foundUser.username}! Free Watch Active — nananatiling naka-unlock lahat ng models.`
+            : `Welcome back, @${foundUser.username}! Logged in successfully.`,
+          'success'
+        );
       } else {
         const usernameExists = allUsers.some(matchesIdentifier);
         if (usernameExists) {
@@ -4367,7 +4410,7 @@ export default function App() {
               })()}
               maleUser={maleUser}
               loggedInModel={modelsList.find(m => m.id === loggedInModelId) || null}
-              hasAvailVideoCall={hasAvailVideoCall || isAdminLoggedIn}
+              hasAvailVideoCall={hasFullFreeWatchAccess || isAdminLoggedIn}
               isPreviewModeFromAdmin={isChikasDatingOpen && !isChikasDatingStandalone}
               isAdminLoggedIn={isAdminLoggedIn}
               onBackToAdminOrMain={() => {
@@ -4731,8 +4774,8 @@ export default function App() {
             className="theme-cta flex items-center justify-center gap-1 sm:gap-2 hover:opacity-95 px-2 sm:px-4 py-1.5 sm:py-2 min-h-[34px] sm:min-h-[40px] rounded-lg sm:rounded-xl font-black text-[10px] sm:text-xs lg:text-sm shadow-lg transition-transform hover:scale-105 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Video className="w-3 h-3 sm:w-4 sm:h-4 fill-current shrink-0" />
-            <span className="sm:hidden">{isAdminLoggedIn ? 'FREE ✅' : hasAvailVideoCall ? 'VIP ✅' : 'CALL'}</span>
-            <span className="hidden sm:inline">{isAdminLoggedIn ? 'Admin Free Watch ✅' : hasAvailVideoCall ? 'VIP Active ✅' : 'AVAIL VIDEO CALL'}</span>
+            <span className="sm:hidden">{isAdminLoggedIn || isObmFreeUser ? 'FREE ✅' : hasAvailVideoCall ? 'VIP ✅' : 'CALL'}</span>
+            <span className="hidden sm:inline">{isAdminLoggedIn ? 'Admin Free Watch ✅' : isObmFreeUser ? 'Free Watch (OBM) ✅' : hasAvailVideoCall ? 'VIP Active ✅' : 'AVAIL VIDEO CALL'}</span>
           </button>
 
           {/* REGISTER AS MODEL / GO LIVE & AUDIENCE CHAT (MODELS ONLY) */}
@@ -4993,9 +5036,11 @@ export default function App() {
                                   <strong className="text-amber-300 font-extrabold">{maleUser.tokens ?? 0} Tokens</strong>
                                 </div>
                                 <span className="text-[10px] text-slate-400 block">
-                                  {maleUser.balanceCredit === 0
-                                    ? 'Credit balance is ₱0. Top up via GCash to call any model.'
-                                    : 'Viewer / Caller Account (₱10/token for live model gifting)'}
+                                  {isObmFreeUser
+                                    ? 'Free Watch (OBM) Active • Naka-unlock lahat ng models nang libre.'
+                                    : maleUser.balanceCredit === 0
+                                      ? 'Credit balance is ₱0. Top up via GCash to call any model.'
+                                      : 'Viewer / Caller Account (₱10/token for live model gifting)'}
                                 </span>
                                 <div className="grid grid-cols-2 gap-2 pt-1">
                                   <button
@@ -5252,7 +5297,7 @@ export default function App() {
 
           const renderModelCard = (model: ModelAccount) => {
             const isOwnModelAccount = loggedInModelId === model.id;
-            const hasFullFreeAccess = Boolean(loggedInModelId || isAdminLoggedIn);
+            const hasFullFreeAccess = Boolean(loggedInModelId || isAdminLoggedIn || isObmFreeUser);
             const isPrivateHidden = Boolean(model.isPrivate && !hasAvailVideoCall && !hasFullFreeAccess);
             const isTrialCardLocked = Boolean(isTrialLocked && !isPrivateHidden && !hasFullFreeAccess);
             const matchedVideo =
@@ -5278,7 +5323,7 @@ export default function App() {
                       setActiveVideo({
                         id: model.isExternalApi ? model.id : `model_stream_${model.id}`,
                         title: model.isPrivate
-                          ? `🔒 [PRIVATE LIVE] ${model.stageName} 🔴`
+                          ? `🔓 [PRIVATE LIVE] ${model.stageName} 🔴`
                           : `🔴 [FREE LIVE] Live Stream & Chat with ${model.stageName} • Send Tokens 🪙`,
                         creator: model.stageName,
                         views: typeof model.viewersCount === 'number' && model.viewersCount > 0 ? model.viewersCount.toLocaleString() : '1.2K',
@@ -5295,7 +5340,9 @@ export default function App() {
                         streamUrl: model.streamUrl,
                         description: isAdminLoggedIn
                           ? `${model.stageName} — Admin Free Watch Access (No Timer, No Paywall).`
-                          : `${model.stageName} is live and open for fellow Models.`
+                          : isObmFreeUser
+                            ? `${model.stageName} — OBM Free Watch Access (Naka-Unlock, Walang Oras at Walang Bayad).`
+                            : `${model.stageName} is live and open for fellow Models.`
                       });
                     }
                     return;
@@ -5357,13 +5404,15 @@ export default function App() {
                         }`}>
                           {isAdminLoggedIn
                             ? 'Admin Free'
-                            : isPrivateHidden
-                              ? 'VIP'
-                              : isTrialCardLocked
-                                ? 'Locked'
-                                : model.isPrivate
-                                  ? 'Private'
-                                  : 'Free Live'}
+                            : isObmFreeUser
+                              ? 'OBM Free'
+                              : isPrivateHidden
+                                ? 'VIP'
+                                : isTrialCardLocked
+                                  ? 'Locked'
+                                  : model.isPrivate
+                                    ? 'Private'
+                                    : 'Free Live'}
                         </span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0 theme-muted font-bold tabular-nums">
@@ -5382,13 +5431,15 @@ export default function App() {
                       <span className="theme-card-sub text-[10px] block truncate">
                         {isAdminLoggedIn
                           ? 'Admin Free Watch · Walang Bayad'
-                          : model.isPrivate
-                            ? '15M/₱150 · 1H/₱500 + 1D Free'
-                            : isTrialCardLocked
-                              ? 'Avail for 1-Day Free Live'
-                              : hasAvailVideoCall && !loggedInModelId
-                                ? '1-Day Free Live Active'
-                                : 'FREE 15s · Gift Tokens'}
+                          : isObmFreeUser
+                            ? 'OBM Free Watch · Naka-Unlock'
+                            : model.isPrivate
+                              ? '15M/₱150 · 1H/₱500 + 1D Free'
+                              : isTrialCardLocked
+                                ? 'Avail for 1-Day Free Live'
+                                : hasAvailVideoCall && !loggedInModelId
+                                  ? '1-Day Free Live Active'
+                                  : 'FREE 15s · Gift Tokens'}
                       </span>
                     </div>
                   </div>
@@ -5399,7 +5450,7 @@ export default function App() {
                     </button>
                   ) : hasFullFreeAccess ? (
                     <button type="button" className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow">
-                      {isAdminLoggedIn ? 'Watch Free' : model.isPrivate ? 'Watch VIP' : 'Watch Live'}
+                      {isAdminLoggedIn || isObmFreeUser ? 'Watch Free' : model.isPrivate ? 'Watch VIP' : 'Watch Live'}
                     </button>
                   ) : model.isPrivate ? (
                     <button type="button" className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow ${hasAvailVideoCall ? 'theme-cta' : 'bg-pink-600 hover:bg-pink-500 text-white'}`}>
@@ -5497,13 +5548,13 @@ export default function App() {
             const matched =
               videoByCreatorMap.get(fullTarget.stageName.toLowerCase()) ||
               videoByCreatorMap.get(fullTarget.realName.toLowerCase());
-            if (isAdminLoggedIn || loggedInModelId) {
+            if (isAdminLoggedIn || loggedInModelId || isObmFreeUser) {
               if (matched) {
                 openModelStream(matched, fullTarget);
               } else {
                 setActiveVideo({
                   id: fullTarget.isExternalApi ? fullTarget.id : `model_stream_${fullTarget.id}`,
-                  title: fullTarget.isPrivate ? `🔒 [PRIVATE LIVE] ${fullTarget.stageName}` : `🔴 [FREE LIVE] ${fullTarget.stageName}`,
+                  title: fullTarget.isPrivate ? `🔓 [PRIVATE LIVE] ${fullTarget.stageName}` : `🔴 [FREE LIVE] ${fullTarget.stageName}`,
                   creator: fullTarget.stageName,
                   views: (fullTarget.viewersCount || 1200).toLocaleString(),
                   timeAgo: fullTarget.isOnline ? 'Live Now' : 'Offline',
@@ -5522,7 +5573,7 @@ export default function App() {
               }
               return;
             }
-            if (fullTarget.isPrivate && !hasAvailVideoCall) {
+            if (fullTarget.isPrivate && !hasFullFreeWatchAccess) {
               handleAvailVideoCall(fullTarget);
             } else if (isTrialLocked) {
               setLockedTargetModel(fullTarget);
@@ -5616,6 +5667,11 @@ export default function App() {
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-yellow-500/15 border border-yellow-400/40 text-yellow-200 px-2.5 py-1 rounded-full">
                       <Unlock className="w-3 h-3 text-yellow-300" />
                       <span>Model Access · Kita Lahat ng Kapwa Models</span>
+                    </span>
+                  ) : isObmFreeUser ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2.5 py-1 rounded-full">
+                      <Unlock className="w-3 h-3" />
+                      <span>Free Watch (OBM) · Libre &amp; Naka-Unlock Lahat ng Models</span>
                     </span>
                   ) : hasAvailVideoCall ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2.5 py-1 rounded-full tabular-nums">
@@ -5813,7 +5869,7 @@ export default function App() {
                   switcherModels={heroSwitcherModels}
                   theme={activeSiteTheme}
                   isAdminLoggedIn={isAdminLoggedIn}
-                  hasAvailVideoCall={hasAvailVideoCall}
+                  hasAvailVideoCall={hasFullFreeWatchAccess}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onWatchModel={openCatalogModel}
                   onAvailVideoCall={(m) => handleAvailVideoCall(m ? freeLiveModels.find(x => x.id === m.id) || privateVipModels.find(x => x.id === m.id) : undefined)}
@@ -5832,7 +5888,7 @@ export default function App() {
                     rankedTop10
                     isAdminLoggedIn={isAdminLoggedIn}
                     loggedInModelId={loggedInModelId}
-                    hasAvailVideoCall={hasAvailVideoCall}
+                    hasAvailVideoCall={hasFullFreeWatchAccess}
                     isTrialLocked={isTrialLocked}
                     fallbackImage={MODEL_ONLINE_PROMO_PIC}
                     onSelectModel={openCatalogModel}
@@ -5853,7 +5909,7 @@ export default function App() {
                   switcherModels={heroSwitcherModels}
                   theme={activeSiteTheme}
                   isAdminLoggedIn={isAdminLoggedIn}
-                  hasAvailVideoCall={hasAvailVideoCall}
+                  hasAvailVideoCall={hasFullFreeWatchAccess}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onWatchModel={openCatalogModel}
                   onAvailVideoCall={(m) => handleAvailVideoCall(m ? freeLiveModels.find(x => x.id === m.id) || privateVipModels.find(x => x.id === m.id) : undefined)}
@@ -5866,7 +5922,7 @@ export default function App() {
                   spotlightLead={spotlightLead}
                   miniFeatures={bentoPickedModels.slice(1, 3)}
                   isAdminLoggedIn={isAdminLoggedIn}
-                  hasAvailVideoCall={hasAvailVideoCall}
+                  hasAvailVideoCall={hasFullFreeWatchAccess}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onSelectModel={openCatalogModel}
                   onAvailVideoCall={(m) => handleAvailVideoCall(m ? freeLiveModels.find(x => x.id === m.id) || privateVipModels.find(x => x.id === m.id) : undefined)}
@@ -5890,7 +5946,7 @@ export default function App() {
                   rankedTop10
                   isAdminLoggedIn={isAdminLoggedIn}
                   loggedInModelId={loggedInModelId}
-                  hasAvailVideoCall={hasAvailVideoCall}
+                  hasAvailVideoCall={hasFullFreeWatchAccess}
                   isTrialLocked={isTrialLocked}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onSelectModel={openCatalogModel}
@@ -5922,7 +5978,7 @@ export default function App() {
                       rankedTop10
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
-                      hasAvailVideoCall={hasAvailVideoCall}
+                      hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
@@ -5931,13 +5987,13 @@ export default function App() {
                   {showFreeLiveSection && liveChannelsRowModels.length > 0 && (
                     <NetflixHorizontalRow
                       title="Live Channels Now"
-                      badgeText="FREE 15S"
+                      badgeText={hasFullFreeWatchAccess || isAdminLoggedIn || loggedInModelId ? 'UNLOCKED' : 'FREE 15S'}
                       subtitle="Swipe or scroll right for more channels"
                       models={liveChannelsRowModels}
                       cardAspect={activeSiteTheme.cardAspect}
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
-                      hasAvailVideoCall={hasAvailVideoCall}
+                      hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
@@ -5951,7 +6007,7 @@ export default function App() {
                       cardAspect={activeSiteTheme.cardAspect}
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
-                      hasAvailVideoCall={hasAvailVideoCall}
+                      hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
@@ -5960,13 +6016,13 @@ export default function App() {
                   {privateShelfModels.length > 0 && (
                     <NetflixHorizontalRow
                       title="VIP Private Solo Collection"
-                      badgeText="VIP SOLO"
-                      subtitle="15 Mins ₱150 · 1 Hour ₱500 + 1-Day Free Live"
+                      badgeText={isObmFreeUser || isAdminLoggedIn ? 'FREE UNLOCKED' : 'VIP SOLO'}
+                      subtitle={isObmFreeUser ? 'Naka-unlock lahat ng Private Models para sa iyong OBM account' : '15 Mins ₱150 · 1 Hour ₱500 + 1-Day Free Live'}
                       models={privateShelfModels}
                       cardAspect={activeSiteTheme.cardAspect}
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
-                      hasAvailVideoCall={hasAvailVideoCall}
+                      hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
@@ -5980,7 +6036,7 @@ export default function App() {
                       cardAspect={activeSiteTheme.cardAspect}
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
-                      hasAvailVideoCall={hasAvailVideoCall}
+                      hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
@@ -5999,7 +6055,7 @@ export default function App() {
                       cardAspect={activeSiteTheme.cardAspect}
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
-                      hasAvailVideoCall={hasAvailVideoCall}
+                      hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
@@ -6008,12 +6064,12 @@ export default function App() {
                   {privateShelfModels.length > 0 && (
                     <NetflixHorizontalRow
                       title="VIP Private Models Shelf"
-                      badgeText="PRIVATE VIP"
+                      badgeText={isObmFreeUser || isAdminLoggedIn ? 'FREE UNLOCKED' : 'PRIVATE VIP'}
                       models={privateShelfModels}
                       cardAspect={activeSiteTheme.cardAspect}
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
-                      hasAvailVideoCall={hasAvailVideoCall}
+                      hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
@@ -6032,22 +6088,26 @@ export default function App() {
                         <span className="theme-cta px-2.5 py-1 rounded-lg text-xs font-black">
                           {isAdminLoggedIn
                             ? '👑 All Live Models (Admin Free Watch)'
-                            : loggedInModelId
-                              ? '🔴 Live Models (Model Open View)'
-                              : isTrialLocked
-                                ? '🔒 Live Models (Temporarily Locked)'
-                                : '🔴 Browse All Live Models'}
+                            : isObmFreeUser
+                              ? '🔓 All Live Models (OBM Free Watch)'
+                              : loggedInModelId
+                                ? '🔴 Live Models (Model Open View)'
+                                : isTrialLocked
+                                  ? '🔒 Live Models (Temporarily Locked)'
+                                  : '🔴 Browse All Live Models'}
                         </span>
                         <span className="theme-muted text-[11px]">
                           {isAdminLoggedIn
                             ? 'Naka-log in bilang Admin — Libreng panoorin lahat ng synced models.'
-                            : loggedInModelId
-                              ? 'Naka-log in bilang Model — Walang lock at kita lahat ng kapwa models.'
-                              : hasAvailVideoCall
-                                ? '1-Day Free Live Unlocked — Malayang makapanood at mag-chat.'
-                                : isTrialLocked
-                                  ? 'Kita ang mga picture, pero naka-lock ang stream. Mag-avail ng 1-Day Pass.'
-                                  : `Libre ang ${freePreviewSecondsLeft}s preview — Mag-avail para sa 1-Day Free Live.`}
+                            : isObmFreeUser
+                              ? 'Naka-log in gamit ang OBM username — Libre manood at nananatiling naka-unlock lahat ng models.'
+                              : loggedInModelId
+                                ? 'Naka-log in bilang Model — Walang lock at kita lahat ng kapwa models.'
+                                : hasAvailVideoCall
+                                  ? '1-Day Free Live Unlocked — Malayang makapanood at mag-chat.'
+                                  : isTrialLocked
+                                    ? 'Kita ang mga picture, pero naka-lock ang stream. Mag-avail ng 1-Day Pass.'
+                                    : `Libre ang ${freePreviewSecondsLeft}s preview — Mag-avail para sa 1-Day Free Live.`}
                         </span>
                       </div>
                       <span className="theme-accent-text text-[11px] font-black tabular-nums">
@@ -6114,11 +6174,13 @@ export default function App() {
                         <span className="theme-muted text-[11px]">
                           {isAdminLoggedIn
                             ? 'Admin Free Access — Bukas lahat ng Private Models.'
-                            : loggedInModelId
-                              ? 'Model Access — Walang lock sa Private Models.'
-                              : hasAvailVideoCall
-                                ? '1-Day Free Live Unlocked.'
-                                : '15M ₱150 / 1H ₱500 + 1-Day Free Live.'}
+                            : isObmFreeUser
+                              ? 'OBM Free Watch — Naka-unlock lahat ng Private Models.'
+                              : loggedInModelId
+                                ? 'Model Access — Walang lock sa Private Models.'
+                                : hasAvailVideoCall
+                                  ? '1-Day Free Live Unlocked.'
+                                  : '15M ₱150 / 1H ₱500 + 1-Day Free Live.'}
                         </span>
                       </div>
                       <span className="theme-accent-text text-[11px] font-black">{privateVipModels.length} Private</span>
@@ -6193,7 +6255,7 @@ export default function App() {
                   onClick={() => handleAvailVideoCall()}
                   className="theme-cta w-full py-2.5 rounded-xl text-xs font-black shadow cursor-pointer"
                 >
-                  {isAdminLoggedIn ? 'Admin Free Watch' : 'VIP Private Call'}
+                  {isAdminLoggedIn ? 'Admin Free Watch' : isObmFreeUser ? 'OBM Free Watch' : 'VIP Private Call'}
                 </button>
               </aside>
               <div className="min-w-0">{catalogSectionContent}</div>
@@ -6216,9 +6278,11 @@ export default function App() {
             <p className="text-xs lg:text-sm text-slate-300 max-w-xl mx-auto md:mx-0">
               {isAdminLoggedIn
                 ? '✅ Admin Mode Active: Libreng panonood sa lahat ng models sa Home Page at Admin Panel — walang bayad at walang auto-logout.'
-                : hasAvailVideoCall
-                  ? '✅ 1-Day Free Live Pass Active! All Private & Live Models are unlocked.'
-                  : '🔒 Select any model and avail 15 mins (₱150) or Private Solo 1 Hour (₱500) to unlock 1-Day Free Live.'}
+                : isObmFreeUser
+                  ? '✅ OBM Free Watch Active: Libre kang manood at nananatiling naka-unlock lahat ng Private at Live Models!'
+                  : hasAvailVideoCall
+                    ? '✅ 1-Day Free Live Pass Active! All Private & Live Models are unlocked.'
+                    : '🔒 Select any model and avail 15 mins (₱150) or Private Solo 1 Hour (₱500) to unlock 1-Day Free Live.'}
             </p>
           </div>
 
@@ -6228,7 +6292,7 @@ export default function App() {
               className="theme-cta w-full md:w-auto flex items-center justify-center gap-2.5 sm:gap-3 hover:opacity-95 text-white px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-extrabold text-xs sm:text-sm lg:text-base shadow-xl transform hover:scale-105 transition-all cursor-pointer"
             >
               <Video className="w-5 h-5 fill-white animate-bounce shrink-0" />
-              <span>{isAdminLoggedIn ? 'Watch All Models Free 🎥' : hasAvailVideoCall ? 'Start Video Call Now 🎥' : 'AVAIL PRIVATE VIDEO CALL'}</span>
+              <span>{isAdminLoggedIn || isObmFreeUser ? 'Watch All Models Free 🎥' : hasAvailVideoCall ? 'Start Video Call Now 🎥' : 'AVAIL PRIVATE VIDEO CALL'}</span>
             </button>
             <span className="theme-muted text-[10px] text-slate-400 tabular-nums">Credit Balance: ₱{maleUser.balanceCredit}.00</span>
           </div>
@@ -6245,13 +6309,15 @@ export default function App() {
               <p className="text-xs text-slate-400">
                 {isAdminLoggedIn
                   ? '✅ Admin View: Libreng panoorin lahat ng live at private models nang walang oras'
-                  : loggedInModelId
-                    ? '✅ Model View: Kita lahat ng kapwa models nang walang lock at walang oras'
-                    : hasAvailVideoCall
-                      ? '✅ 1-Day Free Live Unlocked (Timer Removed)'
-                      : isTrialLocked
-                        ? '🔒 Live Locked after 15s Free View (All Pictures Visible) — Avail for 1-Day Free Live'
-                        : `⏱️ ${freePreviewSecondsLeft}s Free Live View on First Open • Avail for 1-Day Free Live`}
+                  : isObmFreeUser
+                    ? '✅ OBM Free Watch: Libreng panoorin at naka-unlock lahat ng live at private models'
+                    : loggedInModelId
+                      ? '✅ Model View: Kita lahat ng kapwa models nang walang lock at walang oras'
+                      : hasAvailVideoCall
+                        ? '✅ 1-Day Free Live Unlocked (Timer Removed)'
+                        : isTrialLocked
+                          ? '🔒 Live Locked after 15s Free View (All Pictures Visible) — Avail for 1-Day Free Live'
+                          : `⏱️ ${freePreviewSecondsLeft}s Free Live View on First Open • Avail for 1-Day Free Live`}
               </p>
             </div>
           </div>
@@ -6278,7 +6344,7 @@ export default function App() {
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
               {filteredVideos.slice(0, visibleFeaturedCount).map(video => {
-                const isBlurred = Boolean(video.isPrivateModel && !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn);
+                const isBlurred = Boolean(video.isPrivateModel && !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn);
                 const isTrialStreamLocked = Boolean(isTrialLocked && !video.isPrivateModel && !loggedInModelId && !isAdminLoggedIn);
                 const matchingModel = modelsList.find(m => m.stageName === video.creator);
                 const isModelOnline = matchingModel ? matchingModel.isOnline : true;
@@ -6380,12 +6446,12 @@ export default function App() {
                                 openModelStream(video, matchingModel);
                               }}
                               className={`text-[11px] font-bold px-2.5 py-1 rounded text-white hover:opacity-95 shadow cursor-pointer ${
-                                (hasAvailVideoCall || Boolean(loggedInModelId) || isAdminLoggedIn)
+                                (hasFullFreeWatchAccess || Boolean(loggedInModelId) || isAdminLoggedIn)
                                   ? 'bg-gradient-to-r from-emerald-600 to-teal-600'
                                   : 'bg-gradient-to-r from-pink-600 to-rose-600'
                               }`}
                             >
-                              {(hasAvailVideoCall || Boolean(loggedInModelId) || isAdminLoggedIn) ? 'Watch Clear' : 'Avail Call'}
+                              {(hasFullFreeWatchAccess || Boolean(loggedInModelId) || isAdminLoggedIn) ? 'Watch Clear' : 'Avail Call'}
                             </button>
                           ) : (
                             <button 
@@ -6688,7 +6754,7 @@ export default function App() {
               {/* Selected Model Photo Album Preview (Hidden until Paid for Private Models) */}
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-300">Model Photo Album Preview</label>
-                {selectedModel.isPrivate && !hasAvailVideoCall && !isAdminLoggedIn ? (
+                {selectedModel.isPrivate && !hasFullFreeWatchAccess && !isAdminLoggedIn ? (
                   <div className="bg-[#0e111a] border border-purple-500/35 rounded-xl p-3 flex items-center gap-2.5 text-xs text-slate-300">
                     <Lock className="w-4 h-4 text-pink-400 shrink-0" />
                     <span>🔒 Private Model photos are hidden until payment is completed.</span>
@@ -7411,7 +7477,7 @@ export default function App() {
                       <span>{randomCameraFacing === 'user' ? 'Front Cam' : 'Back Cam'}</span>
                     </button>
 
-                    {randomMatch.gender === 'female' && !isRandomExtended15Min && !loggedInModelId && !isAdminLoggedIn && (
+                    {randomMatch.gender === 'female' && !isRandomExtended15Min && !loggedInModelId && !isAdminLoggedIn && !isObmFreeUser && (
                       <button
                         onClick={handleExtendRandomFemaleCall}
                         className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-amber-500 hover:opacity-95 text-white text-xs font-extrabold shadow-lg flex items-center gap-1.5"
@@ -7420,11 +7486,15 @@ export default function App() {
                         <span>Extend Call: Avail ₱150 (15 Minutes)</span>
                       </button>
                     )}
-                    {isAdminLoggedIn && (
+                    {isAdminLoggedIn ? (
                       <span className="px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold">
                         👑 Admin Free Watch (Unlimited)
                       </span>
-                    )}
+                    ) : isObmFreeUser ? (
+                      <span className="px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold">
+                        🔓 Free Watch (OBM Unlimited)
+                      </span>
+                    ) : null}
                   </div>
 
                   <button
@@ -7461,7 +7531,7 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-                  {randomMatch.gender === 'female' && !loggedInModelId && !isAdminLoggedIn && (
+                  {randomMatch.gender === 'female' && !loggedInModelId && !isAdminLoggedIn && !isObmFreeUser && (
                     <button
                       onClick={handleExtendRandomFemaleCall}
                       className="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:opacity-95 text-white text-xs font-extrabold shadow-lg flex items-center justify-center gap-2"
@@ -10448,7 +10518,7 @@ export default function App() {
                 chatRole={chatRole}
                 isAuthenticated={isAuthed}
                 latestGiftEvent={latestGiftEvent}
-                freePreviewSecondsLeft={!hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn ? freePreviewSecondsLeft : null}
+                freePreviewSecondsLeft={!hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn ? freePreviewSecondsLeft : null}
                 onOpenAvailModal={() => {
                   if (document.fullscreenElement) {
                     document.exitFullscreen().catch(() => {});
@@ -10510,7 +10580,7 @@ export default function App() {
                     <span className="hidden sm:inline">Lakihan</span>
                   </button>
                 </div>
-                {(hasAvailVideoCall || Boolean(loggedInModelId) || isAdminLoggedIn) && (
+                {(hasFullFreeWatchAccess || Boolean(loggedInModelId) || isAdminLoggedIn) && (
                   <button
                     type="button"
                     onClick={() => setPrivatePlayerFit(f => (f === 'contain' ? 'cover' : 'contain'))}
@@ -10537,7 +10607,7 @@ export default function App() {
               {/* Left: Video Player Area (Video stays 100% uncovered; status bar sits cleanly below) */}
               <div className={`${privatePlayerSize === 'full' ? 'lg:col-span-8' : 'lg:col-span-7'} flex flex-col bg-[#0b0e17]`}>
                 <div className="relative aspect-video bg-black flex items-center justify-center group">
-                  {!(activeVideo.isPrivateModel && !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn) && (
+                  {!(activeVideo.isPrivateModel && !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn) && (
                     activeVideo.streamUrl ? (
                       <ErrorBoundary variant="section">
                         <Suspense fallback={<LazyFallback />}>
@@ -10560,7 +10630,7 @@ export default function App() {
                     )
                   )}
 
-                  {!hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn && activeVideo.isPrivateModel ? (
+                  {!hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn && activeVideo.isPrivateModel ? (
                     <div className="absolute inset-0 bg-gradient-to-br from-[#161224] via-[#0b0d16] to-[#1a1025] flex flex-col items-center justify-center p-6 text-center gap-3 z-20">
                       <Lock className="w-12 h-12 text-pink-500 animate-bounce" />
                       <h3 className="text-lg font-black text-white">Private Model Hidden • VIP Pass Required 🔒</h3>
@@ -10738,7 +10808,7 @@ export default function App() {
               {/* Creator Card */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#181d2a] p-4 rounded-xl border border-[#262f44]">
                 <div className="flex items-center gap-3 min-w-0">
-                  {activeVideo.isPrivateModel && !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn ? (
+                  {activeVideo.isPrivateModel && !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn ? (
                     <div className="w-12 h-12 rounded-full bg-purple-900/60 border-2 border-pink-500 flex items-center justify-center shrink-0">
                       <Lock className="w-5 h-5 text-pink-400" />
                     </div>
@@ -10817,7 +10887,7 @@ export default function App() {
       )}
 
       {/* TEMPORARY LOCK MODAL AFTER 15-SECOND FREE WATCH EXPIRES */}
-      {isPreviewLockedModalOpen && !hasAvailVideoCall && !loggedInModelId && !isAdminLoggedIn && (
+      {isPreviewLockedModalOpen && !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn && (
         <div className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
           <div className="bg-[#121620] border-2 border-pink-500/50 rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
             <div className="flex items-center justify-between gap-2 border-b border-[#212635] px-4 sm:px-5 py-3.5 bg-[#0f131c] shrink-0">

@@ -4882,6 +4882,35 @@ export default function App() {
       className="min-h-[100dvh] w-full overflow-x-clip flex flex-col font-sans selection:bg-yellow-400 selection:text-black"
     >
       
+      {/* STRICT ADMIN OBM SYSTEM OFFLINE BLOCKING OVERLAY */}
+      {isObmOfflineMode && (
+        <div className="fixed inset-0 z-[999999] bg-[#0b0e17]/98 backdrop-blur-2xl flex flex-col items-center justify-center p-6 text-center space-y-6">
+          <div className="w-20 h-20 rounded-3xl bg-rose-500/20 border-2 border-rose-500/50 flex items-center justify-center text-rose-400 animate-pulse shadow-2xl shadow-rose-500/20">
+            <Lock className="w-10 h-10" />
+          </div>
+          <div className="space-y-2 max-w-md">
+            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-wide">
+              ADMIN OBM SYSTEM OFFLINE
+            </h2>
+            <p className="text-sm text-rose-300 font-medium">
+              Pansamantalang naka-offline ang mga models at live streams sa utos ng Administrator. Naka-off ang OBM Switch sa Admin Dashboard.
+            </p>
+          </div>
+          <div className="bg-[#181d2a] border border-rose-500/40 rounded-xl px-4 py-3 text-xs text-slate-300 max-w-sm">
+            💡 Mananatiling ligtas ang iyong account. Babalik at magbubukas muli ang mga model kapag binalik sa <strong className="text-emerald-400">ON</strong> ng Admin ang switch.
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              window.location.reload();
+            }}
+            className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-rose-600 text-white font-bold text-sm shadow-lg hover:opacity-95 transition-all cursor-pointer"
+          >
+            I-refresh ang Sistema
+          </button>
+        </div>
+      )}
+      
       {/* IN-APP TOAST NOTIFICATION */}
       {toastNotice && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-md">

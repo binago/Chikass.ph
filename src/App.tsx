@@ -10152,27 +10152,12 @@ export default function App() {
                                   type="button"
                                   onClick={async () => {
                                     await applyAdminObmAndStatus(false, true);
-                                    showToast(`Na-approve na ang OBM user @${u.username}! Puwede na syang manood nang libre.`, 'success');
+                                    showToast(`Na-approve na ang OBM user @${u.username}! Naka-ON na at puwede na syang manood nang libre.`, 'success');
                                   }}
                                   className="px-3.5 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-emerald-500 to-teal-500 hover:opacity-95 text-black flex items-center gap-1.5 shadow-lg cursor-pointer"
                                 >
                                   <CheckCircle className="w-3.5 h-3.5" />
                                   <span>Approve OBM</span>
-                                </button>
-                              )}
-
-                              {isObmAcct && !isObmPending && (
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    await applyAdminObmAndStatus(true, false);
-                                    showToast(`Ibinalik sa Pending Admin Approval ang OBM user @${u.username}.`, 'error');
-                                  }}
-                                  className="px-3 py-2 rounded-xl text-xs font-black bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 flex items-center gap-1.5 cursor-pointer"
-                                  title="Ibalik sa Pending ang OBM approval"
-                                >
-                                  <Clock className="w-3.5 h-3.5" />
-                                  <span>Set Pending</span>
                                 </button>
                               )}
 

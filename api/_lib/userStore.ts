@@ -196,8 +196,11 @@ function getSupabaseConfig(): { url: string; key: string } | null {
   return { url, key };
 }
 
+let supabaseSchemaMissingUntil = 0;
+let supabaseSchemaWarned = false;
+
 export function isSupabaseConfigured(): boolean {
-  return Boolean(getSupabaseConfig());
+  return Boolean(getSupabaseConfig()) && Date.now() >= supabaseSchemaMissingUntil;
 }
 
 async function supabaseFetch<T = unknown>(
@@ -205,7 +208,9 @@ async function supabaseFetch<T = unknown>(
   init: RequestInit = {}
 ): Promise<{ ok: boolean; status: number; data: T | null }> {
   const cfg = getSupabaseConfig();
-  if (!cfg) return { ok: false, status: 0, data: null };
+  if (!cfg || Date.now() < supabaseSchemaMissingUntil) {
+    return { ok: false, status: 0, data: null };
+  }
   const headers = new Headers(init.headers);
   headers.set('apikey', cfg.key);
   if (cfg.key.startsWith('eyJ')) {
@@ -215,23 +220,42 @@ async function supabaseFetch<T = unknown>(
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const resp = await fetch(`${cfg.url}/rest/v1/${pathWithQuery}`, {
-    ...init,
-    headers,
-  });
-  const text = await resp.text();
-  let parsed: T | null = null;
-  if (text) {
-    try {
-      parsed = JSON.parse(text) as T;
-    } catch {
-      parsed = null;
+  try {
+    const resp = await fetch(`${cfg.url}/rest/v1/${pathWithQuery}`, {
+      ...init,
+      headers,
+    });
+    const text = await resp.text();
+    let parsed: T | null = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text) as T;
+      } catch {
+        parsed = null;
+      }
     }
+    if (!resp.ok) {
+      const parsedErr = parsed as { code?: string } | null;
+      if (resp.status === 404 && parsedErr?.code === 'PGRST205') {
+        supabaseSchemaMissingUntil = Date.now() + 30_000;
+        if (!supabaseSchemaWarned) {
+          supabaseSchemaWarned = true;
+          console.warn(
+            'Supabase tables not found yet (PGRST205). Using local store fallback; run supabase_schema.sql in Supabase SQL Editor.'
+          );
+        }
+      } else {
+        console.warn(`Supabase REST warning [${resp.status}] ${pathWithQuery}:`, text.slice(0, 200));
+      }
+    } else {
+      supabaseSchemaMissingUntil = 0;
+      supabaseSchemaWarned = false;
+    }
+    return { ok: resp.ok, status: resp.status, data: parsed };
+  } catch (err) {
+    console.warn(`Supabase fetch error (${pathWithQuery}):`, err instanceof Error ? err.message : String(err));
+    return { ok: false, status: 0, data: null };
   }
-  if (!resp.ok) {
-    console.error(`Supabase REST error [${resp.status}] ${pathWithQuery}:`, text.slice(0, 300));
-  }
-  return { ok: resp.ok, status: resp.status, data: parsed };
 }
 
 interface SupabaseUserRow {

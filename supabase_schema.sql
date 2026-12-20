@@ -53,3 +53,6 @@ ALTER TABLE public.chikas_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.chikas_presence ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.chikas_settings ENABLE ROW LEVEL SECURITY;
 
+NOTIFY pgrst, 'reload schema';
+
+

@@ -2552,8 +2552,11 @@ export default function App() {
       ];
     }
 
+    const offlineSafeFallback = isObmOfflineMode
+      ? allParticipants.filter(p => p.gender !== 'female')
+      : allParticipants;
     const poolWithoutCurrent = candidatePool.filter(p => p.id !== randomMatch?.id);
-    const pickFrom = poolWithoutCurrent.length > 0 ? poolWithoutCurrent : (candidatePool.length > 0 ? candidatePool : allParticipants);
+    const pickFrom = poolWithoutCurrent.length > 0 ? poolWithoutCurrent : (candidatePool.length > 0 ? candidatePool : offlineSafeFallback);
     const picked = pickFrom[Math.floor(Math.random() * pickFrom.length)];
 
     setTimeout(() => {
@@ -5367,6 +5370,35 @@ export default function App() {
 
               return (
                 <div className="flex items-center gap-1.5 sm:gap-2">
+                  {/* Direct Homepage Log In / Log Out Button (always accessible even when user account is switched OFF) */}
+                  {isAnyLoggedIn ? (
+                    <button
+                      type="button"
+                      onClick={handleLogoutAccount}
+                      className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 min-h-[34px] sm:min-h-[40px] rounded-lg sm:rounded-xl bg-[#1a1522] hover:bg-rose-600/25 border border-rose-500/45 text-rose-300 font-bold text-[10px] sm:text-xs shadow transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                      title="Log Out Account"
+                    >
+                      <LogOut className="w-3.5 h-3.5 shrink-0" />
+                      <span>Log Out</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthError('');
+                        setLoginRole('user');
+                        setLoginIdentifier('');
+                        setLoginPassword('');
+                        setIsLoginModalOpen(true);
+                      }}
+                      className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 min-h-[34px] sm:min-h-[40px] rounded-lg sm:rounded-xl bg-[#142235] hover:bg-[#1c304a] border border-emerald-500/45 text-emerald-300 font-bold text-[10px] sm:text-xs shadow transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                      title="Log In User Account"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                      <span>Log In</span>
+                    </button>
+                  )}
+
                   {/* Download App Button next to User Icon */}
                   <a
                     href="https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk"

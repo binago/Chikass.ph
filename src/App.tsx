@@ -768,6 +768,7 @@ export default function App() {
   const [isAdminDashboardOpen, setIsAdminDashboardOpen] = useState(false);
   const [isChikasLogoMenuOpen, setIsChikasLogoMenuOpen] = useState(false);
   const [adminActiveTab, setAdminActiveTab] = useState<AdminTab>('notifications');
+  const [adminUserFilterTab, setAdminUserFilterTab] = useState<'all' | 'obm' | 'normal'>('all');
   const [activeThemeId, setActiveThemeId] = useState<string>(() => {
     try {
       const saved = localStorage.getItem('chikas_site_theme_id');
@@ -9815,13 +9816,18 @@ export default function App() {
               const pendingObmCount = combinedUsers.filter(isPendingObmUser).length;
 
               const userQuery = adminUserSearch.trim().toLowerCase();
-              const filteredUsers = combinedUsers.filter(u =>
-                !userQuery ||
-                u.username.toLowerCase().includes(userQuery) ||
-                u.fullName.toLowerCase().includes(userQuery) ||
-                u.gcashNumber.toLowerCase().includes(userQuery) ||
-                (u.lastDeviceName || '').toLowerCase().includes(userQuery)
-              );
+              const filteredUsers = combinedUsers.filter(u => {
+                const isObm = Boolean(u.isObm || /obm/i.test(u.username || ''));
+                if (adminUserFilterTab === 'obm' && !isObm) return false;
+                if (adminUserFilterTab === 'normal' && isObm) return false;
+                if (!userQuery) return true;
+                return (
+                  u.username.toLowerCase().includes(userQuery) ||
+                  u.fullName.toLowerCase().includes(userQuery) ||
+                  u.gcashNumber.toLowerCase().includes(userQuery) ||
+                  (u.lastDeviceName || '').toLowerCase().includes(userQuery)
+                );
+              });
 
               const formatLastSeen = (ts?: number) => {
                 if (!ts) return 'Saved';
@@ -9839,7 +9845,7 @@ export default function App() {
                       <User className="w-5 h-5 text-sky-400" />
                       <div>
                         <h3 className="text-sm font-black text-white">Registered Users &amp; OBM Admin Approval</h3>
-                        <p className="text-xs text-slate-400">Permanent server-saved accounts — bagong OBM users ay need ng Admin approval bago makapanood</p>
+                        <p className="text-xs text-slate-400">Permanent server-saved accounts — i-filter ang OBM at Normal Users, tingnan ang password, at i-manage ang status</p>
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -9859,6 +9865,43 @@ export default function App() {
                       </button>
                       <span className="text-xs font-bold text-sky-400">{combinedUsers.length} Total User{combinedUsers.length === 1 ? '' : 's'}</span>
                     </div>
+                  </div>
+
+                  {/* OBM vs Non-OBM Filter Buttons */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setAdminUserFilterTab('all')}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+                        adminUserFilterTab === 'all'
+                          ? 'bg-sky-600 text-white border-sky-400 shadow-lg'
+                          : 'bg-[#121620] text-slate-300 border-[#262f44] hover:bg-[#1a2130]'
+                      }`}
+                    >
+                      All Users ({combinedUsers.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAdminUserFilterTab('obm')}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+                        adminUserFilterTab === 'obm'
+                          ? 'bg-amber-600 text-black border-amber-300 shadow-lg'
+                          : 'bg-[#121620] text-amber-300 border-amber-500/40 hover:bg-[#1a2130]'
+                      }`}
+                    >
+                      OBM Users Only ({combinedUsers.filter(u => Boolean(u.isObm || /obm/i.test(u.username || ''))).length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAdminUserFilterTab('normal')}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+                        adminUserFilterTab === 'normal'
+                          ? 'bg-emerald-600 text-white border-emerald-400 shadow-lg'
+                          : 'bg-[#121620] text-emerald-300 border-emerald-500/40 hover:bg-[#1a2130]'
+                      }`}
+                    >
+                      Normal Users (Non-OBM) ({combinedUsers.filter(u => !Boolean(u.isObm || /obm/i.test(u.username || ''))).length})
+                    </button>
                   </div>
 
                   {/* LIVE ONLINE USERS & PHONES SUMMARY BOX */}

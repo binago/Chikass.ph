@@ -860,60 +860,11 @@ export default function App() {
           const migrated = parsed
             .filter((m: ModelAccount) => !deletedSet.has(m.id) && !deletedSet.has(m.stageName))
             .map(normalizeSavedModel)
-            .map((m: ModelAccount) => {
-              if (m.id === 'm1') {
-                return {
-                  ...m,
-                  stageName: m.stageName === 'Alexia Cruz Official' ? 'Mitz Chesca' : m.stageName,
-                  realName: m.realName === 'Alexia Cruz' ? 'Mitz Chesca' : m.realName,
-                  isOnline: true,
-                  profilePic: m.profilePic || MODEL_ONLINE_PROMO_PIC
-                };
-              }
-              if (m.id === 'm2') {
-                return {
-                  ...m,
-                  stageName: m.stageName === 'Samantha Live' ? 'Dina bay' : m.stageName,
-                  realName: m.realName === 'Samantha Santos' ? 'Dina bay' : m.realName,
-                  isOnline: true,
-                  profilePic: (!m.profilePic || m.profilePic === MODEL_ONLINE_PROMO_PIC) ? DINA_BAY_PIC : m.profilePic
-                };
-              }
-              if (m.id === 'm3') {
-                return {
-                  ...m,
-                  stageName: m.stageName === 'Khea Dance Club' ? 'Lorenza Punzalan' : m.stageName,
-                  realName: m.realName === 'Khea Reyes' ? 'Lorenza Punzalan' : m.realName,
-                  isOnline: true,
-                  profilePic: (!m.profilePic || m.profilePic === MODEL_ONLINE_PROMO_PIC) ? LORENZA_PUNZALAN_PIC : m.profilePic
-                };
-              }
-              if (m.id === 'm4') {
-                return {
-                  ...m,
-                  isOnline: true,
-                  profilePic: m.profilePic || JENNA_MENDOZA_PIC
-                };
-              }
-              if (m.id === 'm5') {
-                return {
-                  ...m,
-                  isOnline: true,
-                  profilePic: m.profilePic || MIYA_MAEDA_PIC
-                };
-              }
-              if (m.id === 'm6') {
-                return {
-                  ...m,
-                  isOnline: true,
-                  profilePic: m.profilePic || JUANNA_MEL_ABUYAN_PIC
-                };
-              }
-              return {
-                ...m,
-                profilePic: m.profilePic || m.liveScanPic || MODEL_ONLINE_PROMO_PIC
-              };
-            });
+            .map((m: ModelAccount) => ({
+              ...m,
+              isOnline: typeof m.isOnline === 'boolean' ? m.isOnline : true,
+              profilePic: m.profilePic || m.liveScanPic || MODEL_ONLINE_PROMO_PIC
+            }));
           for (const defaultModel of INITIAL_MODELS) {
             if (deletedSet.has(defaultModel.id) || deletedSet.has(defaultModel.stageName)) continue;
             if (!migrated.some((m: ModelAccount) => m.id === defaultModel.id || m.stageName.toLowerCase() === defaultModel.stageName.toLowerCase())) {

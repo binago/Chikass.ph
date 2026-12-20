@@ -55,7 +55,7 @@ const getDisplayViewers = (m: CatalogModelItem) =>
     ? m.viewersCount
     : ((m.id.charCodeAt(0) * 137 + m.stageName.length * 43) % 1500) + 320;
 
-export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
+export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = React.memo(({
   title,
   subtitle,
   badgeText,
@@ -145,7 +145,18 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
 
     let rafId = 0;
     let lastTs = performance.now();
+    let isVerticalScrolling = false;
+    let scrollTimeout: number | null = null;
     const SPEED_PX_PER_SEC = 34;
+
+    const handleVerticalScroll = () => {
+      isVerticalScrolling = true;
+      if (scrollTimeout !== null) window.clearTimeout(scrollTimeout);
+      scrollTimeout = window.setTimeout(() => {
+        isVerticalScrolling = false;
+      }, 160);
+    };
+    window.addEventListener('scroll', handleVerticalScroll, { passive: true });
 
     const tick = (now: number) => {
       const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
@@ -156,7 +167,7 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
       const track = trackRef.current;
       const viewport = viewportRef.current;
 
-      if (isPageVisible && isInViewportRef.current && track && viewport && loopWidth > 0) {
+      if (!isVerticalScrolling && isPageVisible && isInViewportRef.current && track && viewport && loopWidth > 0) {
         if (Math.abs(nudgeRemainingRef.current) > 0.4) {
           const step = nudgeRemainingRef.current * Math.min(1, dt * 11);
           offsetRef.current += step;
@@ -184,7 +195,11 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', handleVerticalScroll);
+      if (scrollTimeout !== null) window.clearTimeout(scrollTimeout);
+    };
   }, [canLoop, useNativeLightScroll]);
 
   if (models.length === 0 && !emptyText) return null;
@@ -216,7 +231,7 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
           if (didDragRef.current) return;
           onSelectModel(model);
         }}
-        className={`theme-card group shrink-0 border overflow-hidden cursor-pointer flex flex-col transition-transform duration-150 ease-out hover:-translate-y-1 select-none ${
+        className={`theme-card group shrink-0 border overflow-hidden cursor-pointer flex flex-col select-none ${
           rankedTop10
             ? 'w-[200px] sm:w-[238px] lg:w-[260px]'
             : cardAspect === 'poster'
@@ -237,7 +252,7 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
               loading="lazy"
               decoding="async"
               draggable={false}
-              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-150"
+              className="theme-card-img w-full h-full object-cover object-top"
               referrerPolicy="no-referrer"
             />
           ) : (
@@ -268,7 +283,7 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
                   }`}
                 >
                   {!isModelsOffline && model.isOnline && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse shrink-0" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 shrink-0" />
                   )}
                   <span>{isModelsOffline ? 'OFFLINE' : model.isOnline ? 'ONLINE' : 'AVAIL'}</span>
                 </span>
@@ -376,7 +391,7 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
       ) : useNativeLightScroll ? (
         <div
           ref={viewportRef}
-          className="relative overflow-x-auto scrollbar-none pb-2 min-w-0 w-full touch-pan-x"
+          className="relative overflow-x-auto scrollbar-none pb-2 min-w-0 w-full [touch-action:pan-x_pan-y]"
         >
           <div className="flex gap-3 shrink-0 w-max">
             {models.map((model, idx) => renderModelCardItem(model, idx, 'mob'))}
@@ -437,7 +452,7 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = ({
       )}
     </div>
   );
-};
+});
 
 interface NetflixHeroBillboardProps {
   leadModel: CatalogModelItem | null;
@@ -452,7 +467,7 @@ interface NetflixHeroBillboardProps {
   onOpenRandomCall: () => void;
 }
 
-export const NetflixHeroBillboard: React.FC<NetflixHeroBillboardProps> = ({
+export const NetflixHeroBillboard: React.FC<NetflixHeroBillboardProps> = React.memo(({
   leadModel,
   switcherModels,
   theme,
@@ -617,7 +632,7 @@ export const NetflixHeroBillboard: React.FC<NetflixHeroBillboardProps> = ({
       </div>
     </section>
   );
-};
+});
 
 interface NetflixBentoStageProps {
   spotlightLead: CatalogModelItem | null;
@@ -630,7 +645,7 @@ interface NetflixBentoStageProps {
   onAvailVideoCall: (model?: CatalogModelItem) => void;
 }
 
-export const NetflixBentoStage: React.FC<NetflixBentoStageProps> = ({
+export const NetflixBentoStage: React.FC<NetflixBentoStageProps> = React.memo(({
   spotlightLead,
   miniFeatures,
   isAdminLoggedIn,
@@ -729,7 +744,7 @@ export const NetflixBentoStage: React.FC<NetflixBentoStageProps> = ({
       </div>
     </section>
   );
-};
+});
 
 interface NetflixEditorialSplitProps {
   spotlights: CatalogModelItem[];
@@ -738,7 +753,7 @@ interface NetflixEditorialSplitProps {
   onSelectModel: (model: CatalogModelItem) => void;
 }
 
-export const NetflixEditorialSplit: React.FC<NetflixEditorialSplitProps> = ({
+export const NetflixEditorialSplit: React.FC<NetflixEditorialSplitProps> = React.memo(({
   spotlights,
   isModelsOffline = false,
   fallbackImage,
@@ -758,7 +773,9 @@ export const NetflixEditorialSplit: React.FC<NetflixEditorialSplitProps> = ({
             <img
               src={spot.profilePic || fallbackImage}
               alt={spot.stageName}
-              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+              loading="lazy"
+              decoding="async"
+              className="theme-card-img w-full h-full object-cover object-top"
               referrerPolicy="no-referrer"
             />
           </div>
@@ -783,4 +800,4 @@ export const NetflixEditorialSplit: React.FC<NetflixEditorialSplitProps> = ({
       ))}
     </section>
   );
-};
+});

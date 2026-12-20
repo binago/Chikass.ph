@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useDeferredValue, startTransition, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, useDeferredValue, startTransition, lazy, Suspense } from 'react';
 import { 
   Play, Heart, Share2, Search, Smartphone, Laptop, Tablet, 
   Flame, User, Video, ShieldCheck, MessageSquare, 
@@ -10,6 +10,7 @@ import {
   Coins, Gift, Maximize2, Minimize2, Clock, ChevronLeft, ChevronRight, Palette, Layout
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LiveModelCard, LiveGridModel } from './components/LiveModelCard';
 import { safeReadJson, safeWriteJson, importWithRetry } from './utils/safeStorage';
 import { fetchWithTimeout, getNetworkQuality } from './utils/safeFetch';
 import {
@@ -994,8 +995,29 @@ export default function App() {
     syncAbortControllerRef.current = controller;
     return { mySessionId, signal: controller.signal };
   };
-  const [visibleLiveCount, setVisibleLiveCount] = useState<number>(() => (isLowEndDevice() ? 24 : 48));
-  const [visibleFeaturedCount, setVisibleFeaturedCount] = useState<number>(() => (isLowEndDevice() ? 12 : 24));
+  const [visibleLiveCount, setVisibleLiveCount] = useState<number>(() => (isLowEndDevice() ? 20 : 36));
+  const [visibleFeaturedCount, setVisibleFeaturedCount] = useState<number>(() => (isLowEndDevice() ? 12 : 20));
+  const isUserScrollingRef = useRef<boolean>(false);
+  const scrollSettleTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => {
+      isUserScrollingRef.current = true;
+      if (scrollSettleTimerRef.current !== null) {
+        window.clearTimeout(scrollSettleTimerRef.current);
+      }
+      scrollSettleTimerRef.current = window.setTimeout(() => {
+        isUserScrollingRef.current = false;
+      }, 150);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (scrollSettleTimerRef.current !== null) {
+        window.clearTimeout(scrollSettleTimerRef.current);
+      }
+    };
+  }, []);
   const [uploadedAppFile, setUploadedAppFile] = useState<{ name: string; url: string; size: string; uploadedAt: string } | null>({
     name: 'chikasph.apk',
     url: 'https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk',
@@ -1654,23 +1676,35 @@ export default function App() {
         return;
       }
 
-      // Adaptive background waves: ultra-lightweight on low-end Android / slow connections so touches & video stay butter-smooth
+      // Adaptive background waves: yield smoothly during active scroll so touch/scrolling stays 60fps
       const currentNet = getNetworkQuality();
       if (currentNet.isOffline || currentNet.saveData || lowEndHardware) {
         setIsSyncingAllModels(false);
         return;
       }
 
-      const WAVE_SIZE = currentNet.isSlow ? 1 : 2;
-      const BATCH_SIZE = currentNet.isSlow ? 160 : 400;
-      const maxOffset = Math.min(totalAvailable + BATCH_SIZE, currentNet.isSlow ? 600 : 6000);
-      const waveYieldMs = currentNet.isSlow ? 320 : 150;
+      const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+      const WAVE_SIZE = currentNet.isSlow || isMobileViewport ? 1 : 2;
+      const BATCH_SIZE = currentNet.isSlow || isMobileViewport ? 200 : 400;
+      const maxOffset = Math.min(
+        totalAvailable + BATCH_SIZE,
+        currentNet.isSlow ? 600 : isMobileViewport ? 1600 : 3200
+      );
+      const waveYieldMs = currentNet.isSlow ? 420 : isMobileViewport ? 340 : 240;
 
-      for (let offset = BATCH_SIZE; offset < maxOffset; offset += WAVE_SIZE * BATCH_SIZE) {
+      for (let offset = BATCH_SIZE, waveIndex = 0; offset < maxOffset; offset += WAVE_SIZE * BATCH_SIZE, waveIndex++) {
         if (syncSessionIdRef.current !== mySessionId || getNetworkQuality().isOffline) return;
 
         await new Promise((r) => setTimeout(r, waveYieldMs));
         if (syncSessionIdRef.current !== mySessionId) return;
+
+        // Wait briefly if the user is actively dragging/flicking down the page
+        let scrollWaitLoops = 0;
+        while (isUserScrollingRef.current && scrollWaitLoops < 6) {
+          scrollWaitLoops++;
+          await new Promise((r) => setTimeout(r, 140));
+          if (syncSessionIdRef.current !== mySessionId) return;
+        }
 
         const offsets: number[] = [];
         for (let i = 0; i < WAVE_SIZE; i++) {
@@ -1721,16 +1755,28 @@ export default function App() {
           }
         }
 
-        const snapshot = Array.from(seenMap.values());
-        totalAvailable = Math.max(latestWaveTotal, snapshot.length);
-        startTransition(() => {
-          if (isDefaultFullSync) {
-            setExternalGlobalLiveTotal(totalAvailable);
+        const isFinalWave = offset + WAVE_SIZE * BATCH_SIZE >= maxOffset || addedInWave === 0 || (isStrictCountry && lastBatchEmpty);
+        if (waveIndex % 2 === 0 || isFinalWave) {
+          // Avoid triggering large React list diffs mid-scroll
+          let commitWait = 0;
+          while (isUserScrollingRef.current && commitWait < 5) {
+            commitWait++;
+            await new Promise((r) => setTimeout(r, 120));
+            if (syncSessionIdRef.current !== mySessionId) return;
           }
-          setExternalModelsTotal(totalAvailable);
-          setExternalModelsList(snapshot);
-          setSyncAllProgress({ synced: snapshot.length, total: totalAvailable });
-        });
+          const snapshot = Array.from(seenMap.values());
+          totalAvailable = Math.max(latestWaveTotal, snapshot.length);
+          startTransition(() => {
+            if (isDefaultFullSync) {
+              setExternalGlobalLiveTotal(totalAvailable);
+            }
+            setExternalModelsTotal(totalAvailable);
+            setExternalModelsList(snapshot);
+            setSyncAllProgress({ synced: snapshot.length, total: totalAvailable });
+          });
+        } else {
+          totalAvailable = Math.max(latestWaveTotal, seenMap.size);
+        }
 
         if (addedInWave === 0 || (isStrictCountry && lastBatchEmpty)) {
           break;
@@ -1756,23 +1802,49 @@ export default function App() {
     }
   };
 
-  // Auto-load more cards smoothly as the user scrolls near the bottom of the Live Models grid
+  // Auto-load more cards in smooth, small frame-aligned batches without blocking scroll
   useEffect(() => {
     const sentinel = loadMoreSentinelRef.current;
     if (!sentinel || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(
-      entries => {
-        if (entries.some(e => e.isIntersecting)) {
+    let rafHandle: number | null = null;
+    let settleTimer: number | null = null;
+    const stepSize = lowEndHardware || (typeof window !== 'undefined' && window.innerWidth < 768) ? 18 : 24;
+
+    const scheduleBatchAppend = () => {
+      if (rafHandle !== null || settleTimer !== null) return;
+      const runAppend = () => {
+        rafHandle = requestAnimationFrame(() => {
+          rafHandle = null;
           startTransition(() => {
-            setVisibleLiveCount(prev => prev + 48);
+            setVisibleLiveCount((prev) => prev + stepSize);
           });
+        });
+      };
+      if (isUserScrollingRef.current) {
+        settleTimer = window.setTimeout(() => {
+          settleTimer = null;
+          runAppend();
+        }, 90);
+      } else {
+        runAppend();
+      }
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          scheduleBatchAppend();
         }
       },
-      { rootMargin: '800px 0px' }
+      { rootMargin: '420px 0px' }
     );
     observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [externalModelsList.length, searchQuery, selectedCategory]);
+    return () => {
+      observer.disconnect();
+      if (rafHandle !== null) cancelAnimationFrame(rafHandle);
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+    };
+  }, [lowEndHardware, searchQuery, selectedCategory]);
 
   // Smart Search Resolver: maps natural terms like "pinay", "teen", "japanese", "korean", country names, or dict tags to live API params
   const resolveSmartSearchFilter = (rawInput: string): {
@@ -2839,11 +2911,11 @@ export default function App() {
             } else if (nextVal && !isAdminLoggedIn && !loggedInModelId) {
               showToast('Admin Switch ON: Online na ulit ang mga models at live streams!', 'success');
             }
+            setObmModelsOnline(nextVal);
+            try {
+              localStorage.setItem('chikas_obm_models_online', String(nextVal));
+            } catch {}
           }
-          setObmModelsOnline(nextVal);
-          try {
-            localStorage.setItem('chikas_obm_models_online', String(nextVal));
-          } catch {}
         }
         if (active && typeof data.isAccountDisabled === 'boolean') {
           if (data.isAccountDisabled !== Boolean(maleUser.isAccountDisabled)) {
@@ -4733,6 +4805,322 @@ export default function App() {
     });
   }, [allStreamVideos, deferredSearchQuery, activeSmartSearchLabel, selectedCategory]);
 
+  // O(1) lookup map and memoized catalog partitioning so scrolling never re-dedupes or re-sorts 1000s of models
+  const catalogModelLookupMap = useMemo(() => {
+    const map = new Map<string, ModelAccount>();
+    for (const m of modelsList) map.set(m.id, m);
+    for (const m of externalModelsList) {
+      if (!map.has(m.id)) map.set(m.id, m);
+    }
+    return map;
+  }, [modelsList, externalModelsList]);
+
+  const catalogModelBuckets = useMemo(() => {
+    const qLower = deferredSearchQuery.trim().toLowerCase();
+    const seenIds = new Set<string>();
+    const seenStageNames = new Set<string>();
+    const seenCompactNames = new Set<string>();
+    const seenStreamUrls = new Set<string>();
+    const seenExternalPics = new Set<string>();
+    const freeLiveModels: ModelAccount[] = [];
+    const privateVipModels: ModelAccount[] = [];
+
+    const addBucket = (list: ModelAccount[]) => {
+      for (const m of list) {
+        const idKey = m.id.trim().toLowerCase();
+        const nameKey = m.stageName.trim().toLowerCase().replace(/\s+/g, ' ');
+        const compactNameKey = nameKey.replace(/[^a-z0-9]/g, '');
+        const streamKey = (m.streamUrl || '').trim().toLowerCase();
+        const externalPicKey =
+          m.isExternalApi && m.profilePic && !m.profilePic.startsWith('/')
+            ? m.profilePic.trim().toLowerCase()
+            : '';
+
+        if (seenIds.has(idKey)) continue;
+        if (seenStageNames.has(nameKey)) continue;
+        if (compactNameKey.length >= 3 && seenCompactNames.has(compactNameKey)) continue;
+        if (streamKey && seenStreamUrls.has(streamKey)) continue;
+        if (externalPicKey && seenExternalPics.has(externalPicKey)) continue;
+
+        seenIds.add(idKey);
+        seenStageNames.add(nameKey);
+        if (compactNameKey.length >= 3) seenCompactNames.add(compactNameKey);
+        if (streamKey) seenStreamUrls.add(streamKey);
+        if (externalPicKey) seenExternalPics.add(externalPicKey);
+
+        if (qLower && !(activeSmartSearchLabel && m.isExternalApi)) {
+          const matches =
+            nameKey.includes(qLower) ||
+            m.realName.toLowerCase().includes(qLower) ||
+            (m.country || '').toLowerCase().includes(qLower) ||
+            (m.countryCode || '').toLowerCase().includes(qLower) ||
+            (m.tags || []).some((t) => t.toLowerCase().includes(qLower));
+          if (!matches) continue;
+        }
+
+        if (selectedCategory === '🍒 Teen (18+)' && !isTeenModel(m)) {
+          continue;
+        }
+
+        if (m.isPrivate) {
+          privateVipModels.push(m);
+        } else {
+          freeLiveModels.push(m);
+        }
+      }
+    };
+
+    addBucket(modelsList);
+    addBucket(externalModelsList);
+
+    freeLiveModels.sort(compareModelsPinayOnlineFirst);
+    privateVipModels.sort(compareModelsPinayOnlineFirst);
+
+    return { freeLiveModels, privateVipModels, qLower };
+  }, [modelsList, externalModelsList, deferredSearchQuery, activeSmartSearchLabel, selectedCategory]);
+
+  const catalogStageData = useMemo(() => {
+    const { freeLiveModels, privateVipModels, qLower } = catalogModelBuckets;
+    const showFreeLiveSection = selectedCategory !== '🔒 Private Model';
+    const showPrivateSection =
+      selectedCategory === '🔒 Private Model' ||
+      selectedCategory === 'All' ||
+      selectedCategory === '🍒 Teen (18+)';
+
+    const usedFreeIds = new Set<string>();
+    const claimUniqueFree = (pool: ModelAccount[], count: number): ModelAccount[] => {
+      const picked: ModelAccount[] = [];
+      for (const m of pool) {
+        if (usedFreeIds.has(m.id)) continue;
+        usedFreeIds.add(m.id);
+        picked.push(m);
+        if (picked.length >= count) break;
+      }
+      return picked;
+    };
+
+    const isTightCatalogView = Boolean(qLower) || freeLiveModels.length <= 24;
+    const heroSwitcherModels =
+      !isTightCatalogView &&
+      showFreeLiveSection &&
+      (effectiveSiteLayout === 'netflix-rows' || effectiveSiteLayout === 'netflix-rail')
+        ? claimUniqueFree(freeLiveModels, 4)
+        : [];
+    const bentoPickedModels =
+      !isTightCatalogView && showFreeLiveSection && effectiveSiteLayout === 'netflix-bento'
+        ? claimUniqueFree(freeLiveModels, 3)
+        : [];
+    const top10Models =
+      !isTightCatalogView &&
+      showFreeLiveSection &&
+      (effectiveSiteLayout === 'netflix-top10' ||
+        effectiveSiteLayout === 'netflix-grid' ||
+        effectiveSiteLayout === 'netflix-rows')
+        ? claimUniqueFree(freeLiveModels, 10)
+        : [];
+    const editorialSpotlights =
+      !isTightCatalogView &&
+      showFreeLiveSection &&
+      (effectiveSiteLayout === 'netflix-top10' || effectiveSiteLayout === 'netflix-editorial')
+        ? claimUniqueFree(freeLiveModels, 2)
+        : [];
+
+    const spotlightLead =
+      heroSwitcherModels[0] ||
+      bentoPickedModels[0] ||
+      editorialSpotlights[0] ||
+      null;
+    const secondarySpotlight = editorialSpotlights[1] || null;
+
+    const liveChannelsRowModels =
+      !isTightCatalogView && showFreeLiveSection && effectiveSiteLayout === 'netflix-rows'
+        ? claimUniqueFree(freeLiveModels, 16)
+        : [];
+    const pinaySpotlightModels =
+      !isTightCatalogView && showFreeLiveSection && effectiveSiteLayout === 'netflix-rows'
+        ? claimUniqueFree(freeLiveModels.filter((m) => isPinayModel(m)), 18)
+        : [];
+    const railSpotlightModels =
+      !isTightCatalogView &&
+      showFreeLiveSection &&
+      (effectiveSiteLayout === 'netflix-rail' || effectiveSiteLayout === 'netflix-editorial')
+        ? (() => {
+            const pinayPicked = claimUniqueFree(freeLiveModels.filter((m) => isPinayModel(m)), 18);
+            return pinayPicked.length > 0 ? pinayPicked : claimUniqueFree(freeLiveModels, 18);
+          })()
+        : [];
+    const asianSpotlightModels =
+      !isTightCatalogView && showFreeLiveSection && effectiveSiteLayout === 'netflix-rows'
+        ? claimUniqueFree(
+            freeLiveModels.filter(
+              (m) =>
+                ['jp', 'kr', 'th', 'vn', 'id'].includes((m.countryCode || '').toLowerCase()) ||
+                (m.tags || []).some((t) =>
+                  ['asian', 'japanese', 'korean', 'thai', 'vietnamese'].includes(t.toLowerCase())
+                )
+            ),
+            18
+          )
+        : [];
+
+    const remainingFreeLiveModels = freeLiveModels.filter((m) => !usedFreeIds.has(m.id));
+    const showPrivateGridSection =
+      showPrivateSection &&
+      (effectiveSiteLayout === 'netflix-bento' ||
+        effectiveSiteLayout === 'netflix-grid' ||
+        selectedCategory === '🔒 Private Model');
+    const privateShelfModels =
+      !isTightCatalogView && showPrivateSection && !showPrivateGridSection
+        ? privateVipModels.slice(0, 20)
+        : [];
+    const usedPrivateShelfIds = new Set(privateShelfModels.map((m) => m.id));
+    const remainingPrivateForMainGrid =
+      showPrivateSection && !showPrivateGridSection
+        ? privateVipModels.filter((m) => !usedPrivateShelfIds.has(m.id))
+        : [];
+    const scrollableAllModels =
+      remainingPrivateForMainGrid.length > 0
+        ? [...remainingFreeLiveModels, ...remainingPrivateForMainGrid].sort(compareModelsPinayOnlineFirst)
+        : remainingFreeLiveModels;
+
+    const freeOnlineCount = freeLiveModels.filter((m) => m.isOnline).length;
+    const privateOnlineCount = privateVipModels.filter((m) => m.isOnline).length;
+    const allSyncedOnlineCount = freeOnlineCount + privateOnlineCount;
+    const localOnlineCount = modelsList.filter((m) => m.isOnline).length;
+    const shelfAndRowOnlineCount =
+      freeLiveModels.filter((m) => usedFreeIds.has(m.id) && m.isOnline).length +
+      privateShelfModels.filter((m) => m.isOnline).length;
+
+    return {
+      freeLiveModels,
+      privateVipModels,
+      showFreeLiveSection,
+      showPrivateSection,
+      showPrivateGridSection,
+      heroSwitcherModels,
+      bentoPickedModels,
+      top10Models,
+      editorialSpotlights,
+      spotlightLead,
+      secondarySpotlight,
+      liveChannelsRowModels,
+      pinaySpotlightModels,
+      railSpotlightModels,
+      asianSpotlightModels,
+      remainingFreeLiveModels,
+      privateShelfModels,
+      remainingPrivateForMainGrid,
+      scrollableAllModels,
+      freeOnlineCount,
+      privateOnlineCount,
+      allSyncedOnlineCount,
+      localOnlineCount,
+      shelfAndRowOnlineCount,
+    };
+  }, [catalogModelBuckets, effectiveSiteLayout, selectedCategory, modelsList]);
+
+  const latestCatalogSelectRef = useRef<(target: LiveGridModel) => void>(() => {});
+  latestCatalogSelectRef.current = (target: LiveGridModel) => {
+    if (loggedInModelId === target.id) {
+      handleOpenModelDashboard();
+      return;
+    }
+    if (isObmOfflineMode) {
+      showToast(
+        isAccountDisabled
+          ? 'Naka-OFF ang iyong account sa Admin Dashboard — naka-offline ang live ng mga models.'
+          : 'Naka-offline muna ang live ng model na ito (Admin Switch OFF).',
+        'error'
+      );
+      return;
+    }
+    const fullTarget: ModelAccount =
+      catalogModelLookupMap.get(target.id) || {
+        id: target.id,
+        stageName: target.stageName,
+        realName: target.realName,
+        profilePic: target.profilePic || '',
+        streamUrl: target.streamUrl,
+        isOnline: target.isOnline,
+        isPrivate: target.isPrivate,
+        isExternalApi: target.isExternalApi,
+        viewersCount: target.viewersCount,
+        password: '',
+        gcashNumber: '',
+        age: 21,
+        balance: 0,
+        isUpgraded: false,
+        status: 'Active',
+        album: [],
+        withdrawalRequests: [],
+      };
+
+    const matched =
+      videoByCreatorMap.get(fullTarget.stageName.toLowerCase()) ||
+      videoByCreatorMap.get(fullTarget.realName.toLowerCase());
+    if (isAdminLoggedIn || loggedInModelId || isObmFreeUser) {
+      if (matched) {
+        openModelStream(matched, fullTarget);
+      } else {
+        setActiveVideo({
+          id: fullTarget.isExternalApi ? fullTarget.id : `model_stream_${fullTarget.id}`,
+          title: fullTarget.isPrivate
+            ? `🔓 [PRIVATE LIVE] ${fullTarget.stageName} 🔴`
+            : `🔴 [FREE LIVE] Live Stream & Chat with ${fullTarget.stageName} • Send Tokens 🪙`,
+          creator: fullTarget.stageName,
+          views:
+            typeof fullTarget.viewersCount === 'number' && fullTarget.viewersCount > 0
+              ? fullTarget.viewersCount.toLocaleString()
+              : '1.2K',
+          timeAgo: fullTarget.isOnline ? 'Live Now' : 'Offline',
+          duration: fullTarget.isOnline ? 'LIVE' : 'OFFLINE',
+          category: fullTarget.isPrivate ? 'Private Model' : 'Live Model',
+          thumbnail: fullTarget.profilePic || MODEL_ONLINE_PROMO_PIC,
+          avatar: fullTarget.profilePic || MODEL_ONLINE_PROMO_PIC,
+          likes: '1.8K',
+          isVerified: true,
+          isHot: true,
+          isLiveModel: true,
+          isPrivateModel: Boolean(fullTarget.isPrivate),
+          streamUrl: fullTarget.streamUrl,
+          description: isAdminLoggedIn
+            ? `${fullTarget.stageName} — Admin Free Watch Access (No Timer, No Paywall).`
+            : isObmFreeUser
+              ? `${fullTarget.stageName} — OBM Free Watch Access (Naka-Unlock, Walang Oras at Walang Bayad).`
+              : `${fullTarget.stageName} is live and open for fellow Models.`,
+        });
+      }
+      return;
+    }
+    if (fullTarget.isPrivate && !hasAvailVideoCall) {
+      handleAvailVideoCall(fullTarget);
+    } else if (isTrialLocked) {
+      setLockedTargetModel(fullTarget);
+      setIsPreviewLockedModalOpen(true);
+    } else if (matched) {
+      openModelStream(matched, fullTarget);
+    } else {
+      handleAvailVideoCall(fullTarget);
+    }
+  };
+
+  const openCatalogModel = useCallback((target: LiveGridModel) => {
+    latestCatalogSelectRef.current(target);
+  }, []);
+
+  const handleAvailSpotlightModel = useCallback(
+    (m?: LiveGridModel) => {
+      if (!m) {
+        handleAvailVideoCall(undefined);
+        return;
+      }
+      const full = catalogModelLookupMap.get(m.id);
+      handleAvailVideoCall(full);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [catalogModelLookupMap, maleUser, loggedInModelId]
+  );
+
   // Token System Handlers (1 Token = ₱10 GCash for Male User, ₱5 Peso payout value for Model)
   const handleBuyTokensWithCredit = (tokensToBuy: number) => {
     if (!maleUser.isRegistered) {
@@ -5043,24 +5431,26 @@ export default function App() {
       )}
 
       {/* TOP NAVIGATION BAR */}
-      <header className="theme-header sticky top-0 z-40 backdrop-blur-md border-b px-2.5 sm:px-4 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-4 w-full max-w-full">
+      <header className="theme-header sticky top-0 z-40 border-b px-2 sm:px-4 lg:px-8 py-2 sm:py-2.5 flex items-center justify-between gap-1 sm:gap-4 w-full max-w-full">
         {/* Brand Zone with CHIKAS.PH Icon Admin Menu (Log Out) or 5-Click Easter Egg */}
         <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1 md:flex-initial relative">
           <div
             onClick={handleLogoClick}
-            className="flex items-center gap-1.5 sm:gap-2 group cursor-pointer select-none min-w-0"
+            className="flex items-center gap-1.5 sm:gap-2.5 group cursor-pointer select-none min-w-0"
             title={isAdminBlockedUser ? 'CHIKAS.PH' : isAdminLoggedIn ? 'Admin Logged In — Pindutin ang CHIKAS.PH icon para sa Admin Dashboard o Log Out' : 'Click 5 times for Admin Dashboard'}
           >
-            <div className={`relative w-11 h-11 sm:w-14 sm:h-14 rounded-2xl overflow-visible shadow-xl shadow-yellow-500/20 border-2 bg-white p-1 group-hover:scale-105 transition-transform shrink-0 flex items-center justify-center ${
+            <div className={`relative w-14 h-14 xs:w-[60px] xs:h-[60px] sm:w-[70px] sm:h-[70px] lg:w-[76px] lg:h-[76px] rounded-2xl overflow-visible shadow-xl shadow-orange-500/25 border-2 bg-white p-0.5 group-hover:scale-105 transition-transform shrink-0 flex items-center justify-center ${
               isAdminLoggedIn && !isAdminBlockedUser ? 'border-emerald-400 ring-2 ring-emerald-400/40' : 'border-yellow-400'
             }`}>
-              <img 
-                src={CHIKAS_SYSTEM_LOGO_URL} 
-                alt="CHIKAS.PH Logo Icon" 
-                onError={(e) => { e.currentTarget.src = '/chikas-logo.jpg'; }}
-                className="w-full h-full object-contain rounded-xl"
-                referrerPolicy="no-referrer"
-              />
+              <div className="w-full h-full rounded-[13px] overflow-hidden bg-white">
+                <img 
+                  src={CHIKAS_SYSTEM_LOGO_URL} 
+                  alt="CHIKAS.PH Logo Icon" 
+                  onError={(e) => { e.currentTarget.src = '/chikas-logo.jpg'; }}
+                  className="w-full h-full object-cover object-center scale-105"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
               {isAdminLoggedIn && !isAdminBlockedUser && (
                 <span className="absolute -bottom-1.5 -right-1.5 bg-emerald-500 text-black text-[7px] sm:text-[8px] font-black px-1 py-0.2 rounded-md border border-[#0f1219] shadow uppercase leading-tight">
                   ADMIN
@@ -5068,9 +5458,11 @@ export default function App() {
               )}
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-base sm:text-2xl lg:text-3xl font-black tracking-tight flex items-center whitespace-nowrap">
-                <span className="text-white bg-gradient-to-r from-red-600 via-rose-600 to-red-700 px-2 sm:px-3 py-0.5 rounded-l-xl border-y border-l border-yellow-500/60 shadow-lg">CHIKAS</span>
-                <span className="bg-gradient-to-r from-yellow-400 via-amber-300 to-yellow-500 text-zinc-950 px-2 sm:px-3 py-0.5 rounded-r-xl shadow-lg font-black border-y border-r border-yellow-300">.PH</span>
+              <span className="text-[14px] xs:text-base sm:text-2xl lg:text-3xl font-black tracking-tight flex items-center whitespace-nowrap">
+                <span className="chikas-fire-badge px-2 sm:px-3 py-0.5 rounded-l-xl border-y border-l border-orange-500/70">
+                  <span className="chikas-fire-text">CHIKAS</span>
+                </span>
+                <span className="bg-gradient-to-r from-yellow-400 via-amber-300 to-yellow-500 text-zinc-950 px-1.5 sm:px-3 py-0.5 rounded-r-xl shadow-lg font-black border-y border-r border-yellow-300">.PH</span>
               </span>
               {isAdminLoggedIn && !isAdminBlockedUser ? (
                 <span className="text-[9px] sm:text-[10px] text-emerald-400 font-bold tracking-wider uppercase truncate flex items-center gap-1">
@@ -5413,19 +5805,6 @@ export default function App() {
                       <span>Log In</span>
                     </button>
                   )}
-
-                  {/* Download App Button next to User Icon */}
-                  <a
-                    href="https://raw.githubusercontent.com/binago/Chikass.ph/bc7f05f240ea0ad328a842e5ac67603e3609bc49/chikasph-v1.0.0-1%20(1).apk"
-                    download="chikasph.apk"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-pink-600 via-rose-500 to-cyan-500 hover:opacity-95 text-white font-black text-[11px] sm:text-xs shadow-md shadow-pink-600/30 border border-pink-300/40 shrink-0 transition-transform hover:scale-105 active:scale-95 cursor-pointer"
-                    title="Download Chikas App (Direct APK)"
-                  >
-                    <DownloadCloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-white" />
-                    <span className="hidden xs:inline tracking-wide">Download App</span>
-                  </a>
 
                   <button 
                     onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
@@ -5847,66 +6226,29 @@ export default function App() {
 
         {/* STRICTLY SEPARATED LIVE MODELS & PRIVATE MODELS GRIDS */}
         {(() => {
-          const qLower = deferredSearchQuery.trim().toLowerCase();
-          const seenIds = new Set<string>();
-          const seenStageNames = new Set<string>();
-          const seenCompactNames = new Set<string>();
-          const seenStreamUrls = new Set<string>();
-          const seenExternalPics = new Set<string>();
-          const freeLiveModels: ModelAccount[] = [];
-          const privateVipModels: ModelAccount[] = [];
-
-          for (const m of [...modelsList, ...externalModelsList]) {
-            const idKey = m.id.trim().toLowerCase();
-            const nameKey = m.stageName.trim().toLowerCase().replace(/\s+/g, ' ');
-            const compactNameKey = nameKey.replace(/[^a-z0-9]/g, '');
-            const streamKey = (m.streamUrl || '').trim().toLowerCase();
-            const externalPicKey =
-              m.isExternalApi && m.profilePic && !m.profilePic.startsWith('/')
-                ? m.profilePic.trim().toLowerCase()
-                : '';
-
-            if (seenIds.has(idKey)) continue;
-            if (seenStageNames.has(nameKey)) continue;
-            if (compactNameKey.length >= 3 && seenCompactNames.has(compactNameKey)) continue;
-            if (streamKey && seenStreamUrls.has(streamKey)) continue;
-            if (externalPicKey && seenExternalPics.has(externalPicKey)) continue;
-
-            seenIds.add(idKey);
-            seenStageNames.add(nameKey);
-            if (compactNameKey.length >= 3) seenCompactNames.add(compactNameKey);
-            if (streamKey) seenStreamUrls.add(streamKey);
-            if (externalPicKey) seenExternalPics.add(externalPicKey);
-
-            if (qLower && !(activeSmartSearchLabel && m.isExternalApi)) {
-              const matches =
-                nameKey.includes(qLower) ||
-                m.realName.toLowerCase().includes(qLower) ||
-                (m.country || '').toLowerCase().includes(qLower) ||
-                (m.countryCode || '').toLowerCase().includes(qLower) ||
-                (m.tags || []).some(t => t.toLowerCase().includes(qLower));
-              if (!matches) continue;
-            }
-
-            if (selectedCategory === '🍒 Teen (18+)' && !isTeenModel(m)) {
-              continue;
-            }
-
-            if (m.isPrivate) {
-              privateVipModels.push(m);
-            } else {
-              freeLiveModels.push(m);
-            }
-          }
-
-          freeLiveModels.sort(compareModelsPinayOnlineFirst);
-          privateVipModels.sort(compareModelsPinayOnlineFirst);
-
-          const showFreeLiveSection = selectedCategory !== '🔒 Private Model';
-          const showPrivateSection =
-            selectedCategory === '🔒 Private Model' ||
-            selectedCategory === 'All' ||
-            selectedCategory === '🍒 Teen (18+)';
+          const {
+            freeLiveModels,
+            privateVipModels,
+            showFreeLiveSection,
+            showPrivateGridSection,
+            heroSwitcherModels,
+            bentoPickedModels,
+            top10Models,
+            spotlightLead,
+            secondarySpotlight,
+            liveChannelsRowModels,
+            pinaySpotlightModels,
+            railSpotlightModels,
+            asianSpotlightModels,
+            privateShelfModels,
+            remainingPrivateForMainGrid,
+            scrollableAllModels,
+            freeOnlineCount,
+            privateOnlineCount,
+            allSyncedOnlineCount,
+            localOnlineCount,
+            shelfAndRowOnlineCount,
+          } = catalogStageData;
 
           const cardAspectClass =
             activeSiteTheme.cardAspect === 'poster'
@@ -5915,201 +6257,7 @@ export default function App() {
               ? 'aspect-square'
               : 'aspect-video';
 
-          const renderModelCard = (model: ModelAccount) => {
-            const isOwnModelAccount = loggedInModelId === model.id;
-            const hasFullFreeAccess = Boolean(loggedInModelId || isAdminLoggedIn || isObmFreeUser);
-            const isPrivateHidden = Boolean(model.isPrivate && !hasAvailVideoCall && !hasFullFreeAccess);
-            const isTrialCardLocked = Boolean(isTrialLocked && !isPrivateHidden && !hasFullFreeAccess);
-            const matchedVideo =
-              videoByCreatorMap.get(model.stageName.toLowerCase()) ||
-              videoByCreatorMap.get(model.realName.toLowerCase());
-            const displayViewers =
-              typeof model.viewersCount === 'number' && model.viewersCount > 0
-                ? model.viewersCount
-                : ((model.id.charCodeAt(0) * 137 + model.stageName.length * 43) % 1500) + 320;
-
-            return (
-              <div 
-                key={model.id}
-                onClick={() => {
-                  if (isOwnModelAccount) {
-                    handleOpenModelDashboard();
-                    return;
-                  }
-                  if (isObmOfflineMode) {
-                    showToast(
-                      isAccountDisabled
-                        ? 'Naka-OFF ang iyong account sa Admin Dashboard — naka-offline ang live ng mga models.'
-                        : 'Naka-offline muna ang live ng model na ito (Admin Switch OFF).',
-                      'error'
-                    );
-                    return;
-                  }
-                  if (hasFullFreeAccess) {
-                    if (matchedVideo) {
-                      openModelStream(matchedVideo, model);
-                    } else {
-                      setActiveVideo({
-                        id: model.isExternalApi ? model.id : `model_stream_${model.id}`,
-                        title: model.isPrivate
-                          ? `🔓 [PRIVATE LIVE] ${model.stageName} 🔴`
-                          : `🔴 [FREE LIVE] Live Stream & Chat with ${model.stageName} • Send Tokens 🪙`,
-                        creator: model.stageName,
-                        views: typeof model.viewersCount === 'number' && model.viewersCount > 0 ? model.viewersCount.toLocaleString() : '1.2K',
-                        timeAgo: model.isOnline ? 'Live Now' : 'Offline',
-                        duration: model.isOnline ? 'LIVE' : 'OFFLINE',
-                        category: model.isPrivate ? 'Private Model' : 'Live Model',
-                        thumbnail: model.profilePic || MODEL_ONLINE_PROMO_PIC,
-                        avatar: model.profilePic || MODEL_ONLINE_PROMO_PIC,
-                        likes: '1.8K',
-                        isVerified: true,
-                        isHot: true,
-                        isLiveModel: true,
-                        isPrivateModel: Boolean(model.isPrivate),
-                        streamUrl: model.streamUrl,
-                        description: isAdminLoggedIn
-                          ? `${model.stageName} — Admin Free Watch Access (No Timer, No Paywall).`
-                          : isObmFreeUser
-                            ? `${model.stageName} — OBM Free Watch Access (Naka-Unlock, Walang Oras at Walang Bayad).`
-                            : `${model.stageName} is live and open for fellow Models.`
-                      });
-                    }
-                    return;
-                  }
-                  if (model.isPrivate && !hasAvailVideoCall) {
-                    handleAvailVideoCall(model);
-                  } else if (isTrialLocked) {
-                    setLockedTargetModel(model);
-                    setIsPreviewLockedModalOpen(true);
-                  } else if (matchedVideo) {
-                    openModelStream(matchedVideo, model);
-                  } else {
-                    handleAvailVideoCall(model);
-                  }
-                }}
-                className="theme-card group rounded-xl overflow-hidden border transition-all shadow-lg flex flex-col cursor-pointer hover:scale-[1.01] min-w-0"
-              >
-                {/* Clean Model Photo Frame — ZERO buttons or badges covering the model */}
-                <div className={`relative ${cardAspectClass} bg-[#0b0e17] overflow-hidden flex items-center justify-center`}>
-                  {model.profilePic ? (
-                    <img
-                      src={model.profilePic}
-                      alt={model.stageName}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-slate-400 p-2 text-center">
-                      <User className="w-8 h-8 theme-accent-text mb-1" />
-                      <span className="text-[9px] text-slate-400">No Photo Yet</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Card Details & Action Button Placed Cleanly Below Model Photo */}
-                <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2 min-w-0">
-                  <div className="space-y-1.5 min-w-0">
-                    {/* Status, Country & Viewers Row */}
-                    <div className="flex flex-wrap items-center justify-between gap-1 text-[9px] sm:text-[10px]">
-                      <div className="flex items-center gap-1 min-w-0">
-                        <span className={`inline-flex items-center gap-1 text-white font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                          isObmOfflineMode ? 'bg-slate-700 text-rose-200 border border-rose-500/40' : model.isOnline ? 'bg-red-600' : 'bg-slate-700'
-                        }`}>
-                          {!isObmOfflineMode && model.isOnline && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse shrink-0" />
-                          )}
-                          <span>{isObmOfflineMode ? 'OFFLINE' : model.isOnline ? 'ONLINE' : 'AVAIL'}</span>
-                        </span>
-                        <span className={`font-extrabold px-1.5 py-0.5 rounded truncate ${
-                          isObmOfflineMode
-                            ? 'bg-rose-950/90 text-rose-300 border border-rose-500/40'
-                            : isPrivateHidden
-                              ? 'bg-purple-900/95 text-purple-200 border border-purple-400/50'
-                              : isTrialCardLocked
-                                ? 'bg-rose-900/95 text-amber-200 border border-amber-400/50'
-                                : model.isPrivate
-                                  ? 'bg-purple-900/95 text-purple-200 border border-purple-500/40'
-                                  : 'bg-yellow-500/20 text-yellow-300 border border-yellow-400/45'
-                        }`}>
-                          {isObmOfflineMode
-                            ? 'Offline'
-                            : isAdminLoggedIn
-                              ? 'Admin Free'
-                              : isObmFreeUser
-                                ? 'OBM Free'
-                                : isPrivateHidden
-                                  ? 'VIP'
-                                  : isTrialCardLocked
-                                    ? 'Locked'
-                                    : model.isPrivate
-                                      ? 'Private'
-                                      : 'Free Live'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0 theme-muted font-bold tabular-nums">
-                        {model.countryCode && (
-                          <span className="uppercase text-[9px]">{model.countryCode}</span>
-                        )}
-                        <span className="theme-accent-text">{displayViewers.toLocaleString()}</span>
-                      </div>
-                    </div>
-
-                    {/* Model Name & Subtitle */}
-                    <div className="min-w-0">
-                      <h4 className="font-bold text-xs sm:text-sm truncate">
-                        {model.stageName}
-                      </h4>
-                      <span className="theme-card-sub text-[10px] block truncate">
-                        {isObmOfflineMode
-                          ? 'Naka-offline muna ang live'
-                          : isAdminLoggedIn
-                            ? 'Admin Free Watch · Walang Bayad'
-                            : isObmFreeUser
-                              ? 'OBM Free Watch · Naka-Unlock'
-                              : model.isPrivate
-                                ? '15M/₱150 · 1H/₱500 + 1D Free'
-                                : isTrialCardLocked
-                                  ? 'Avail for 1-Day Free Live'
-                                  : hasAvailVideoCall && !loggedInModelId
-                                    ? '1-Day Free Live Active'
-                                    : 'FREE 15s · Gift Tokens'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {isOwnModelAccount ? (
-                    <button type="button" className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black">
-                      My Account
-                    </button>
-                  ) : isObmOfflineMode ? (
-                    <button type="button" className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-slate-800/90 border border-rose-500/40 text-rose-300 flex items-center justify-center gap-1 shadow">
-                      <Lock className="w-3 h-3 shrink-0" />
-                      <span>Model Offline</span>
-                    </button>
-                  ) : hasFullFreeAccess ? (
-                    <button type="button" className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow">
-                      {isAdminLoggedIn || isObmFreeUser ? 'Watch Free' : model.isPrivate ? 'Watch VIP' : 'Watch Live'}
-                    </button>
-                  ) : model.isPrivate ? (
-                    <button type="button" className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow ${hasAvailVideoCall ? 'theme-cta' : 'bg-pink-600 hover:bg-pink-500 text-white'}`}>
-                      {hasAvailVideoCall ? 'Watch VIP' : 'Avail VIP'}
-                    </button>
-                  ) : isTrialCardLocked ? (
-                    <button type="button" className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow flex items-center justify-center gap-1">
-                      <Lock className="w-3 h-3 shrink-0" />
-                      <span>Unlock</span>
-                    </button>
-                  ) : (
-                    <button type="button" className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow flex items-center justify-center gap-1">
-                      Watch Free
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          };
+          const hasFullFreeAccess = Boolean(loggedInModelId || isAdminLoggedIn || isObmFreeUser);
 
           const modelGridClass =
             activeSiteTheme.gridDensity === 'spacious'
@@ -6118,178 +6266,9 @@ export default function App() {
               ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4'
               : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3';
 
-          const usedFreeIds = new Set<string>();
-          const claimUniqueFree = (pool: ModelAccount[], count: number): ModelAccount[] => {
-            const picked: ModelAccount[] = [];
-            for (const m of pool) {
-              if (usedFreeIds.has(m.id)) continue;
-              usedFreeIds.add(m.id);
-              picked.push(m);
-              if (picked.length >= count) break;
-            }
-            return picked;
-          };
-
-          const isTightCatalogView = Boolean(qLower) || freeLiveModels.length <= 24;
-          const heroSwitcherModels =
-            !isTightCatalogView &&
-            showFreeLiveSection &&
-            (effectiveSiteLayout === 'netflix-rows' || effectiveSiteLayout === 'netflix-rail')
-              ? claimUniqueFree(freeLiveModels, 4)
-              : [];
-          const bentoPickedModels =
-            !isTightCatalogView && showFreeLiveSection && effectiveSiteLayout === 'netflix-bento'
-              ? claimUniqueFree(freeLiveModels, 3)
-              : [];
-          const top10Models =
-            !isTightCatalogView &&
-            showFreeLiveSection &&
-            (effectiveSiteLayout === 'netflix-top10' ||
-              effectiveSiteLayout === 'netflix-grid' ||
-              effectiveSiteLayout === 'netflix-rows')
-              ? claimUniqueFree(freeLiveModels, 10)
-              : [];
-          const editorialSpotlights =
-            !isTightCatalogView &&
-            showFreeLiveSection &&
-            (effectiveSiteLayout === 'netflix-top10' || effectiveSiteLayout === 'netflix-editorial')
-              ? claimUniqueFree(freeLiveModels, 2)
-              : [];
-
-          const spotlightLead =
-            heroSwitcherModels[0] ||
-            bentoPickedModels[0] ||
-            editorialSpotlights[0] ||
-            null;
-          const secondarySpotlight = editorialSpotlights[1] || null;
-
-          const openCatalogModel = (target: { id: string; stageName: string; realName: string; profilePic?: string; streamUrl?: string; isOnline: boolean; isPrivate?: boolean; isExternalApi?: boolean; viewersCount?: number }) => {
-            if (isObmOfflineMode) {
-              showToast(
-                isAccountDisabled
-                  ? 'Naka-OFF ang iyong account sa Admin Dashboard — naka-offline ang live ng mga models.'
-                  : 'Naka-offline muna ang live ng model na ito (Admin Switch OFF).',
-                'error'
-              );
-              return;
-            }
-            const fullTarget: ModelAccount =
-              [...modelsList, ...externalModelsList].find((m) => m.id === target.id) || {
-                id: target.id,
-                stageName: target.stageName,
-                realName: target.realName,
-                profilePic: target.profilePic || '',
-                streamUrl: target.streamUrl,
-                isOnline: target.isOnline,
-                isPrivate: target.isPrivate,
-                isExternalApi: target.isExternalApi,
-                viewersCount: target.viewersCount,
-                password: '',
-                gcashNumber: '',
-                age: 21,
-                balance: 0,
-                isUpgraded: false,
-                status: 'Active',
-                album: [],
-                withdrawalRequests: [],
-              };
-
-            const matched =
-              videoByCreatorMap.get(fullTarget.stageName.toLowerCase()) ||
-              videoByCreatorMap.get(fullTarget.realName.toLowerCase());
-            if (isAdminLoggedIn || loggedInModelId || isObmFreeUser) {
-              if (matched) {
-                openModelStream(matched, fullTarget);
-              } else {
-                setActiveVideo({
-                  id: fullTarget.isExternalApi ? fullTarget.id : `model_stream_${fullTarget.id}`,
-                  title: fullTarget.isPrivate ? `🔓 [PRIVATE LIVE] ${fullTarget.stageName}` : `🔴 [FREE LIVE] ${fullTarget.stageName}`,
-                  creator: fullTarget.stageName,
-                  views: (fullTarget.viewersCount || 1200).toLocaleString(),
-                  timeAgo: fullTarget.isOnline ? 'Live Now' : 'Offline',
-                  duration: fullTarget.isOnline ? 'LIVE' : 'OFFLINE',
-                  category: fullTarget.isPrivate ? 'Private Model' : 'Live Model',
-                  thumbnail: fullTarget.profilePic || MODEL_ONLINE_PROMO_PIC,
-                  avatar: fullTarget.profilePic || MODEL_ONLINE_PROMO_PIC,
-                  likes: '1.8K',
-                  isVerified: true,
-                  isHot: true,
-                  isLiveModel: true,
-                  isPrivateModel: Boolean(fullTarget.isPrivate),
-                  streamUrl: fullTarget.streamUrl,
-                  description: `${fullTarget.stageName} Live Broadcast`,
-                });
-              }
-              return;
-            }
-            if (fullTarget.isPrivate && !hasFullFreeWatchAccess) {
-              handleAvailVideoCall(fullTarget);
-            } else if (isTrialLocked) {
-              setLockedTargetModel(fullTarget);
-              setIsPreviewLockedModalOpen(true);
-            } else if (matched) {
-              openModelStream(matched, fullTarget);
-            } else {
-              handleAvailVideoCall(fullTarget);
-            }
-          };
-
-          const liveChannelsRowModels =
-            !isTightCatalogView && showFreeLiveSection && effectiveSiteLayout === 'netflix-rows'
-              ? claimUniqueFree(freeLiveModels, 16)
-              : [];
-          const pinaySpotlightModels =
-            !isTightCatalogView && showFreeLiveSection && effectiveSiteLayout === 'netflix-rows'
-              ? claimUniqueFree(freeLiveModels.filter((m) => isPinayModel(m)), 18)
-              : [];
-          const railSpotlightModels =
-            !isTightCatalogView &&
-            showFreeLiveSection &&
-            (effectiveSiteLayout === 'netflix-rail' || effectiveSiteLayout === 'netflix-editorial')
-              ? (() => {
-                  const pinayPicked = claimUniqueFree(freeLiveModels.filter((m) => isPinayModel(m)), 18);
-                  return pinayPicked.length > 0 ? pinayPicked : claimUniqueFree(freeLiveModels, 18);
-                })()
-              : [];
-          const asianSpotlightModels =
-            !isTightCatalogView && showFreeLiveSection && effectiveSiteLayout === 'netflix-rows'
-              ? claimUniqueFree(
-                  freeLiveModels.filter(
-                    (m) =>
-                      ['jp', 'kr', 'th', 'vn', 'id'].includes((m.countryCode || '').toLowerCase()) ||
-                      (m.tags || []).some((t) =>
-                        ['asian', 'japanese', 'korean', 'thai', 'vietnamese'].includes(t.toLowerCase())
-                      )
-                  ),
-                  18
-                )
-              : [];
-
-          const remainingFreeLiveModels = freeLiveModels.filter((m) => !usedFreeIds.has(m.id));
-          const showPrivateGridSection =
-            showPrivateSection &&
-            (effectiveSiteLayout === 'netflix-bento' ||
-              effectiveSiteLayout === 'netflix-grid' ||
-              selectedCategory === '🔒 Private Model');
-          const privateShelfModels =
-            !isTightCatalogView && showPrivateSection && !showPrivateGridSection
-              ? privateVipModels.slice(0, 20)
-              : [];
-          const usedPrivateShelfIds = new Set(privateShelfModels.map((m) => m.id));
-          const remainingPrivateForMainGrid =
-            showPrivateSection && !showPrivateGridSection
-              ? privateVipModels.filter((m) => !usedPrivateShelfIds.has(m.id))
-              : [];
-          const scrollableAllModels =
-            remainingPrivateForMainGrid.length > 0
-              ? [...remainingFreeLiveModels, ...remainingPrivateForMainGrid].sort(compareModelsPinayOnlineFirst)
-              : remainingFreeLiveModels;
           const visibleFreeLiveModels = scrollableAllModels.slice(0, visibleLiveCount);
+          const visibleOnlineCount = shelfAndRowOnlineCount + visibleFreeLiveModels.filter((m) => m.isOnline).length;
 
-          const freeOnlineCount = freeLiveModels.filter((m) => m.isOnline).length;
-          const privateOnlineCount = privateVipModels.filter((m) => m.isOnline).length;
-          const allSyncedOnlineCount = freeOnlineCount + privateOnlineCount;
-          const localOnlineCount = modelsList.filter((m) => m.isOnline).length;
           const apiBaseLiveTotal =
             externalGlobalLiveTotal > 0
               ? externalGlobalLiveTotal + localOnlineCount
@@ -6381,7 +6360,7 @@ export default function App() {
                 </div>
                 <button
                   onClick={handleOpenRandomCall}
-                  className="theme-cta flex items-center gap-2 hover:opacity-95 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-black shadow-md transition-all shrink-0 cursor-pointer"
+                  className="theme-cta flex items-center gap-2 hover:opacity-95 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-black shadow-md shrink-0 cursor-pointer"
                 >
                   <Shuffle className="w-3.5 h-3.5" />
                   <span>Random Video Call</span>
@@ -6411,9 +6390,11 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         if (!chip.query) {
-                          setSelectedCategory('All');
-                          setSearchQuery('');
-                          setActiveSmartSearchLabel('');
+                          startTransition(() => {
+                            setSelectedCategory('All');
+                            setSearchQuery('');
+                            setActiveSmartSearchLabel('');
+                          });
                           const resetCfg = { ...externalApiConfig, modelsCountry: '', tag: '', profileEthnicity: '' };
                           setExternalApiConfig(resetCfg);
                           try { localStorage.setItem('chikas_whitetrafsa_config', JSON.stringify(resetCfg)); } catch {}
@@ -6421,11 +6402,13 @@ export default function App() {
                         } else if (chip.query === 'teen') {
                           handleSelectCategory('🍒 Teen (18+)');
                         } else {
-                          if (selectedCategory === '🍒 Teen (18+)') setSelectedCategory('All');
+                          if (selectedCategory === '🍒 Teen (18+)') {
+                            startTransition(() => setSelectedCategory('All'));
+                          }
                           applySmartSearchOrFilter(chip.query);
                         }
                       }}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
                         isChipActive
                           ? 'theme-cta shadow font-black'
                           : 'theme-surface border hover:opacity-90'
@@ -6506,7 +6489,7 @@ export default function App() {
                   type="button"
                   onClick={() => void syncAllExternalModels()}
                   disabled={isSyncingAllModels}
-                  className="theme-cta flex items-center gap-1.5 hover:opacity-95 px-3 py-1.5 rounded-lg text-[11px] font-black transition-colors disabled:opacity-60 cursor-pointer shadow"
+                  className="theme-cta flex items-center gap-1.5 hover:opacity-95 px-3 py-1.5 rounded-lg text-[11px] font-black disabled:opacity-60 cursor-pointer shadow"
                   title="Sync ALL live models so you can scroll & search anyone"
                 >
                   <RefreshCw className={`w-3 h-3 ${isSyncingAllModels ? 'animate-spin' : ''}`} />
@@ -6529,7 +6512,7 @@ export default function App() {
                   isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onWatchModel={openCatalogModel}
-                  onAvailVideoCall={(m) => handleAvailVideoCall(m ? freeLiveModels.find(x => x.id === m.id) || privateVipModels.find(x => x.id === m.id) : undefined)}
+                  onAvailVideoCall={handleAvailSpotlightModel}
                   onOpenRandomCall={handleOpenRandomCall}
                 />
               )}
@@ -6572,7 +6555,7 @@ export default function App() {
                   isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onWatchModel={openCatalogModel}
-                  onAvailVideoCall={(m) => handleAvailVideoCall(m ? freeLiveModels.find(x => x.id === m.id) || privateVipModels.find(x => x.id === m.id) : undefined)}
+                  onAvailVideoCall={handleAvailSpotlightModel}
                   onOpenRandomCall={handleOpenRandomCall}
                 />
               )}
@@ -6586,7 +6569,7 @@ export default function App() {
                   isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onSelectModel={openCatalogModel}
-                  onAvailVideoCall={(m) => handleAvailVideoCall(m ? freeLiveModels.find(x => x.id === m.id) || privateVipModels.find(x => x.id === m.id) : undefined)}
+                  onAvailVideoCall={handleAvailSpotlightModel}
                 />
               )}
 
@@ -6628,7 +6611,7 @@ export default function App() {
                 </div>
               )}
 
-              {/* 2. NETFLIX HORIZONTAL SWIMLANE ROWS (Hero + Rows & Sidebar + Rows & Editorial) */}
+              {/* 2. NETFLIX HORIZONTAL SWIMLANE ROWS */}
               {effectiveSiteLayout === 'netflix-rows' && (
                 <div className="space-y-6">
                   {showFreeLiveSection && top10Models.length > 0 && (
@@ -6785,7 +6768,7 @@ export default function App() {
                         </span>
                       </div>
                       <span className="theme-accent-text text-[11px] font-black tabular-nums">
-                        Pinay First · Showing {(freeLiveModels.filter(m => usedFreeIds.has(m.id) && m.isOnline).length + privateShelfModels.filter(m => m.isOnline).length + visibleFreeLiveModels.filter(m => m.isOnline).length).toLocaleString()} / {allSyncedOnlineCount.toLocaleString()} Online Models
+                        Pinay First · Showing {visibleOnlineCount.toLocaleString()} / {allSyncedOnlineCount.toLocaleString()} Online Models
                       </span>
                     </div>
                     {freeLiveModels.length === 0 && remainingPrivateForMainGrid.length === 0 ? (
@@ -6805,9 +6788,11 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => {
-                              setSelectedCategory('All');
-                              setSearchQuery('');
-                              setActiveSmartSearchLabel('');
+                              startTransition(() => {
+                                setSelectedCategory('All');
+                                setSearchQuery('');
+                                setActiveSmartSearchLabel('');
+                              });
                               const resetCfg = { ...externalApiConfig, modelsCountry: '', tag: '', profileEthnicity: '' };
                               setExternalApiConfig(resetCfg);
                               void syncAllExternalModels(resetCfg);
@@ -6821,26 +6806,46 @@ export default function App() {
                     ) : (
                       <>
                         <div className={`catalog-grid-wall ${effectiveSiteLayout === 'netflix-bento' && showPrivateGridSection ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3' : modelGridClass}`}>
-                          {visibleFreeLiveModels.map(renderModelCard)}
+                          {visibleFreeLiveModels.map((model) => {
+                            const isPrivateHidden = Boolean(model.isPrivate && !hasAvailVideoCall && !hasFullFreeAccess);
+                            const isTrialCardLocked = Boolean(isTrialLocked && !isPrivateHidden && !hasFullFreeAccess);
+                            return (
+                              <LiveModelCard
+                                key={model.id}
+                                model={model}
+                                cardAspectClass={cardAspectClass}
+                                isOwnModelAccount={loggedInModelId === model.id}
+                                isObmOfflineMode={isObmOfflineMode}
+                                hasFullFreeAccess={hasFullFreeAccess}
+                                isAdminLoggedIn={isAdminLoggedIn}
+                                isObmFreeUser={isObmFreeUser}
+                                isPrivateHidden={isPrivateHidden}
+                                isTrialCardLocked={isTrialCardLocked}
+                                hasAvailVideoCall={hasAvailVideoCall}
+                                loggedInModelId={loggedInModelId}
+                                onSelect={openCatalogModel}
+                              />
+                            );
+                          })}
                         </div>
                         {visibleFreeLiveModels.length < scrollableAllModels.length && (
                           <div ref={loadMoreSentinelRef} className="flex flex-wrap items-center justify-center gap-2 pt-3 pb-1">
                             <button
                               type="button"
-                              onClick={() => setVisibleLiveCount(prev => prev + 48)}
+                              onClick={() => startTransition(() => setVisibleLiveCount((prev) => prev + 36))}
                               className="theme-surface px-5 py-2.5 rounded-xl border text-xs font-extrabold flex items-center gap-2 shadow cursor-pointer"
                             >
                               <RefreshCw className="w-3.5 h-3.5 theme-accent-text" />
                               <span>
-                                Load +48 Online ({visibleFreeLiveModels.length.toLocaleString()} / {scrollableAllModels.length.toLocaleString()})
+                                Load More ({visibleFreeLiveModels.length.toLocaleString()} / {scrollableAllModels.length.toLocaleString()})
                               </span>
                             </button>
                             <button
                               type="button"
-                              onClick={() => setVisibleLiveCount(scrollableAllModels.length + 500)}
+                              onClick={() => startTransition(() => setVisibleLiveCount((prev) => prev + 120))}
                               className="theme-cta px-5 py-2.5 rounded-xl text-xs font-black shadow cursor-pointer"
                             >
-                              Display All {scrollableAllModels.length.toLocaleString()} Online Models
+                              Load +120 Models ({scrollableAllModels.length.toLocaleString()} Online)
                             </button>
                           </div>
                         )}
@@ -6871,8 +6876,28 @@ export default function App() {
                       </div>
                       <span className="theme-accent-text text-[11px] font-black">{privateVipModels.length} Private</span>
                     </div>
-                    <div className={effectiveSiteLayout === 'netflix-bento' && showFreeLiveSection ? 'grid grid-cols-2 gap-2.5' : modelGridClass}>
-                      {privateVipModels.map(renderModelCard)}
+                    <div className={`private-model-grid ${effectiveSiteLayout === 'netflix-bento' && showFreeLiveSection ? 'grid grid-cols-2 gap-2.5' : modelGridClass}`}>
+                      {privateVipModels.map((model) => {
+                        const isPrivateHidden = Boolean(model.isPrivate && !hasAvailVideoCall && !hasFullFreeAccess);
+                        const isTrialCardLocked = Boolean(isTrialLocked && !isPrivateHidden && !hasFullFreeAccess);
+                        return (
+                          <LiveModelCard
+                            key={model.id}
+                            model={model}
+                            cardAspectClass={cardAspectClass}
+                            isOwnModelAccount={loggedInModelId === model.id}
+                            isObmOfflineMode={isObmOfflineMode}
+                            hasFullFreeAccess={hasFullFreeAccess}
+                            isAdminLoggedIn={isAdminLoggedIn}
+                            isObmFreeUser={isObmFreeUser}
+                            isPrivateHidden={isPrivateHidden}
+                            isTrialCardLocked={isTrialCardLocked}
+                            hasAvailVideoCall={hasAvailVideoCall}
+                            loggedInModelId={loggedInModelId}
+                            onSelect={openCatalogModel}
+                          />
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -6977,9 +7002,9 @@ export default function App() {
           <div className="z-10 shrink-0 w-full md:w-auto flex flex-col gap-2 items-center">
             <button 
               onClick={() => handleAvailVideoCall()}
-              className="theme-cta w-full md:w-auto flex items-center justify-center gap-2.5 sm:gap-3 hover:opacity-95 text-white px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-extrabold text-xs sm:text-sm lg:text-base shadow-xl transform hover:scale-105 transition-all cursor-pointer"
+              className="theme-cta w-full md:w-auto flex items-center justify-center gap-2.5 sm:gap-3 hover:opacity-95 text-white px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-extrabold text-xs sm:text-sm lg:text-base shadow-xl cursor-pointer"
             >
-              <Video className="w-5 h-5 fill-white animate-bounce shrink-0" />
+              <Video className="w-5 h-5 fill-white shrink-0" />
               <span>{isAdminLoggedIn || isObmFreeUser ? 'Watch All Models Free 🎥' : hasAvailVideoCall ? 'Start Video Call Now 🎥' : 'AVAIL PRIVATE VIDEO CALL'}</span>
             </button>
             <span className="theme-muted text-[10px] text-slate-400 tabular-nums">Credit Balance: ₱{maleUser.balanceCredit}.00</span>
@@ -7040,7 +7065,7 @@ export default function App() {
           )
         ) : (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+            <div className="featured-video-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
               {filteredVideos.slice(0, visibleFeaturedCount).map(video => {
                 const isBlurred = Boolean(video.isPrivateModel && !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn);
                 const isTrialStreamLocked = Boolean(isTrialLocked && !video.isPrivateModel && !loggedInModelId && !isAdminLoggedIn);
@@ -7051,7 +7076,7 @@ export default function App() {
                   <div 
                     key={video.id}
                     onClick={() => openModelStream(video, matchingModel)}
-                    className="theme-card group rounded-2xl overflow-hidden border hover:border-[#ff007f]/60 transition-all duration-300 shadow-lg cursor-pointer flex flex-col relative min-w-0"
+                    className="theme-card group rounded-2xl overflow-hidden border hover:border-[#ff007f]/60 shadow-lg cursor-pointer flex flex-col relative min-w-0"
                   >
                     {/* Thumbnail Container: Picture always 100% visible with ZERO buttons or badges covering it */}
                     <div className="relative aspect-video overflow-hidden bg-[#0b0e17]">
@@ -7060,7 +7085,7 @@ export default function App() {
                         alt={video.title} 
                         loading="lazy"
                         decoding="async"
-                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                        className="theme-card-img w-full h-full object-cover object-top"
                         referrerPolicy="no-referrer"
                       />
                     </div>
@@ -7199,7 +7224,7 @@ export default function App() {
               <div className="flex justify-center pt-2">
                 <button
                   type="button"
-                  onClick={() => setVisibleFeaturedCount(prev => prev + 48)}
+                  onClick={() => startTransition(() => setVisibleFeaturedCount((prev) => prev + 24))}
                   className="px-5 py-2.5 rounded-xl bg-[#182032] hover:bg-[#222d46] border border-pink-500/40 text-pink-200 text-xs font-extrabold shadow cursor-pointer"
                 >
                   Show More Streams ({Math.min(visibleFeaturedCount, filteredVideos.length).toLocaleString()} / {filteredVideos.length.toLocaleString()})
@@ -7215,17 +7240,20 @@ export default function App() {
       <footer className="theme-surface-alt theme-footer mt-auto border-t py-7 sm:py-8 px-4 sm:px-6 lg:px-8 text-xs text-slate-400">
         <div className="max-w-[1600px] mx-auto flex flex-col md:flex-row items-center justify-between gap-5 sm:gap-6 text-center md:text-left">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl overflow-hidden border border-pink-500/50 bg-white p-0.5 shrink-0 flex items-center justify-center shadow-md shadow-pink-500/20">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl overflow-hidden border-2 border-yellow-400/70 bg-white p-0.5 shrink-0 flex items-center justify-center shadow-md shadow-orange-500/20">
               <img 
                 src={CHIKAS_SYSTEM_LOGO_URL} 
                 alt="CHIKAS.PH Logo" 
                 onError={(e) => { e.currentTarget.src = '/chikas-logo.jpg'; }}
-                className="w-full h-full object-contain rounded-lg"
+                className="w-full h-full object-cover object-center rounded-xl scale-105"
                 referrerPolicy="no-referrer"
               />
             </div>
             <div>
-              <span className="theme-ink font-bold text-white text-sm">CHIKAS.PH</span>
+              <span className="font-black text-base tracking-tight inline-flex items-center">
+                <span className="chikas-fire-text">CHIKAS</span>
+                <span className="text-yellow-400 font-black">.PH</span>
+              </span>
               <p className="theme-muted text-[11px] text-slate-500">© 2026 CHIKAS.PH Entertainment Inc. 18+ Adult Portal.</p>
             </div>
           </div>

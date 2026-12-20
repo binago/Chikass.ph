@@ -998,7 +998,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
+              <div className="dating-model-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
                 {pinayVerifiedModels.map((model, idx) => {
                   const vibeLabel = getFriendlyTag(model, idx);
                   const viewers = model.viewersCount ?? ((idx * 17 + 42) % 480 + 25);
@@ -1007,7 +1007,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                     <article
                       key={`pinay_${model.id}`}
                       onClick={() => openVerifiedRoom(model)}
-                      className="group bg-white rounded-2xl border-2 border-yellow-400 hover:border-zinc-950 overflow-hidden shadow-sm hover:shadow-xl transition-all cursor-pointer flex flex-col min-w-0"
+                      className="group bg-white rounded-2xl border-2 border-yellow-400 hover:border-zinc-950 overflow-hidden shadow-sm cursor-pointer flex flex-col min-w-0"
                     >
                       {/* Clean Portrait Frame — ZERO badges or buttons covering the model */}
                       <div className="relative aspect-[3/4] bg-yellow-100 overflow-hidden">
@@ -1015,7 +1015,8 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                           src={model.profilePic || model.avatarUrl || ''}
                           alt={model.stageName}
                           loading="lazy"
-                          className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                          decoding="async"
+                          className="theme-card-img w-full h-full object-cover object-top"
                           referrerPolicy="no-referrer"
                           onError={(e) => {
                             const fallback = model.avatarUrl || '';
@@ -1031,7 +1032,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                         <div className="space-y-1 min-w-0">
                           <div className="flex items-center justify-between gap-1 text-[10px]">
                             <span className="bg-yellow-400 text-zinc-950 px-1.5 py-0.5 rounded font-black flex items-center gap-1 shrink-0">
-                              <Radio className="w-2.5 h-2.5 text-rose-600 animate-pulse" />
+                              <Radio className="w-2.5 h-2.5 text-rose-600" />
                               <span>PINAY</span>
                             </span>
                             <span className="text-zinc-600 font-bold flex items-center gap-1 tabular-nums truncate">
@@ -1159,7 +1160,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
+              <div className="dating-model-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
                 {displayedModels.map((model, idx) => {
                   const vibeLabel = getFriendlyTag(model, idx);
                   const viewers = model.viewersCount ?? ((idx * 17 + 42) % 480 + 25);
@@ -1168,7 +1169,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                     <article
                       key={model.id}
                       onClick={() => openVerifiedRoom(model)}
-                      className="group bg-white rounded-2xl border-2 border-yellow-300/90 hover:border-zinc-950 overflow-hidden shadow-sm hover:shadow-xl transition-all cursor-pointer flex flex-col min-w-0"
+                      className="group bg-white rounded-2xl border-2 border-yellow-300/90 hover:border-zinc-950 overflow-hidden shadow-sm cursor-pointer flex flex-col min-w-0"
                     >
                       {/* Portrait Card Thumbnail — Pictures ALWAYS 100% clearly visible with ZERO overlay buttons */}
                       <div className="relative aspect-[3/4] bg-yellow-100 overflow-hidden">
@@ -1176,7 +1177,8 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                           src={model.profilePic || model.avatarUrl || ''}
                           alt={model.stageName}
                           loading="lazy"
-                          className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                          decoding="async"
+                          className="theme-card-img w-full h-full object-cover object-top"
                           referrerPolicy="no-referrer"
                           onError={(e) => {
                             const fallback = model.avatarUrl || '';
@@ -1192,7 +1194,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
                         <div className="space-y-1 min-w-0">
                           <div className="flex items-center justify-between gap-1 text-[10px]">
                             <span className="bg-yellow-400 text-zinc-950 px-1.5 py-0.5 rounded font-black flex items-center gap-1 shrink-0">
-                              <Radio className="w-2.5 h-2.5 text-rose-600 animate-pulse" />
+                              <Radio className="w-2.5 h-2.5 text-rose-600" />
                               <span>LIVE</span>
                             </span>
                             <span className="text-zinc-600 font-bold flex items-center gap-1 tabular-nums truncate">

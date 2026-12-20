@@ -858,7 +858,7 @@ export default function App() {
             profilePic: m.profilePic || m.liveScanPic || MODEL_ONLINE_PROMO_PIC
           });
           const migrated = parsed
-            .filter((m: ModelAccount) => !deletedSet.has(m.id))
+            .filter((m: ModelAccount) => !deletedSet.has(m.id) && !deletedSet.has(m.stageName))
             .map(normalizeSavedModel)
             .map((m: ModelAccount) => {
               if (m.id === 'm1') {
@@ -914,18 +914,17 @@ export default function App() {
                 profilePic: m.profilePic || m.liveScanPic || MODEL_ONLINE_PROMO_PIC
               };
             });
-          for (const defaultId of ['m4', 'm5', 'm6', 'm7']) {
-            if (deletedSet.has(defaultId)) continue;
-            const defaultModel = INITIAL_MODELS.find(im => im.id === defaultId);
-            if (defaultModel && !migrated.some((m: ModelAccount) => m.id === defaultId)) {
+          for (const defaultModel of INITIAL_MODELS) {
+            if (deletedSet.has(defaultModel.id) || deletedSet.has(defaultModel.stageName)) continue;
+            if (!migrated.some((m: ModelAccount) => m.id === defaultModel.id || m.stageName.toLowerCase() === defaultModel.stageName.toLowerCase())) {
               migrated.push(defaultModel);
             }
           }
-          return migrated;
+          return migrated.filter(m => !deletedSet.has(m.id) && !deletedSet.has(m.stageName));
         }
       }
     } catch {}
-    return INITIAL_MODELS.filter(m => !deletedSet.has(m.id));
+    return INITIAL_MODELS.filter(m => !deletedSet.has(m.id) && !deletedSet.has(m.stageName));
   });
   const [selectedModel, setSelectedModel] = useState<ModelAccount>(() => modelsList[0] || INITIAL_MODELS[0]);
 
@@ -10572,9 +10571,9 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            const updatedDeleted = Array.from(new Set([...deletedModelIds, m.id]));
+                            const updatedDeleted = Array.from(new Set([...deletedModelIds, m.id, m.stageName]));
                             setDeletedModelIds(updatedDeleted);
-                            const nextModels = modelsList.filter(item => item.id !== m.id);
+                            const nextModels = modelsList.filter(item => item.id !== m.id && item.stageName.toLowerCase() !== m.stageName.toLowerCase());
                             setModelsList(nextModels);
                             try {
                               localStorage.setItem('chikas_deleted_model_ids', JSON.stringify(updatedDeleted));

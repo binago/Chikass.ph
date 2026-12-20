@@ -6,6 +6,30 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/obm-switch",
+      "destination": "/api/router?route=obm-switch"
+    },
+    {
+      "source": "/api/users/:action",
+      "destination": "/api/router?route=users/:action"
+    },
+    {
+      "source": "/api/presence/:action",
+      "destination": "/api/router?route=presence/:action"
+    },
+    {
+      "source": "/api/admin/users",
+      "destination": "/api/router?route=admin/users"
+    },
+    {
+      "source": "/api/admin/users/:username",
+      "destination": "/api/router?route=admin/users/:username"
+    },
+    {
+      "source": "/api/admin/users/:username/status",
+      "destination": "/api/router?route=admin/users/:username/status"
+    },
+    {
       "source": "/((?!api(?:/|$)).*)",
       "destination": "/index.html"
     }

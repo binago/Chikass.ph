@@ -592,6 +592,22 @@ export default function App() {
     try {
       const isModelSession = Boolean(localStorage.getItem('chikas_logged_in_model_id'));
       if (isModelSession) return false;
+      const savedUserRaw = localStorage.getItem('chikas_active_male_user');
+      if (savedUserRaw) {
+        const savedUser = JSON.parse(savedUserRaw) as Partial<MaleUser>;
+        const savedIsObm = Boolean(savedUser?.isObm || /obm/i.test(savedUser?.username || ''));
+        if (savedIsObm) {
+          const explicitlyApproved =
+            savedUser?.isObmApproved === true &&
+            savedUser?.hasVipPass === true &&
+            !savedUser?.isAccountDisabled;
+          if (!explicitlyApproved) {
+            localStorage.removeItem('chikas_vip_unlocked');
+            return false;
+          }
+          return true;
+        }
+      }
       const unlocked = localStorage.getItem('chikas_vip_unlocked') === 'true';
       if (!unlocked) return false;
       const rawExp = localStorage.getItem('chikas_vip_expires_at');
@@ -670,6 +686,8 @@ export default function App() {
   const [isUserRegisterModalOpen, setIsUserRegisterModalOpen] = useState(false);
   const [isModelRegisterModalOpen, setIsModelRegisterModalOpen] = useState(false);
   const [isModelDashboardOpen, setIsModelDashboardOpen] = useState(false);
+  const [profileModalModel, setProfileModalModel] = useState<ModelAccount | null>(null);
+  const [profilePhotoPreview, setProfilePhotoPreview] = useState<string | null>(null);
   const [isBuyTokensModalOpen, setIsBuyTokensModalOpen] = useState(false);
   const [isGiftDrawerOpen, setIsGiftDrawerOpen] = useState(false);
   const [privatePlayerSize, setPrivatePlayerSize] = useState<'small' | 'medium' | 'full'>('medium');
@@ -717,11 +735,12 @@ export default function App() {
     }
   });
   const isAdminBlockedUser = Boolean(maleUser.isRegistered && isRestrictedAdminUsername(maleUser.username));
-  const isObmAccount = Boolean(/obm/i.test(maleUser.username || ''));
+  const isObmAccount = Boolean(maleUser.isObm || /obm/i.test(maleUser.username || ''));
   const isObmApproved = Boolean(
     !isObmAccount ||
     (
-      (maleUser.isObmApproved !== undefined ? maleUser.isObmApproved : Boolean(maleUser.hasVipPass)) &&
+      maleUser.isObmApproved === true &&
+      maleUser.hasVipPass === true &&
       !maleUser.isAccountDisabled
     )
   );
@@ -2894,6 +2913,7 @@ export default function App() {
         if (!res.ok) return;
         const data = await res.json() as {
           obmModelsOnline?: boolean;
+          userFound?: boolean;
           isAccountDisabled?: boolean;
           isObmApproved?: boolean;
         };
@@ -2914,31 +2934,40 @@ export default function App() {
             } catch {}
           }
         }
+        // Strict rule: System NEVER auto-approves an OBM user if userFound is false or missing.
+        // Approval requires explicit Admin record confirmation (userFound === true && isObmApproved === true && !isAccountDisabled).
+        const currentApproved = Boolean(
+          maleUser.isObmApproved === true &&
+          maleUser.hasVipPass === true &&
+          !maleUser.isAccountDisabled
+        );
+        const serverApproved = isObmAccount
+          ? Boolean(data.userFound === true && data.isObmApproved === true && !data.isAccountDisabled)
+          : undefined;
         const hasApprovalDiff =
           maleUser.isRegistered &&
           isObmAccount &&
-          typeof data.isObmApproved === 'boolean' &&
-          data.isObmApproved !== Boolean(maleUser.isObmApproved ?? maleUser.hasVipPass);
+          typeof serverApproved === 'boolean' &&
+          serverApproved !== currentApproved;
+        const serverDisabled =
+          data.userFound === true && typeof data.isAccountDisabled === 'boolean'
+            ? data.isAccountDisabled
+            : (isObmAccount ? true : Boolean(maleUser.isAccountDisabled));
         const hasDisabledDiff =
           maleUser.isRegistered &&
+          data.userFound === true &&
           typeof data.isAccountDisabled === 'boolean' &&
           data.isAccountDisabled !== Boolean(maleUser.isAccountDisabled);
 
         if (active && (hasApprovalDiff || hasDisabledDiff)) {
-          const nextDisabled =
-            typeof data.isAccountDisabled === 'boolean'
-              ? data.isAccountDisabled
-              : Boolean(maleUser.isAccountDisabled);
-          const nextApproved =
-            isObmAccount && typeof data.isObmApproved === 'boolean'
-              ? data.isObmApproved
-              : maleUser.isObmApproved;
+          const nextDisabled = serverDisabled;
+          const nextApproved = isObmAccount ? Boolean(serverApproved) : maleUser.isObmApproved;
 
           setMaleUser(prev => {
             const updated: MaleUser = {
               ...prev,
               isAccountDisabled: nextDisabled,
-              ...(isObmAccount && typeof nextApproved === 'boolean'
+              ...(isObmAccount
                 ? { isObmApproved: nextApproved, hasVipPass: nextApproved }
                 : {}),
             };
@@ -2948,8 +2977,8 @@ export default function App() {
             return updated;
           });
 
-          if (isObmAccount && typeof nextApproved === 'boolean') {
-            const activeApproved = nextApproved && !nextDisabled;
+          if (isObmAccount) {
+            const activeApproved = Boolean(nextApproved && !nextDisabled);
             setHasAvailVideoCall(activeApproved);
             try {
               if (activeApproved) {
@@ -2959,7 +2988,7 @@ export default function App() {
                 localStorage.removeItem('chikas_vip_expires_at');
               }
             } catch {}
-            if (activeApproved && hasApprovalDiff) {
+            if (activeApproved && !currentApproved && data.userFound === true) {
               showToast('Na-approve na ng Admin ang iyong OBM account! Bukas na ang libreng panonood.', 'success');
             }
           }
@@ -4368,9 +4397,9 @@ export default function App() {
     }
 
     const isObmAcct = /obm/i.test(cleanUsername);
-    const obmApproved = isObmAcct
-      ? Boolean((serverUser?.isObmApproved ?? serverUser?.hasVipPass ?? false) && !serverUser?.isAccountDisabled)
-      : true;
+    // Strict policy: Newly registered OBM accounts ALWAYS start Pending Admin Approval.
+    // The system NEVER auto-approves OBM users on registration.
+    const obmApproved = false;
     const registeredUser: MaleUser = {
       ...maleUser,
       password: serverUser && serverDatabaseMode === 'supabase' ? '' : maleUser.password,
@@ -4381,9 +4410,9 @@ export default function App() {
       tokens: serverUser?.tokens ?? 0,
       isRegistered: true,
       isObm: isObmAcct,
-      isObmApproved: isObmAcct ? obmApproved : true,
-      hasVipPass: isObmAcct ? obmApproved : false,
-      isAccountDisabled: serverUser ? Boolean(serverUser.isAccountDisabled) : isObmAcct,
+      isObmApproved: isObmAcct ? false : true,
+      hasVipPass: false,
+      isAccountDisabled: isObmAcct ? true : Boolean(serverUser?.isAccountDisabled),
       lastDeviceName: serverUser?.lastDeviceName || dev.deviceName,
       lastAppMode: (serverUser?.lastAppMode as MaleUser['lastAppMode']) || dev.appMode,
       lastSeenAt: serverUser?.lastSeenAt || Date.now(),
@@ -4659,9 +4688,9 @@ export default function App() {
 
       if (foundUser) {
         stopModelLiveStream();
-        const isObmAcct = /obm/i.test(foundUser.username || '');
+        const isObmAcct = Boolean(foundUser.isObm || /obm/i.test(foundUser.username || ''));
         const obmApproved = isObmAcct
-          ? Boolean((foundUser.isObmApproved ?? foundUser.hasVipPass) && !foundUser.isAccountDisabled)
+          ? Boolean(foundUser.isObmApproved === true && foundUser.hasVipPass === true && !foundUser.isAccountDisabled)
           : true;
         const activeUser: MaleUser = {
           ...foundUser,
@@ -4669,6 +4698,7 @@ export default function App() {
           isObm: isObmAcct,
           isObmApproved: obmApproved,
           hasVipPass: isObmAcct ? obmApproved : foundUser.hasVipPass,
+          isAccountDisabled: isObmAcct ? !obmApproved : Boolean(foundUser.isAccountDisabled),
           vipExpiresAt: isObmAcct ? undefined : foundUser.vipExpiresAt,
           lastDeviceName: foundUser.lastDeviceName || dev.deviceName,
           lastAppMode: foundUser.lastAppMode || dev.appMode,
@@ -5162,6 +5192,85 @@ export default function App() {
   const openCatalogModel = useCallback((target: LiveGridModel) => {
     latestCatalogSelectRef.current(target);
   }, []);
+
+  const latestProfileSelectRef = useRef<(target: LiveGridModel) => void>(() => {});
+  latestProfileSelectRef.current = (target: LiveGridModel) => {
+    const fullTarget: ModelAccount =
+      catalogModelLookupMap.get(target.id) ||
+      modelsList.find(m => m.stageName.toLowerCase() === target.stageName.toLowerCase()) ||
+      externalModelsList.find(m => m.stageName.toLowerCase() === target.stageName.toLowerCase()) || {
+        id: target.id,
+        stageName: target.stageName,
+        realName: target.realName || target.stageName,
+        profilePic: target.profilePic || '',
+        streamUrl: target.streamUrl,
+        country: target.country || 'Philippines',
+        countryCode: target.countryCode || 'PH',
+        isOnline: target.isOnline,
+        isPrivate: target.isPrivate,
+        isExternalApi: target.isExternalApi,
+        viewersCount: target.viewersCount,
+        tags: target.tags,
+        password: '',
+        gcashNumber: '',
+        age: 22,
+        balance: 0,
+        tokensReceived: 0,
+        isUpgraded: true,
+        status: 'Active',
+        album: [],
+        withdrawalRequests: [],
+      };
+    setProfilePhotoPreview(null);
+    setProfileModalModel(fullTarget);
+  };
+
+  const openCatalogModelProfile = useCallback((target: LiveGridModel) => {
+    latestProfileSelectRef.current(target);
+  }, []);
+
+  const openStreamCreatorProfile = useCallback(
+    (video: VideoItem, matched?: ModelAccount | null) => {
+      const resolved =
+        matched ||
+        modelsList.find(
+          m =>
+            m.stageName.toLowerCase() === video.creator.toLowerCase() ||
+            m.realName.toLowerCase() === video.creator.toLowerCase()
+        ) ||
+        externalModelsList.find(
+          m =>
+            m.stageName.toLowerCase() === video.creator.toLowerCase() ||
+            m.realName.toLowerCase() === video.creator.toLowerCase()
+        ) || {
+          id: video.id,
+          stageName: video.creator,
+          realName: video.creator,
+          profilePic: video.avatar || video.thumbnail || MODEL_ONLINE_PROMO_PIC,
+          streamUrl: video.streamUrl,
+          country: video.countryCode === 'PH' ? 'Philippines' : (video.countryCode || 'Philippines'),
+          countryCode: video.countryCode || 'PH',
+          isOnline: video.duration === 'LIVE',
+          isPrivate: Boolean(video.isPrivateModel),
+          isExternalApi: video.isExternalApi,
+          viewersCount: video.viewersCount,
+          tags: video.tags,
+          languages: video.languages,
+          password: '',
+          gcashNumber: '',
+          age: 22,
+          balance: 0,
+          tokensReceived: 0,
+          isUpgraded: Boolean(video.isVerified),
+          status: 'Active',
+          album: video.thumbnail ? [video.thumbnail] : [],
+          withdrawalRequests: [],
+        };
+      setProfilePhotoPreview(null);
+      setProfileModalModel(resolved);
+    },
+    [externalModelsList, modelsList]
+  );
 
   const handleAvailSpotlightModel = useCallback(
     (m?: LiveGridModel) => {
@@ -6524,6 +6633,7 @@ export default function App() {
                   isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onWatchModel={openCatalogModel}
+                  onViewProfile={openCatalogModelProfile}
                   onAvailVideoCall={handleAvailSpotlightModel}
                   onOpenRandomCall={handleOpenRandomCall}
                 />
@@ -6545,6 +6655,7 @@ export default function App() {
                     isModelsOffline={isObmOfflineMode}
                     fallbackImage={MODEL_ONLINE_PROMO_PIC}
                     onSelectModel={openCatalogModel}
+                    onViewProfile={openCatalogModelProfile}
                   />
                   {spotlightLead && secondarySpotlight && (
                     <NetflixEditorialSplit
@@ -6552,6 +6663,7 @@ export default function App() {
                       isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
+                      onViewProfile={openCatalogModelProfile}
                     />
                   )}
                 </>
@@ -6567,6 +6679,7 @@ export default function App() {
                   isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onWatchModel={openCatalogModel}
+                  onViewProfile={openCatalogModelProfile}
                   onAvailVideoCall={handleAvailSpotlightModel}
                   onOpenRandomCall={handleOpenRandomCall}
                 />
@@ -6581,6 +6694,7 @@ export default function App() {
                   isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onSelectModel={openCatalogModel}
+                  onViewProfile={openCatalogModelProfile}
                   onAvailVideoCall={handleAvailSpotlightModel}
                 />
               )}
@@ -6591,6 +6705,7 @@ export default function App() {
                   isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onSelectModel={openCatalogModel}
+                  onViewProfile={openCatalogModelProfile}
                 />
               )}
 
@@ -6608,6 +6723,7 @@ export default function App() {
                   isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onSelectModel={openCatalogModel}
+                  onViewProfile={openCatalogModelProfile}
                 />
               )}
 
@@ -6641,6 +6757,7 @@ export default function App() {
                       isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
+                      onViewProfile={openCatalogModelProfile}
                     />
                   )}
                   {showFreeLiveSection && liveChannelsRowModels.length > 0 && (
@@ -6657,6 +6774,7 @@ export default function App() {
                       isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
+                      onViewProfile={openCatalogModelProfile}
                     />
                   )}
                   {showFreeLiveSection && pinaySpotlightModels.length > 0 && (
@@ -6672,6 +6790,7 @@ export default function App() {
                       isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
+                      onViewProfile={openCatalogModelProfile}
                     />
                   )}
                   {privateShelfModels.length > 0 && (
@@ -6688,6 +6807,7 @@ export default function App() {
                       isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
+                      onViewProfile={openCatalogModelProfile}
                     />
                   )}
                   {showFreeLiveSection && asianSpotlightModels.length > 0 && (
@@ -6703,6 +6823,7 @@ export default function App() {
                       isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
+                      onViewProfile={openCatalogModelProfile}
                     />
                   )}
                 </div>
@@ -6723,6 +6844,7 @@ export default function App() {
                       isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
+                      onViewProfile={openCatalogModelProfile}
                     />
                   )}
                   {privateShelfModels.length > 0 && (
@@ -6738,6 +6860,7 @@ export default function App() {
                       isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
+                      onViewProfile={openCatalogModelProfile}
                     />
                   )}
                 </div>
@@ -6838,6 +6961,7 @@ export default function App() {
                                 hasAvailVideoCall={hasAvailVideoCall}
                                 loggedInModelId={loggedInModelId}
                                 onSelect={openCatalogModel}
+                                onViewProfile={openCatalogModelProfile}
                               />
                             );
                           })}
@@ -6909,6 +7033,7 @@ export default function App() {
                             hasAvailVideoCall={hasAvailVideoCall}
                             loggedInModelId={loggedInModelId}
                             onSelect={openCatalogModel}
+                            onViewProfile={openCatalogModelProfile}
                           />
                         );
                       })}
@@ -7134,22 +7259,40 @@ export default function App() {
                         </div>
 
                         <div className="flex items-start gap-2.5 min-w-0">
-                          <img 
-                            src={video.avatar} 
-                            alt={video.creator} 
-                            loading="lazy"
-                            decoding="async"
-                            className="w-9 h-9 rounded-full object-cover border border-pink-500/30 shrink-0"
-                            referrerPolicy="no-referrer"
-                          />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openStreamCreatorProfile(video, matchingModel);
+                            }}
+                            className="w-9 h-9 rounded-full overflow-hidden border border-pink-500/40 shrink-0 cursor-pointer hover:ring-2 hover:ring-cyan-400 transition-all"
+                            title={`View ${video.creator} Profile`}
+                          >
+                            <img 
+                              src={video.avatar} 
+                              alt={video.creator} 
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                              referrerPolicy="no-referrer"
+                            />
+                          </button>
                           <div className="flex-1 min-w-0">
                             <h3 className="text-sm font-bold text-white group-hover:text-pink-400 transition-colors line-clamp-2">
                               {video.title}
                             </h3>
-                            <div className="flex items-center gap-1 text-xs text-slate-400 mt-1">
-                              <span className="truncate">{video.creator}</span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openStreamCreatorProfile(video, matchingModel);
+                              }}
+                              className="flex items-center gap-1 text-xs text-slate-300 hover:text-cyan-300 mt-1 cursor-pointer max-w-full"
+                              title={`View ${video.creator} Profile & Account Info`}
+                            >
+                              <span className="truncate font-semibold">{video.creator}</span>
                               {video.isVerified && <CheckCircle className="w-3 h-3 text-cyan-400 shrink-0" />}
-                            </div>
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -7165,6 +7308,19 @@ export default function App() {
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openStreamCreatorProfile(video, matchingModel);
+                            }}
+                            className="text-[11px] font-bold px-2 py-1 rounded bg-[#182032] hover:bg-[#232f49] border border-cyan-500/35 text-cyan-300 flex items-center gap-1 cursor-pointer"
+                            title={`View ${video.creator} Profile & Account Info`}
+                          >
+                            <User className="w-3 h-3 shrink-0" />
+                            <span>Profile</span>
+                          </button>
+
                           {isObmOfflineMode ? (
                             <button
                               type="button"
@@ -9053,7 +9209,25 @@ export default function App() {
           },
           {
             id: 'users',
-            label: `Users (${adminOnlineSummary.totalOnlineAll} Online)`,
+            label: (() => {
+              const seen = new Map<string, MaleUser>();
+              for (const su of adminServerUsers) {
+                const n = su.username.trim().replace(/^@/, '').toLowerCase();
+                if (n) seen.set(n, su);
+              }
+              for (const lu of registeredUsers) {
+                const n = lu.username.trim().replace(/^@/, '').toLowerCase();
+                if (n && !seen.has(n)) seen.set(n, lu);
+              }
+              const pendingObm = Array.from(seen.values()).filter(
+                (u) =>
+                  Boolean(u.isObm || /obm/i.test(u.username || '')) &&
+                  !(u.isObmApproved === true && u.hasVipPass === true && !u.isAccountDisabled)
+              ).length;
+              return pendingObm > 0
+                ? `Users (${pendingObm} Pending OBM • ${adminOnlineSummary.totalOnlineAll} Online)`
+                : `Users (${adminOnlineSummary.totalOnlineAll} Online)`;
+            })(),
             badge: Math.max(adminServerUsers.length, registeredUsers.length),
             activeClass: 'bg-sky-600/25 border-sky-400 text-white',
             badgeClass: 'bg-sky-500 text-black',
@@ -9663,7 +9837,7 @@ export default function App() {
               }
               const isPendingObmUser = (u: MaleUser) =>
                 Boolean(u.isObm || /obm/i.test(u.username || '')) &&
-                (u.isObmApproved === false || u.hasVipPass === false);
+                !(u.isObmApproved === true && u.hasVipPass === true && !u.isAccountDisabled);
 
               const combinedUsers = Array.from(mergedUsersMap.values()).sort(
                 (a, b) =>
@@ -9793,7 +9967,7 @@ export default function App() {
                           maleUser.isRegistered &&
                           maleUser.username.trim().replace(/^@/, '').toLowerCase() === normU;
                         const isObmAcct = Boolean(u.isObm || /obm/i.test(u.username || ''));
-                        const isObmPending = isObmAcct && (u.isObmApproved === false || u.hasVipPass === false);
+                        const isObmPending = isObmAcct && !(u.isObmApproved === true && u.hasVipPass === true && !u.isAccountDisabled);
                         const isOnline = Boolean(u.isOnlineNow || isCurrentSession);
 
                         const applyAdminObmAndStatus = async (nextDisabled: boolean, nextObmApproved?: boolean) => {
@@ -9834,22 +10008,55 @@ export default function App() {
                                 : {}),
                             }));
                             if (nextDisabled || nextObmApproved === false) {
+                              setHasAvailVideoCall(false);
                               setActiveVideo(null);
+                            } else if (nextObmApproved === true && !nextDisabled) {
+                              setHasAvailVideoCall(true);
                             }
                           }
                           try {
-                            await fetchWithTimeout(
+                            const statusPayload = JSON.stringify({
+                              isAccountDisabled: nextDisabled,
+                              ...(typeof nextObmApproved === 'boolean' ? { isObmApproved: nextObmApproved } : {}),
+                            });
+                            let statusResp = await fetchWithTimeout(
                               `/api/admin/users/${encodeURIComponent(normU)}/status`,
                               {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                  isAccountDisabled: nextDisabled,
-                                  ...(typeof nextObmApproved === 'boolean' ? { isObmApproved: nextObmApproved } : {}),
-                                }),
+                                body: statusPayload,
                               },
-                              4000
+                              4500
                             );
+                            // If user was only queued locally before syncing to server, migrate first then apply Admin decision
+                            if (statusResp.status === 404) {
+                              const dev = getDeviceInfoSync();
+                              await fetchWithTimeout(
+                                '/api/users/migrate-local',
+                                {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    users: [{ ...u, password: u.password || `obm_${Date.now()}` }],
+                                    deviceName: u.lastDeviceName || dev.deviceName,
+                                    appMode: u.lastAppMode || dev.appMode,
+                                  }),
+                                },
+                                4500
+                              );
+                              statusResp = await fetchWithTimeout(
+                                `/api/admin/users/${encodeURIComponent(normU)}/status`,
+                                {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: statusPayload,
+                                },
+                                4500
+                              );
+                            }
+                            if (statusResp.ok) {
+                              void fetchAdminUsersAndPresence();
+                            }
                           } catch {}
                         };
 
@@ -9941,7 +10148,7 @@ export default function App() {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2 shrink-0">
-                              {isObmPending && (
+                              {isObmAcct && isObmPending && (
                                 <button
                                   type="button"
                                   onClick={async () => {
@@ -9952,6 +10159,21 @@ export default function App() {
                                 >
                                   <CheckCircle className="w-3.5 h-3.5" />
                                   <span>Approve OBM</span>
+                                </button>
+                              )}
+
+                              {isObmAcct && !isObmPending && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await applyAdminObmAndStatus(true, false);
+                                    showToast(`Ibinalik sa Pending Admin Approval ang OBM user @${u.username}.`, 'error');
+                                  }}
+                                  className="px-3 py-2 rounded-xl text-xs font-black bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 flex items-center gap-1.5 cursor-pointer"
+                                  title="Ibalik sa Pending ang OBM approval"
+                                >
+                                  <Clock className="w-3.5 h-3.5" />
+                                  <span>Set Pending</span>
                                 </button>
                               )}
 
@@ -11541,6 +11763,7 @@ export default function App() {
                 isAuthenticated={isAuthed}
                 latestGiftEvent={latestGiftEvent}
                 freePreviewSecondsLeft={null}
+                onViewProfile={() => openStreamCreatorProfile(activeVideo, matchingModel)}
                 onOpenAvailModal={() => {
                   if (document.fullscreenElement) {
                     document.exitFullscreen().catch(() => {});
@@ -11809,12 +12032,22 @@ export default function App() {
                   </div>
                 </div>
 
-                <button 
-                  onClick={() => { setActiveVideo(null); handleAvailVideoCall(); }}
-                  className="w-full sm:w-auto bg-gradient-to-r from-pink-600 to-rose-600 hover:opacity-90 text-white px-5 py-2.5 rounded-xl font-bold text-xs shadow-md shrink-0"
-                >
-                  Video Call Now
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => openStreamCreatorProfile(activeVideo)}
+                    className="flex-1 sm:flex-none bg-[#1b2436] hover:bg-[#25324b] border border-cyan-500/40 text-cyan-300 px-4 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <User className="w-3.5 h-3.5" />
+                    <span>View Profile &amp; Info</span>
+                  </button>
+                  <button 
+                    onClick={() => { setActiveVideo(null); handleAvailVideoCall(); }}
+                    className="flex-1 sm:flex-none bg-gradient-to-r from-pink-600 to-rose-600 hover:opacity-90 text-white px-5 py-2.5 rounded-xl font-bold text-xs shadow-md cursor-pointer"
+                  >
+                    Video Call Now
+                  </button>
+                </div>
               </div>
 
               {/* Description */}
@@ -11865,6 +12098,405 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* MODEL PROFILE & PUBLIC ACCOUNT INFO MODAL FOR USERS */}
+      {profileModalModel && (() => {
+        const currentRecord =
+          modelsList.find(m => m.id === profileModalModel.id || m.stageName.toLowerCase() === profileModalModel.stageName.toLowerCase()) ||
+          externalModelsList.find(m => m.id === profileModalModel.id || m.stageName.toLowerCase() === profileModalModel.stageName.toLowerCase()) ||
+          profileModalModel;
+        const canViewAlbumPhotos = Boolean(
+          !currentRecord.isPrivate ||
+          hasFullFreeWatchAccess ||
+          isAdminLoggedIn ||
+          loggedInModelId
+        );
+        const cleanTags = (currentRecord.tags || [])
+          .map(t => t.replace(/^girls\//i, '').replace(/[-_]/g, ' ').trim())
+          .filter(Boolean);
+        const cleanLanguages = (currentRecord.languages || [])
+          .map(l => l.trim())
+          .filter(Boolean);
+        const displayViewers =
+          typeof currentRecord.viewersCount === 'number' && currentRecord.viewersCount > 0
+            ? currentRecord.viewersCount
+            : ((currentRecord.id.charCodeAt(0) * 137 + currentRecord.stageName.length * 43) % 1500) + 320;
+        const matchedStream =
+          videoByCreatorMap.get(currentRecord.stageName.toLowerCase()) ||
+          videoByCreatorMap.get((currentRecord.realName || '').toLowerCase());
+
+        return (
+          <div
+            className="fixed inset-0 z-[75] bg-black/85 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setProfilePhotoPreview(null);
+                setProfileModalModel(null);
+              }
+            }}
+          >
+            <div className="bg-[#121620] border border-[#2a3349] rounded-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+              {/* Top Bar */}
+              <div className="flex items-center justify-between gap-2 border-b border-[#212635] px-4 sm:px-5 py-3.5 bg-[#0f131c] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfilePhotoPreview(null);
+                    setProfileModalModel(null);
+                  }}
+                  className="min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-bold cursor-pointer shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4 text-cyan-300" />
+                  <span>Back</span>
+                </button>
+                <span className="text-xs sm:text-sm font-black text-white truncate">
+                  Model Profile &amp; Account Info
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfilePhotoPreview(null);
+                    setProfileModalModel(null);
+                  }}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] cursor-pointer shrink-0"
+                  aria-label="Close Model Profile"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Scrollable Profile Content */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+                {/* Profile Hero Card */}
+                <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 pb-5 border-b border-[#212635]">
+                  <button
+                    type="button"
+                    onClick={() => currentRecord.profilePic && setProfilePhotoPreview(currentRecord.profilePic)}
+                    className={`w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden border-2 border-pink-500/70 bg-[#0c1018] shrink-0 flex items-center justify-center ${
+                      currentRecord.profilePic ? 'cursor-pointer hover:ring-2 hover:ring-cyan-400' : ''
+                    }`}
+                    title={currentRecord.profilePic ? 'Tap to enlarge profile photo' : 'No Profile Photo'}
+                  >
+                    {currentRecord.profilePic ? (
+                      <img
+                        src={currentRecord.profilePic}
+                        alt={currentRecord.stageName}
+                        className="w-full h-full object-cover object-top"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <User className="w-10 h-10 text-slate-400" />
+                    )}
+                  </button>
+
+                  <div className="flex-1 min-w-0 text-center sm:text-left space-y-2">
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
+                      <h2 className="text-xl sm:text-2xl font-black text-white truncate">
+                        {currentRecord.stageName}
+                      </h2>
+                      <CheckCircle className="w-5 h-5 text-cyan-400 shrink-0" />
+                    </div>
+
+                    {currentRecord.realName && currentRecord.realName.toLowerCase() !== currentRecord.stageName.toLowerCase() && (
+                      <p className="text-xs text-slate-300 font-semibold">
+                        Account Name: <span className="text-white">{currentRecord.realName}</span>
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs text-slate-300 tabular-nums">
+                      <span className={isObmOfflineMode || !currentRecord.isOnline ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
+                        {isObmOfflineMode || !currentRecord.isOnline ? 'Offline' : 'Online Live'}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{currentRecord.country || 'Philippines'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{currentRecord.age || 22} yrs old</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-amber-300 font-bold">{(currentRecord.tokensReceived ?? 0).toLocaleString()} Tokens</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{displayViewers.toLocaleString()} Viewers</span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(currentRecord.stageName);
+                          showToast(`Copied model username: ${currentRecord.stageName}`, 'success');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#1a2233] hover:bg-[#232e44] border border-[#2d3852] text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Copy Model Name</span>
+                      </button>
+                      {currentRecord.profilePic && (
+                        <button
+                          type="button"
+                          onClick={() => setProfilePhotoPreview(currentRecord.profilePic)}
+                          className="px-3 py-1.5 rounded-lg bg-[#1a2233] hover:bg-[#232e44] border border-[#2d3852] text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-pink-400" />
+                          <span>Enlarge Photo</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Account Information Section */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-black text-white flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                      <span>Model Account Information</span>
+                    </h3>
+                    <span className="text-xs font-semibold text-emerald-400">
+                      {currentRecord.isUpgraded ? 'Verified VIP Account' : (currentRecord.status || 'Active Model')}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="bg-[#181e2c] border border-[#263047] rounded-xl p-3 space-y-1">
+                      <span className="text-slate-400 block">Account Username / Stage Name</span>
+                      <strong className="text-white font-bold block truncate">@{currentRecord.stageName}</strong>
+                    </div>
+
+                    <div className="bg-[#181e2c] border border-[#263047] rounded-xl p-3 space-y-1">
+                      <span className="text-slate-400 block">Account Category &amp; Rate</span>
+                      <strong className="text-pink-300 font-bold block">
+                        {currentRecord.isPrivate
+                          ? 'Private Model (₱150 / 15m · ₱500 / 1h)'
+                          : 'Free Live Model (Token Gifts · ₱10/Token)'}
+                      </strong>
+                    </div>
+
+                    <div className="bg-[#181e2c] border border-[#263047] rounded-xl p-3 space-y-1">
+                      <span className="text-slate-400 block">Account Status</span>
+                      <strong className="text-emerald-300 font-bold block">
+                        {currentRecord.status === 'Pending Upgrade' ? 'Active · Standard Model' : 'Active · Verified Model'}
+                        {isObmOfflineMode || !currentRecord.isOnline ? ' (Currently Offline)' : ' (Live Online)'}
+                      </strong>
+                    </div>
+
+                    <div className="bg-[#181e2c] border border-[#263047] rounded-xl p-3 space-y-1">
+                      <span className="text-slate-400 block">Age &amp; Country</span>
+                      <strong className="text-cyan-300 font-bold block">
+                        {currentRecord.age || 22} yrs old · {currentRecord.country || 'Philippines'} ({(currentRecord.countryCode || 'PH').toUpperCase()})
+                      </strong>
+                    </div>
+
+                    <div className="bg-[#181e2c] border border-[#263047] rounded-xl p-3 space-y-1">
+                      <span className="text-slate-400 block">Total Tokens Received</span>
+                      <strong className="text-amber-300 font-bold tabular-nums block">
+                        {(currentRecord.tokensReceived ?? 0).toLocaleString()} Tokens
+                      </strong>
+                    </div>
+
+                    <div className="bg-[#181e2c] border border-[#263047] rounded-xl p-3 space-y-1">
+                      <span className="text-slate-400 block">Album &amp; Specialties</span>
+                      <strong className="text-slate-200 font-semibold block truncate">
+                        {(currentRecord.album || []).length} Photos
+                        {cleanLanguages.length > 0 ? ` · ${cleanLanguages.join(', ')}` : ''}
+                        {cleanTags.length > 0 ? ` · ${cleanTags.slice(0, 4).join(' · ')}` : ''}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Model Photo Album Section */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-black text-white flex items-center gap-2">
+                      <ImageIcon className="w-4 h-4 text-pink-400" />
+                      <span>Model Photo Album ({(currentRecord.album || []).length})</span>
+                    </h3>
+                  </div>
+
+                  {!canViewAlbumPhotos ? (
+                    <div className="bg-[#161b28] border border-pink-500/35 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 text-xs text-slate-300">
+                        <Lock className="w-4 h-4 text-pink-400 shrink-0" />
+                        <span>
+                          Private Model account album ({(currentRecord.album || []).length} photos). Mag-register at mag-avail para ma-unlock ang private album at live stream.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileModalModel(null);
+                          if (!maleUser.isRegistered) {
+                            setIsUserRegisterModalOpen(true);
+                          } else {
+                            handleAvailVideoCall(currentRecord);
+                          }
+                        }}
+                        className="px-3.5 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold shrink-0 cursor-pointer"
+                      >
+                        {!maleUser.isRegistered ? 'Register & Avail' : 'Avail VIP'}
+                      </button>
+                    </div>
+                  ) : (currentRecord.album || []).length === 0 ? (
+                    <div className="bg-[#161b28] border border-[#263047] rounded-xl p-4 text-xs text-slate-400">
+                      Wala pang dagdag na album photos ang model na ito (profile picture lamang ang naka-upload).
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                      {(currentRecord.album || []).map((photoUrl, idx) => (
+                        <button
+                          key={`prof_alb_${currentRecord.id}_${idx}`}
+                          type="button"
+                          onClick={() => setProfilePhotoPreview(photoUrl)}
+                          className="aspect-square rounded-xl overflow-hidden border border-[#2d3852] hover:border-pink-400 bg-black cursor-pointer group"
+                        >
+                          <img
+                            src={photoUrl}
+                            alt={`${currentRecord.stageName} album ${idx + 1}`}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            referrerPolicy="no-referrer"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Action Footer */}
+              <div className="border-t border-[#212635] px-4 sm:px-5 py-3.5 bg-[#0f131c] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 flex-1">
+                  {loggedInModelId === currentRecord.id ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileModalModel(null);
+                        handleOpenModelDashboard();
+                      }}
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-pink-600 to-rose-600 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Radio className="w-4 h-4" />
+                      <span>Open My Model Studio</span>
+                    </button>
+                  ) : isObmOfflineMode ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-800 border border-rose-500/40 text-rose-300 text-xs font-black flex items-center gap-1.5 opacity-80"
+                    >
+                      <Lock className="w-4 h-4" />
+                      <span>Model Offline</span>
+                    </button>
+                  ) : isAdminLoggedIn || isObmFreeUser || loggedInModelId || hasFullFreeWatchAccess ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileModalModel(null);
+                        setIsPreviewLockedModalOpen(false);
+                        if (matchedStream) {
+                          openModelStream(matchedStream, currentRecord);
+                        } else {
+                          setActiveVideo({
+                            id: currentRecord.isExternalApi ? currentRecord.id : `model_stream_${currentRecord.id}`,
+                            title: currentRecord.isPrivate
+                              ? `🔒 [PRIVATE LIVE] ${currentRecord.stageName} 🔴`
+                              : `🔴 [LIVE STREAM] Watch ${currentRecord.stageName} • Send Tokens 🪙`,
+                            creator: currentRecord.stageName,
+                            views: displayViewers.toLocaleString(),
+                            timeAgo: currentRecord.isOnline ? 'Live Now' : 'Offline',
+                            duration: currentRecord.isOnline ? 'LIVE' : 'OFFLINE',
+                            category: currentRecord.isPrivate ? 'Private Model' : 'Live Model',
+                            thumbnail: currentRecord.profilePic || MODEL_ONLINE_PROMO_PIC,
+                            avatar: currentRecord.profilePic || MODEL_ONLINE_PROMO_PIC,
+                            likes: '1.8K',
+                            isVerified: true,
+                            isHot: true,
+                            isLiveModel: true,
+                            isPrivateModel: Boolean(currentRecord.isPrivate),
+                            streamUrl: currentRecord.streamUrl,
+                            description: `${currentRecord.stageName} live stream room.`,
+                          });
+                        }
+                      }}
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-black text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-lg"
+                    >
+                      <Play className="w-4 h-4 fill-current" />
+                      <span>Watch Live Stream</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileModalModel(null);
+                        setIsPreviewLockedModalOpen(false);
+                        if (!maleUser.isRegistered) {
+                          setLockedTargetModel(currentRecord);
+                          setIsPreviewLockedModalOpen(true);
+                        } else {
+                          handleAvailVideoCall(currentRecord);
+                        }
+                      }}
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-lg"
+                    >
+                      <Video className="w-4 h-4" />
+                      <span>{!maleUser.isRegistered ? 'Register & Avail to Watch' : 'Avail Model (₱150 / ₱500)'}</span>
+                    </button>
+                  )}
+
+                  {maleUser.isRegistered && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const sent = handleSendTokens(1, currentRecord.stageName);
+                        if (sent) {
+                          showToast(`Sent 1 Token 🪙 to ${currentRecord.stageName}!`, 'success');
+                        }
+                      }}
+                      className="min-h-[42px] px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Gift className="w-4 h-4" />
+                      <span>Gift 1 Token</span>
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfilePhotoPreview(null);
+                    setProfileModalModel(null);
+                  }}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1b2230] hover:bg-[#252f44] text-slate-200 text-xs font-bold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+
+            {/* Enlarged Photo Lightbox */}
+            {profilePhotoPreview && (
+              <div
+                className="fixed inset-0 z-[90] bg-black/90 flex items-center justify-center p-4"
+                onClick={() => setProfilePhotoPreview(null)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setProfilePhotoPreview(null)}
+                  className="absolute top-4 right-4 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                  aria-label="Close Photo Preview"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+                <img
+                  src={profilePhotoPreview}
+                  alt={currentRecord.stageName}
+                  className="max-w-full max-h-[88dvh] rounded-2xl object-contain shadow-2xl border border-white/15"
+                  referrerPolicy="no-referrer"
+                  onClick={(e) => e.stopPropagation()}
+                />
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* REGISTER & AVAIL REQUIRED MODAL FOR NON-OBM VIEWERS */}
       {isPreviewLockedModalOpen && !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn && (
@@ -11929,6 +12561,17 @@ export default function App() {
                     <p className="text-xs font-black text-white truncate">{lockedTargetModel.stageName}</p>
                     <p className="text-[11px] text-slate-400">Mag-register at mag-avail para ma-unlock</p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfilePhotoPreview(null);
+                      setProfileModalModel(lockedTargetModel);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#202a40] hover:bg-[#2b3855] border border-cyan-500/40 text-cyan-300 text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <User className="w-3.5 h-3.5" />
+                    <span>Profile</span>
+                  </button>
                 </div>
               )}
 

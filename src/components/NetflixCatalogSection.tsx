@@ -42,6 +42,7 @@ interface NetflixHorizontalRowProps {
   isModelsOffline?: boolean;
   fallbackImage: string;
   onSelectModel: (model: CatalogModelItem) => void;
+  onViewProfile?: (model: CatalogModelItem) => void;
 }
 
 const getAspectClass = (aspect: ThemeCardAspect) => {
@@ -70,6 +71,7 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = React.m
   isModelsOffline = false,
   fallbackImage,
   onSelectModel,
+  onViewProfile,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -309,33 +311,50 @@ export const NetflixHorizontalRow: React.FC<NetflixHorizontalRowProps> = React.m
             </div>
           </div>
 
-          <button
-            type="button"
-            className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-black flex items-center justify-center gap-1 shadow cursor-pointer ${
-              isModelsOffline
-                ? 'bg-slate-800/90 border border-rose-500/40 text-rose-300'
-                : isPrivateHidden || isTrialCardLocked
-                ? 'theme-surface-alt border theme-accent-text'
-                : 'theme-cta'
-            }`}
-          >
-            {isModelsOffline ? (
-              <>
-                <Lock className="w-3 h-3 shrink-0" />
-                <span>Model Offline</span>
-              </>
-            ) : isPrivateHidden || isTrialCardLocked ? (
-              <>
-                <Lock className="w-3 h-3 shrink-0" />
-                <span>{isPrivateHidden ? 'Avail VIP' : 'Unlock Live'}</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-3 h-3 fill-current shrink-0" />
-                <span>{isAdminLoggedIn ? 'Watch Free' : 'Watch Now'}</span>
-              </>
+          <div className="flex items-center gap-1.5 min-w-0">
+            {onViewProfile && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (didDragRef.current) return;
+                  onViewProfile(model);
+                }}
+                className="theme-surface border px-2 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 cursor-pointer hover:opacity-90 whitespace-nowrap"
+                title={`View ${model.stageName} Profile & Info`}
+              >
+                <User className="w-3 h-3 theme-accent-text shrink-0" />
+                <span>Profile</span>
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              className={`flex-1 min-w-0 py-1.5 px-2 rounded-lg text-[11px] font-black flex items-center justify-center gap-1 shadow cursor-pointer truncate whitespace-nowrap ${
+                isModelsOffline
+                  ? 'bg-slate-800/90 border border-rose-500/40 text-rose-300'
+                  : isPrivateHidden || isTrialCardLocked
+                  ? 'theme-surface-alt border theme-accent-text'
+                  : 'theme-cta'
+              }`}
+            >
+              {isModelsOffline ? (
+                <>
+                  <Lock className="w-3 h-3 shrink-0" />
+                  <span>Offline</span>
+                </>
+              ) : isPrivateHidden || isTrialCardLocked ? (
+                <>
+                  <Lock className="w-3 h-3 shrink-0" />
+                  <span>{isPrivateHidden ? 'Avail VIP' : 'Unlock'}</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-3 h-3 fill-current shrink-0" />
+                  <span>{isAdminLoggedIn ? 'Watch Free' : 'Watch'}</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -463,6 +482,7 @@ interface NetflixHeroBillboardProps {
   isModelsOffline?: boolean;
   fallbackImage: string;
   onWatchModel: (model: CatalogModelItem) => void;
+  onViewProfile?: (model: CatalogModelItem) => void;
   onAvailVideoCall: (model?: CatalogModelItem) => void;
   onOpenRandomCall: () => void;
 }
@@ -476,6 +496,7 @@ export const NetflixHeroBillboard: React.FC<NetflixHeroBillboardProps> = React.m
   isModelsOffline = false,
   fallbackImage,
   onWatchModel,
+  onViewProfile,
   onAvailVideoCall,
   onOpenRandomCall,
 }) => {
@@ -580,6 +601,17 @@ export const NetflixHeroBillboard: React.FC<NetflixHeroBillboardProps> = React.m
                 <span>{hasAvailVideoCall || isAdminLoggedIn ? 'VIP Call' : 'Avail 1-Day Pass'}</span>
               </button>
 
+              {onViewProfile && (
+                <button
+                  type="button"
+                  onClick={() => onViewProfile(activeFeature)}
+                  className="theme-surface border px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer hover:opacity-90 whitespace-nowrap"
+                >
+                  <User className="w-4 h-4 theme-accent-text shrink-0" />
+                  <span>View Profile</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={onOpenRandomCall}
@@ -642,6 +674,7 @@ interface NetflixBentoStageProps {
   isModelsOffline?: boolean;
   fallbackImage: string;
   onSelectModel: (model: CatalogModelItem) => void;
+  onViewProfile?: (model: CatalogModelItem) => void;
   onAvailVideoCall: (model?: CatalogModelItem) => void;
 }
 
@@ -653,6 +686,7 @@ export const NetflixBentoStage: React.FC<NetflixBentoStageProps> = React.memo(({
   isModelsOffline = false,
   fallbackImage,
   onSelectModel,
+  onViewProfile,
   onAvailVideoCall,
 }) => {
   if (!spotlightLead) return null;
@@ -680,12 +714,27 @@ export const NetflixBentoStage: React.FC<NetflixBentoStageProps> = React.memo(({
               {spotlightLead.stageName}
             </h3>
           </div>
-          <span className={`px-4 py-2 rounded-xl text-xs font-black shrink-0 flex items-center gap-1.5 ${
-            isModelsOffline ? 'bg-slate-800 border border-rose-500/40 text-rose-300' : 'theme-cta'
-          }`}>
-            {isModelsOffline ? <Lock className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-            <span>{isModelsOffline ? 'Model Offline' : isAdminLoggedIn ? 'Watch Free' : 'Watch Live'}</span>
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {onViewProfile && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onViewProfile(spotlightLead);
+                }}
+                className="theme-surface border px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer hover:opacity-90"
+              >
+                <User className="w-3.5 h-3.5 theme-accent-text" />
+                <span>Profile</span>
+              </button>
+            )}
+            <span className={`px-4 py-2 rounded-xl text-xs font-black shrink-0 flex items-center gap-1.5 ${
+              isModelsOffline ? 'bg-slate-800 border border-rose-500/40 text-rose-300' : 'theme-cta'
+            }`}>
+              {isModelsOffline ? <Lock className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+              <span>{isModelsOffline ? 'Model Offline' : isAdminLoggedIn ? 'Watch Free' : 'Watch Live'}</span>
+            </span>
+          </div>
         </div>
       </div>
 
@@ -751,6 +800,7 @@ interface NetflixEditorialSplitProps {
   isModelsOffline?: boolean;
   fallbackImage: string;
   onSelectModel: (model: CatalogModelItem) => void;
+  onViewProfile?: (model: CatalogModelItem) => void;
 }
 
 export const NetflixEditorialSplit: React.FC<NetflixEditorialSplitProps> = React.memo(({
@@ -758,6 +808,7 @@ export const NetflixEditorialSplit: React.FC<NetflixEditorialSplitProps> = React
   isModelsOffline = false,
   fallbackImage,
   onSelectModel,
+  onViewProfile,
 }) => {
   if (spotlights.length < 2) return null;
 
@@ -789,12 +840,27 @@ export const NetflixEditorialSplit: React.FC<NetflixEditorialSplitProps> = React
                 {spot.stageName}
               </h3>
             </div>
-            <span className={`px-4 py-2 rounded-xl text-xs font-black shrink-0 flex items-center gap-1.5 ${
-              isModelsOffline ? 'bg-slate-800 border border-rose-500/40 text-rose-300' : 'theme-cta'
-            }`}>
-              {isModelsOffline ? <Lock className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-              <span>{isModelsOffline ? 'Model Offline' : 'Watch Live'}</span>
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              {onViewProfile && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onViewProfile(spot);
+                  }}
+                  className="theme-surface border px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer hover:opacity-90"
+                >
+                  <User className="w-3.5 h-3.5 theme-accent-text" />
+                  <span>Profile</span>
+                </button>
+              )}
+              <span className={`px-4 py-2 rounded-xl text-xs font-black shrink-0 flex items-center gap-1.5 ${
+                isModelsOffline ? 'bg-slate-800 border border-rose-500/40 text-rose-300' : 'theme-cta'
+              }`}>
+                {isModelsOffline ? <Lock className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                <span>{isModelsOffline ? 'Model Offline' : 'Watch Live'}</span>
+              </span>
+            </div>
           </div>
         </div>
       ))}

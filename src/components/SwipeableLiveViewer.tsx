@@ -17,6 +17,7 @@ import {
   Minimize2,
   Plus,
   Share2,
+  User,
   Volume2,
   VolumeX,
   X,
@@ -76,6 +77,7 @@ interface SwipeableLiveViewerProps {
   latestGiftEvent: { id: string; text: string; senderName: string } | null;
   freePreviewSecondsLeft?: number | null;
   onOpenAvailModal?: () => void;
+  onViewProfile?: () => void;
 }
 
 export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
@@ -100,6 +102,7 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
   latestGiftEvent: _latestGiftEvent,
   freePreviewSecondsLeft = null,
   onOpenAvailModal,
+  onViewProfile,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -726,7 +729,12 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                     <ArrowLeft className="w-3.5 h-3.5 text-cyan-300" />
                     <span className="hidden sm:inline">Back</span>
                   </button>
-                  <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-full p-1 pr-2.5 sm:pr-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onViewProfile?.()}
+                    className="flex items-center gap-2 bg-white/5 hover:bg-white/15 border border-white/10 rounded-full p-1 pr-2.5 sm:pr-3 min-w-0 cursor-pointer text-left transition-colors"
+                    title="View Model Profile & Account Info"
+                  >
                     <img
                       src={activeVideo.avatar}
                       alt={activeVideo.creator}
@@ -746,14 +754,19 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                         <span className="text-amber-300 font-bold">
                           {matchingModelTokens} 🪙
                         </span>
+                        {onViewProfile && (
+                          <span className="hidden xs:inline text-cyan-300 font-bold">
+                            · Profile
+                          </span>
+                        )}
                         {hasMultiple && (
-                          <span className="hidden xs:inline text-white/60">
+                          <span className="hidden sm:inline text-white/60">
                             · {currentIdx + 1}/{safeStreams.length.toLocaleString()}
                           </span>
                         )}
                       </div>
                     </div>
-                  </div>
+                  </button>
                 </div>
 
                 {/* Right: Screen Size + Tokens + 15s Timer + Close */}
@@ -1110,6 +1123,18 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                     <Gift className="w-3.5 h-3.5" />
                     <span>Gift</span>
                   </button>
+
+                  {onViewProfile && (
+                    <button
+                      type="button"
+                      onClick={onViewProfile}
+                      className="h-8 px-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-cyan-400/35 text-cyan-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      aria-label="View Model Profile"
+                    >
+                      <User className="w-3.5 h-3.5 shrink-0" />
+                      <span>Profile</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"

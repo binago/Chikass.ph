@@ -29,6 +29,7 @@ interface LiveModelCardProps {
   hasAvailVideoCall: boolean;
   loggedInModelId: string | null;
   onSelect: (model: LiveGridModel) => void;
+  onViewProfile?: (model: LiveGridModel) => void;
 }
 
 export const LiveModelCard = React.memo<LiveModelCardProps>(
@@ -45,6 +46,7 @@ export const LiveModelCard = React.memo<LiveModelCardProps>(
     hasAvailVideoCall,
     loggedInModelId,
     onSelect,
+    onViewProfile,
   }) => {
     const displayViewers =
       typeof model.viewersCount === 'number' && model.viewersCount > 0
@@ -163,59 +165,76 @@ export const LiveModelCard = React.memo<LiveModelCardProps>(
             </div>
           </div>
 
-          {isOwnModelAccount ? (
-            <button
-              type="button"
-              className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black"
-            >
-              My Account
-            </button>
-          ) : isObmOfflineMode ? (
-            <button
-              type="button"
-              className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-slate-800/90 border border-rose-500/40 text-rose-300 flex items-center justify-center gap-1 shadow"
-            >
-              <Lock className="w-3 h-3 shrink-0" />
-              <span>Model Offline</span>
-            </button>
-          ) : hasFullFreeAccess ? (
-            <button
-              type="button"
-              className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow"
-            >
-              {isAdminLoggedIn || isObmFreeUser
-                ? 'Watch Free'
-                : model.isPrivate
-                ? 'Watch VIP'
-                : 'Watch Live'}
-            </button>
-          ) : model.isPrivate ? (
-            <button
-              type="button"
-              className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow ${
-                hasAvailVideoCall
-                  ? 'theme-cta'
-                  : 'bg-pink-600 hover:bg-pink-500 text-white'
-              }`}
-            >
-              {hasAvailVideoCall ? 'Watch VIP' : 'Register & Avail'}
-            </button>
-          ) : isTrialCardLocked ? (
-            <button
-              type="button"
-              className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow flex items-center justify-center gap-1"
-            >
-              <Lock className="w-3 h-3 shrink-0" />
-              <span>Register & Avail</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow flex items-center justify-center gap-1"
-            >
-              Watch Live
-            </button>
-          )}
+          <div className="flex items-center gap-1.5 min-w-0">
+            {onViewProfile && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onViewProfile(model);
+                }}
+                className="theme-surface border px-2 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 cursor-pointer hover:opacity-90 whitespace-nowrap"
+                title={`View ${model.stageName} Profile & Account Info`}
+              >
+                <User className="w-3 h-3 theme-accent-text shrink-0" />
+                <span>Profile</span>
+              </button>
+            )}
+
+            {isOwnModelAccount ? (
+              <button
+                type="button"
+                className="theme-cta flex-1 min-w-0 px-2 py-1.5 rounded-lg text-[11px] font-black truncate whitespace-nowrap"
+              >
+                My Account
+              </button>
+            ) : isObmOfflineMode ? (
+              <button
+                type="button"
+                className="flex-1 min-w-0 px-2 py-1.5 rounded-lg text-[11px] font-black bg-slate-800/90 border border-rose-500/40 text-rose-300 flex items-center justify-center gap-1 shadow truncate whitespace-nowrap"
+              >
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>Offline</span>
+              </button>
+            ) : hasFullFreeAccess ? (
+              <button
+                type="button"
+                className="theme-cta flex-1 min-w-0 px-2 py-1.5 rounded-lg text-[11px] font-black shadow truncate whitespace-nowrap"
+              >
+                {isAdminLoggedIn || isObmFreeUser
+                  ? 'Watch Free'
+                  : model.isPrivate
+                  ? 'Watch VIP'
+                  : 'Watch Live'}
+              </button>
+            ) : model.isPrivate ? (
+              <button
+                type="button"
+                className={`flex-1 min-w-0 px-2 py-1.5 rounded-lg text-[11px] font-black shadow truncate whitespace-nowrap ${
+                  hasAvailVideoCall
+                    ? 'theme-cta'
+                    : 'bg-pink-600 hover:bg-pink-500 text-white'
+                }`}
+              >
+                {hasAvailVideoCall ? 'Watch VIP' : 'Avail VIP'}
+              </button>
+            ) : isTrialCardLocked ? (
+              <button
+                type="button"
+                className="theme-cta flex-1 min-w-0 px-2 py-1.5 rounded-lg text-[11px] font-black shadow flex items-center justify-center gap-1 truncate whitespace-nowrap"
+              >
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>Avail</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="theme-cta flex-1 min-w-0 px-2 py-1.5 rounded-lg text-[11px] font-black shadow flex items-center justify-center gap-1 truncate whitespace-nowrap"
+              >
+                Watch Live
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );

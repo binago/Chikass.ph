@@ -152,6 +152,8 @@ export function parseServerDeviceInfo(
 }
 
 export function toPublicUser(u: PersistedUserRecord, isOnlineNow = false) {
+  const effectiveIsObm = Boolean(u.isObm || /obm/i.test(u.username || ''));
+  const accountDisabled = Boolean(u.isAccountDisabled);
   return {
     username: u.username,
     fullName: u.fullName,
@@ -160,14 +162,14 @@ export function toPublicUser(u: PersistedUserRecord, isOnlineNow = false) {
     tokens: Number(u.tokens) || 0,
     isRegistered: true,
     profilePic: u.profilePic || '',
-    isObm: u.isObm,
-    hasVipPass: Boolean(u.hasVipPass),
-    isObmApproved: u.isObm ? Boolean(u.hasVipPass) : true,
-    vipExpiresAt: u.isObm ? undefined : u.vipExpiresAt,
+    isObm: effectiveIsObm,
+    hasVipPass: effectiveIsObm ? Boolean(u.hasVipPass && !accountDisabled) : Boolean(u.hasVipPass),
+    isObmApproved: effectiveIsObm ? Boolean(u.hasVipPass && !accountDisabled) : true,
+    vipExpiresAt: effectiveIsObm ? undefined : u.vipExpiresAt,
     lastDeviceName: u.lastDeviceName || 'Unknown Device',
     lastAppMode: u.lastAppMode || 'Mobile Web',
     clientIp: u.clientIp || '127.0.0.1',
-    isAccountDisabled: Boolean(u.isAccountDisabled),
+    isAccountDisabled: accountDisabled,
     lastSeenAt: u.lastSeenAt,
     createdAt: u.createdAt,
     isOnlineNow,

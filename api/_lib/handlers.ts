@@ -46,11 +46,21 @@ export async function handleGetObmSwitch(req: ReqLike, res: ResLike) {
     getObmSwitchState(),
     norm ? getUserByNormUsername(norm) : Promise.resolve(null),
   ]);
+  const userIsObm = userRecord
+    ? Boolean(userRecord.isObm || /obm/i.test(userRecord.username || ''))
+    : /obm/i.test(norm);
+  const userFound = Boolean(userRecord);
+  const isAccountDisabled = userRecord ? Boolean(userRecord.isAccountDisabled) : userIsObm;
+  const isObmApproved = userRecord
+    ? (userIsObm ? Boolean(userRecord.hasVipPass && !userRecord.isAccountDisabled) : true)
+    : !userIsObm;
+
   res.setHeader('Cache-Control', 'no-store');
   return res.status(200).json({
     ...switchState,
-    isAccountDisabled: Boolean(userRecord?.isAccountDisabled),
-    isObmApproved: userRecord ? (userRecord.isObm ? Boolean(userRecord.hasVipPass) : true) : true,
+    userFound,
+    isAccountDisabled,
+    isObmApproved,
     databaseMode: isSupabaseConfigured() ? 'supabase' : 'local',
   });
 }
@@ -279,14 +289,13 @@ export async function handleMigrateLocalUsers(req: ReqLike, res: ResLike) {
       tokens: typeof item.tokens === 'number' && Number.isFinite(item.tokens) ? Math.max(0, Math.round(item.tokens)) : 0,
       profilePic: typeof item.profilePic === 'string' ? item.profilePic.trim().slice(0, 500) : '',
       isObm,
-      hasVipPass: isObm ? Boolean(item.isObmApproved ?? item.hasVipPass) : Boolean(item.hasVipPass),
-      vipExpiresAt: typeof item.vipExpiresAt === 'number' ? item.vipExpiresAt : undefined,
+      // Strict policy: Migrated OBM users NEVER auto-approve; Admin must explicitly approve in Dashboard
+      hasVipPass: isObm ? false : Boolean(item.hasVipPass),
+      vipExpiresAt: !isObm && typeof item.vipExpiresAt === 'number' ? item.vipExpiresAt : undefined,
       lastDeviceName: deviceName,
       lastAppMode: appMode,
       clientIp,
-      isAccountDisabled: isObm
-        ? (typeof item.isObmApproved === 'boolean' ? !item.isObmApproved : Boolean(item.isAccountDisabled))
-        : Boolean(item.isAccountDisabled),
+      isAccountDisabled: isObm ? true : Boolean(item.isAccountDisabled),
       createdAt: now,
       lastSeenAt: now,
     });
@@ -345,13 +354,23 @@ export async function handlePresenceHeartbeat(req: ReqLike, res: ResLike) {
   }
 
   const switchState = await getObmSwitchState();
+  const effectiveIsObm = userRecord
+    ? Boolean(userRecord.isObm || /obm/i.test(userRecord.username || ''))
+    : isObm;
+  const userFound = Boolean(userRecord);
+  const computedDisabled = userRecord ? Boolean(userRecord.isAccountDisabled) : effectiveIsObm;
+  const computedObmApproved = userRecord
+    ? (effectiveIsObm ? Boolean(userRecord.hasVipPass && !userRecord.isAccountDisabled) : true)
+    : !effectiveIsObm;
+
   res.setHeader('Cache-Control', 'no-store');
   return res.status(200).json({
     ok: true,
     serverTime: now,
     obmModelsOnline: switchState.obmModelsOnline,
-    isAccountDisabled: Boolean(userRecord?.isAccountDisabled),
-    isObmApproved: userRecord ? (userRecord.isObm ? Boolean(userRecord.hasVipPass) : true) : true,
+    userFound,
+    isAccountDisabled: computedDisabled,
+    isObmApproved: computedObmApproved,
   });
 }
 
@@ -438,14 +457,16 @@ export async function handleAdminUserStatus(req: ReqLike, res: ResLike, rawUsern
   if (!user) {
     return res.status(404).json({ error: 'User not found in system' });
   }
+  const effectiveIsObm = Boolean(user.isObm || /obm/i.test(user.username || ''));
+  user.isObm = effectiveIsObm;
   if (typeof body.isObmApproved === 'boolean') {
     user.hasVipPass = body.isObmApproved;
     user.isAccountDisabled =
       typeof body.isAccountDisabled === 'boolean' ? body.isAccountDisabled : !body.isObmApproved;
   } else if (typeof body.isAccountDisabled === 'boolean') {
     user.isAccountDisabled = body.isAccountDisabled;
-    if (user.isObm && !body.isAccountDisabled) {
-      user.hasVipPass = true;
+    if (effectiveIsObm) {
+      user.hasVipPass = !body.isAccountDisabled;
     }
   }
   const saved = await upsertUser(user);

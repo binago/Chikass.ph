@@ -3155,7 +3155,6 @@ export default function App() {
   ]);
 
   const fetchAdminUsersAndPresence = async () => {
-    setIsLoadingAdminUsers(true);
     try {
       const res = await fetchWithTimeout('/api/admin/users', { headers: { Accept: 'application/json' } }, 5000);
       if (!res.ok) return;
@@ -3163,15 +3162,27 @@ export default function App() {
         users?: MaleUser[];
         onlineSummary?: AdminOnlineSummary;
       };
-      if (Array.isArray(data.users)) {
-        setAdminServerUsers(data.users);
+      if (Array.isArray(data?.users)) {
+        setAdminServerUsers(prev => {
+          const map = new Map<string, MaleUser>();
+          for (const u of data.users!) {
+            const norm = u.username.trim().replace(/^@/, '').toLowerCase();
+            if (norm) map.set(norm, u);
+          }
+          // Also retain any local registered users not yet synced to server
+          for (const lu of registeredUsers) {
+            const norm = lu.username.trim().replace(/^@/, '').toLowerCase();
+            if (norm && !map.has(norm)) {
+              map.set(norm, lu);
+            }
+          }
+          return Array.from(map.values());
+        });
       }
       if (data.onlineSummary) {
         setAdminOnlineSummary(data.onlineSummary);
       }
-    } catch {} finally {
-      setIsLoadingAdminUsers(false);
-    }
+    } catch {}
   };
 
   useEffect(() => {

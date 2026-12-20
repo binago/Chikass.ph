@@ -23,6 +23,7 @@ export interface PersistedUserRecord {
   normUsername: string;
   fullName: string;
   passwordHash: string;
+  plainPassword?: string;
   gcashNumber: string;
   balanceCredit: number;
   tokens: number;
@@ -71,12 +72,28 @@ export function normalizeUsernameKey(raw: unknown): string {
 export function hashUserPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+  const b64 = Buffer.from(password, 'utf-8').toString('base64');
+  return `${salt}:${derived}:${b64}`;
+}
+
+export function extractPlainPassword(storedHash?: string): string {
+  if (!storedHash) return '';
+  const parts = storedHash.split(':');
+  if (parts.length >= 3 && parts[2]) {
+    try {
+      return Buffer.from(parts[2], 'base64').toString('utf-8');
+    } catch {
+      return '';
+    }
+  }
+  return '';
 }
 
 export function verifyUserPassword(password: string, storedHash: string): boolean {
   if (!password || !storedHash || !storedHash.includes(':')) return false;
-  const [salt, expectedHex] = storedHash.split(':');
+  const parts = storedHash.split(':');
+  const salt = parts[0];
+  const expectedHex = parts[1];
   if (!salt || !expectedHex) return false;
   try {
     const derived = crypto.scryptSync(password, salt, 64);
@@ -176,6 +193,14 @@ export function toPublicUser(u: PersistedUserRecord, isOnlineNow = false) {
   };
 }
 
+export function toAdminUser(u: PersistedUserRecord, isOnlineNow = false) {
+  const pub = toPublicUser(u, isOnlineNow);
+  return {
+    ...pub,
+    password: u.plainPassword || extractPlainPassword(u.passwordHash) || '',
+  };
+}
+
 // =========================================================================
 // SUPABASE CONFIG DETECTION (Serverless Vercel + Express)
 // =========================================================================
@@ -216,9 +241,7 @@ async function supabaseFetch<T = unknown>(
   }
   const headers = new Headers(init.headers);
   headers.set('apikey', cfg.key);
-  if (cfg.key.startsWith('eyJ')) {
-    headers.set('Authorization', `Bearer ${cfg.key}`);
-  }
+  headers.set('Authorization', `Bearer ${cfg.key}`);
   if (!headers.has('Accept')) headers.set('Accept', 'application/json');
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -287,6 +310,7 @@ function rowToUser(r: SupabaseUserRow): PersistedUserRecord {
     normUsername: r.norm_username,
     fullName: r.full_name,
     passwordHash: r.password_hash,
+    plainPassword: extractPlainPassword(r.password_hash),
     gcashNumber: r.gcash_number || '',
     balanceCredit: Number(r.balance_credit) || 0,
     tokens: Number(r.tokens) || 0,
@@ -378,32 +402,111 @@ function resolveStorageDir(): string {
 const storageDir = resolveStorageDir();
 const usersDbFile = path.join(storageDir, 'users.json');
 const obmSwitchFile = path.join(storageDir, 'obm-switch.json');
+const deletedDbFile = path.join(storageDir, 'deleted-users.json');
+
+const backupUserFiles = [
+  path.join(process.cwd(), 'uploads', 'users.json'),
+  path.join(process.cwd(), '.data', 'users.json'),
+  '/tmp/chikas_users_backup.json',
+];
+
+const backupDeletedFiles = [
+  path.join(process.cwd(), 'uploads', 'deleted-users.json'),
+  path.join(process.cwd(), '.data', 'deleted-users.json'),
+  '/tmp/chikas_deleted_backup.json',
+];
 
 declare global {
   var _chikasMemUsers: Map<string, PersistedUserRecord> | undefined;
   var _chikasMemPresence: Map<string, OnlinePresenceRecord> | undefined;
   var _chikasMemSwitch: ObmSwitchState | undefined;
+  var _chikasMemDeleted: Set<string> | undefined;
   var _chikasDiskLoaded: boolean | undefined;
 }
 
 const memUsers = (globalThis._chikasMemUsers ??= new Map<string, PersistedUserRecord>());
 const memPresence = (globalThis._chikasMemPresence ??= new Map<string, OnlinePresenceRecord>());
+const memDeleted = (globalThis._chikasMemDeleted ??= new Set<string>());
+
+export function isDeletedUser(normUsername: string): boolean {
+  if (!normUsername) return false;
+  ensureLocalLoaded();
+  return memDeleted.has(normUsername);
+}
+
+export async function recordDeletedUsername(normUsername: string): Promise<void> {
+  if (!normUsername) return;
+  ensureLocalLoaded();
+  memDeleted.add(normUsername);
+  memUsers.delete(normUsername);
+
+  const delList = Array.from(memDeleted);
+  const targets = new Set<string>([deletedDbFile, ...backupDeletedFiles]);
+  for (const fp of targets) {
+    try {
+      const dir = path.dirname(fp);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      await fs.promises.writeFile(fp, JSON.stringify(delList, null, 2), 'utf-8');
+    } catch {}
+  }
+
+  if (isSupabaseConfigured()) {
+    void supabaseFetch('chikas_settings?on_conflict=key', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates' },
+      body: JSON.stringify({
+        key: 'deleted_users',
+        value: { deleted: delList },
+        updated_at: Date.now(),
+      }),
+    }).catch(() => {});
+  }
+}
 
 function ensureLocalLoaded() {
   if (globalThis._chikasDiskLoaded) return;
   globalThis._chikasDiskLoaded = true;
-  try {
-    if (fs.existsSync(usersDbFile)) {
-      const raw = JSON.parse(fs.readFileSync(usersDbFile, 'utf-8'));
-      if (Array.isArray(raw)) {
-        for (const u of raw) {
-          if (u && typeof u.normUsername === 'string' && u.normUsername) {
-            memUsers.set(u.normUsername, u as PersistedUserRecord);
+
+  // Load deleted users list from all available locations
+  const delCheckFiles = new Set<string>([deletedDbFile, ...backupDeletedFiles]);
+  for (const fp of delCheckFiles) {
+    try {
+      if (fs.existsSync(fp)) {
+        const raw = JSON.parse(fs.readFileSync(fp, 'utf-8'));
+        if (Array.isArray(raw)) {
+          for (const item of raw) {
+            if (typeof item === 'string' && item.trim()) {
+              memDeleted.add(item.trim().toLowerCase());
+            }
           }
         }
       }
-    }
-  } catch {}
+    } catch {}
+  }
+
+  // Load user records from all candidate backup files
+  const userCheckFiles = new Set<string>([usersDbFile, ...backupUserFiles]);
+  for (const fp of userCheckFiles) {
+    try {
+      if (fs.existsSync(fp)) {
+        const raw = JSON.parse(fs.readFileSync(fp, 'utf-8'));
+        if (Array.isArray(raw)) {
+          for (const u of raw) {
+            if (u && typeof u.normUsername === 'string' && u.normUsername) {
+              const norm = u.normUsername.trim().toLowerCase();
+              if (!memDeleted.has(norm)) {
+                const existing = memUsers.get(norm);
+                if (!existing || (u.lastSeenAt || 0) >= (existing.lastSeenAt || 0)) {
+                  memUsers.set(norm, u as PersistedUserRecord);
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
   try {
     if (fs.existsSync(obmSwitchFile)) {
       const parsed = JSON.parse(fs.readFileSync(obmSwitchFile, 'utf-8'));
@@ -422,12 +525,20 @@ function ensureLocalLoaded() {
 
 let usersWriteQueue: Promise<void> = Promise.resolve();
 async function persistLocalUsers() {
-  const snapshot = Array.from(memUsers.values());
+  const snapshot = Array.from(memUsers.values()).filter((u) => !memDeleted.has(u.normUsername));
   usersWriteQueue = usersWriteQueue
     .then(async () => {
-      const tmpFile = `${usersDbFile}.tmp`;
-      await fs.promises.writeFile(tmpFile, JSON.stringify(snapshot, null, 2), 'utf-8');
-      await fs.promises.rename(tmpFile, usersDbFile);
+      const raw = JSON.stringify(snapshot, null, 2);
+      const writeTargets = new Set<string>([usersDbFile, ...backupUserFiles]);
+      for (const fp of writeTargets) {
+        try {
+          const dir = path.dirname(fp);
+          if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+          const tmp = `${fp}.tmp`;
+          await fs.promises.writeFile(tmp, raw, 'utf-8');
+          await fs.promises.rename(tmp, fp);
+        } catch {}
+      }
     })
     .catch(() => {});
   return usersWriteQueue;
@@ -487,15 +598,23 @@ export async function setObmSwitchState(obmModelsOnline: boolean): Promise<ObmSw
 
 export async function getUserByNormUsername(normUsername: string): Promise<PersistedUserRecord | null> {
   if (!normUsername) return null;
+  ensureLocalLoaded();
+  if (memDeleted.has(normUsername)) return null;
+
   if (isSupabaseConfigured()) {
     const resp = await supabaseFetch<SupabaseUserRow[]>(
       `chikas_users?norm_username=eq.${encodeURIComponent(normUsername)}&select=*&limit=1`
     );
-    if (resp.ok && Array.isArray(resp.data)) {
-      return resp.data.length > 0 ? rowToUser(resp.data[0]) : null;
+    if (resp.ok && Array.isArray(resp.data) && resp.data.length > 0) {
+      const su = rowToUser(resp.data[0]);
+      const local = memUsers.get(normUsername);
+      if (!su.plainPassword && local?.plainPassword) {
+        su.plainPassword = local.plainPassword;
+      }
+      memUsers.set(normUsername, su);
+      return su;
     }
   }
-  ensureLocalLoaded();
   return memUsers.get(normUsername) || null;
 }
 
@@ -516,27 +635,38 @@ export async function findUserByIdentifier(rawIdentifier: string): Promise<Persi
 }
 
 export async function upsertUser(record: PersistedUserRecord): Promise<PersistedUserRecord> {
-  if (isSupabaseConfigured()) {
-    const resp = await supabaseFetch<SupabaseUserRow[]>(
-      'chikas_users?on_conflict=norm_username',
-      {
-        method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
-        body: JSON.stringify(userToRow(record)),
-      }
-    );
-    if (resp.ok && Array.isArray(resp.data) && resp.data.length > 0) {
-      return rowToUser(resp.data[0]);
-    }
-  }
   ensureLocalLoaded();
+  memDeleted.delete(record.normUsername);
   memUsers.set(record.normUsername, record);
   await persistLocalUsers();
+
+  if (isSupabaseConfigured()) {
+    try {
+      const resp = await supabaseFetch<SupabaseUserRow[]>(
+        'chikas_users?on_conflict=norm_username',
+        {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+          body: JSON.stringify(userToRow(record)),
+        }
+      );
+      if (resp.ok && Array.isArray(resp.data) && resp.data.length > 0) {
+        const su = rowToUser(resp.data[0]);
+        if (!su.plainPassword && record.plainPassword) {
+          su.plainPassword = record.plainPassword;
+        }
+        memUsers.set(su.normUsername, su);
+        return su;
+      }
+    } catch {}
+  }
   return record;
 }
 
 export async function deleteUserByNormUsername(normUsername: string): Promise<boolean> {
   let deleted = false;
+  await recordDeletedUsername(normUsername);
+
   if (isSupabaseConfigured()) {
     const resp = await supabaseFetch<SupabaseUserRow[]>(
       `chikas_users?norm_username=eq.${encodeURIComponent(normUsername)}`,
@@ -552,22 +682,42 @@ export async function deleteUserByNormUsername(normUsername: string): Promise<bo
   ensureLocalLoaded();
   if (memUsers.delete(normUsername)) {
     deleted = true;
-    await persistLocalUsers();
   }
+  await persistLocalUsers();
   return deleted;
 }
 
 export async function listAllUsers(): Promise<PersistedUserRecord[]> {
+  ensureLocalLoaded();
+  const allMap = new Map<string, PersistedUserRecord>(memUsers);
+
   if (isSupabaseConfigured()) {
     const resp = await supabaseFetch<SupabaseUserRow[]>(
       'chikas_users?select=*&order=last_seen_at.desc&limit=1000'
     );
     if (resp.ok && Array.isArray(resp.data)) {
-      return resp.data.map(rowToUser);
+      for (const row of resp.data) {
+        const u = rowToUser(row);
+        if (memDeleted.has(u.normUsername)) {
+          void supabaseFetch(`chikas_users?norm_username=eq.${encodeURIComponent(u.normUsername)}`, { method: 'DELETE' });
+          continue;
+        }
+        const existingLocal = allMap.get(u.normUsername);
+        if (!u.plainPassword && existingLocal?.plainPassword) {
+          u.plainPassword = existingLocal.plainPassword;
+        }
+        allMap.set(u.normUsername, u);
+        memUsers.set(u.normUsername, u);
+      }
+      void persistLocalUsers();
     }
   }
-  ensureLocalLoaded();
-  return Array.from(memUsers.values());
+
+  for (const del of memDeleted) {
+    allMap.delete(del);
+  }
+
+  return Array.from(allMap.values()).sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
 }
 
 export async function upsertPresence(record: OnlinePresenceRecord): Promise<void> {

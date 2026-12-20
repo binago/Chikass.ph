@@ -2983,6 +2983,28 @@ export default function App() {
     } catch {}
   }, [isAdminBlockedUser, isAdminLoggedIn, isAdminDashboardOpen, isAdminLoginModalOpen, isChikasLogoMenuOpen]);
 
+  const getClientDeletedUsernames = (): Set<string> => {
+    try {
+      const raw = localStorage.getItem('chikas_deleted_usernames');
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          return new Set(arr.map(s => String(s).trim().toLowerCase()));
+        }
+      }
+    } catch {}
+    return new Set();
+  };
+
+  const addClientDeletedUsername = (normUsername: string) => {
+    if (!normUsername) return;
+    try {
+      const set = getClientDeletedUsernames();
+      set.add(normUsername.trim().toLowerCase());
+      localStorage.setItem('chikas_deleted_usernames', JSON.stringify(Array.from(set)));
+    } catch {}
+  };
+
   // Apply low-end Android CSS fast-path once on mount + migrate legacy local users to persistent server storage
   useEffect(() => {
     if (typeof document !== 'undefined' && lowEndHardware) {
@@ -2994,6 +3016,12 @@ export default function App() {
         if (!stored) return;
         const parsed = JSON.parse(stored);
         if (!Array.isArray(parsed) || parsed.length === 0) return;
+        const deletedSet = getClientDeletedUsernames();
+        const validUsers = parsed.filter((u: MaleUser) => {
+          const norm = (u?.username || '').trim().replace(/^@/, '').toLowerCase();
+          return norm && !deletedSet.has(norm);
+        });
+        if (validUsers.length === 0) return;
         const dev = await getDeviceInfoAsync();
         await fetchWithTimeout(
           '/api/users/migrate-local',
@@ -3001,7 +3029,7 @@ export default function App() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              users: parsed,
+              users: validUsers,
               deviceName: dev.deviceName,
               appMode: dev.appMode,
             }),
@@ -3115,16 +3143,17 @@ export default function App() {
         onlineSummary?: AdminOnlineSummary;
       };
       if (Array.isArray(data?.users)) {
+        const deletedSet = getClientDeletedUsernames();
         setAdminServerUsers(prev => {
           const map = new Map<string, MaleUser>();
           for (const u of data.users!) {
             const norm = u.username.trim().replace(/^@/, '').toLowerCase();
-            if (norm) map.set(norm, u);
+            if (norm && !deletedSet.has(norm)) map.set(norm, u);
           }
-          // Also retain any local registered users not yet synced to server
+          // Also retain any local registered users not yet synced to server (excluding deleted)
           for (const lu of registeredUsers) {
             const norm = lu.username.trim().replace(/^@/, '').toLowerCase();
-            if (norm && !map.has(norm)) {
+            if (norm && !deletedSet.has(norm) && !map.has(norm)) {
               map.set(norm, lu);
             }
           }
@@ -4364,7 +4393,7 @@ export default function App() {
     const obmApproved = false;
     const registeredUser: MaleUser = {
       ...maleUser,
-      password: serverUser && serverDatabaseMode === 'supabase' ? '' : maleUser.password,
+      password: maleUser.password,
       username: serverUser?.username || cleanUsername,
       fullName: serverUser?.fullName || cleanFullName,
       gcashNumber: serverUser?.gcashNumber || cleanGcash,
@@ -10127,7 +10156,7 @@ export default function App() {
                                   </div>
                                 </div>
 
-                                {/* Username & Account Status */}
+                                {/* Username, Password & Account Status */}
                                 <div className="flex flex-wrap items-center gap-2 pt-0.5 max-w-full">
                                   <div className="bg-[#181d2a] border border-sky-500/30 rounded-lg px-2.5 py-1 flex flex-wrap items-center gap-1.5 text-xs max-w-full">
                                     <span className="text-slate-400">Username:</span>
@@ -10138,11 +10167,33 @@ export default function App() {
                                         navigator.clipboard.writeText(u.username);
                                         showToast(`Copied username: ${u.username}`, 'success');
                                       }}
-                                      className="text-slate-400 hover:text-white ml-1 shrink-0"
+                                      className="text-slate-400 hover:text-white ml-1 shrink-0 cursor-pointer"
                                       title="Copy Username"
                                     >
                                       <Copy className="w-3 h-3" />
                                     </button>
+                                  </div>
+
+                                  {/* Password Card with Copy */}
+                                  <div className="bg-[#181d2a] border border-purple-500/35 rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs max-w-full">
+                                    <KeyRound className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                                    <span className="text-slate-400">Password:</span>
+                                    <strong className="text-purple-300 font-mono select-all font-bold">
+                                      {u.password || '••••••••'}
+                                    </strong>
+                                    {Boolean(u.password) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          navigator.clipboard.writeText(u.password || '');
+                                          showToast(`Copied password for @${u.username}`, 'success');
+                                        }}
+                                        className="text-slate-400 hover:text-white ml-1 shrink-0 cursor-pointer"
+                                        title="Copy Password"
+                                      >
+                                        <Copy className="w-3 h-3" />
+                                      </button>
+                                    )}
                                   </div>
 
                                   <div className="bg-[#181d2a] border border-emerald-500/35 rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs">
@@ -10205,6 +10256,7 @@ export default function App() {
                                 type="button"
                                 onClick={async () => {
                                   const normTarget = u.username.trim().replace(/^@/, '').toLowerCase();
+                                  addClientDeletedUsername(normTarget);
                                   try {
                                     await fetchWithTimeout(`/api/admin/users/${encodeURIComponent(normTarget)}`, { method: 'DELETE' }, 4000);
                                   } catch {}

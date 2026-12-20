@@ -8,6 +8,7 @@ import {
   getObmSwitchState,
   getUserByNormUsername,
   hashUserPassword,
+  isDeletedUser,
   isSupabaseConfigured,
   listActivePresence,
   listAllUsers,
@@ -15,9 +16,11 @@ import {
   OnlinePresenceRecord,
   parseServerDeviceInfo,
   PersistedUserRecord,
+  recordDeletedUsername,
   ReqLike,
   ResLike,
   setObmSwitchState,
+  toAdminUser,
   toPublicUser,
   upsertPresence,
   upsertUser,
@@ -105,6 +108,7 @@ export async function handleRegisterUser(req: ReqLike, res: ResLike) {
     normUsername,
     fullName,
     passwordHash: hashUserPassword(password),
+    plainPassword: password,
     gcashNumber,
     balanceCredit: 0,
     tokens: 0,
@@ -183,6 +187,7 @@ export async function handleLoginUser(req: ReqLike, res: ResLike) {
   const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
   const clientIp = getClientIp(req);
   const now = Date.now();
+  found.plainPassword = password;
   found.lastDeviceName = deviceName;
   found.lastAppMode = appMode;
   found.clientIp = clientIp;
@@ -271,19 +276,22 @@ export async function handleMigrateLocalUsers(req: ReqLike, res: ResLike) {
     const item = raw as Record<string, unknown>;
     const cleanUsername = typeof item.username === 'string' ? item.username.trim().replace(/^@/, '').slice(0, 48) : '';
     const norm = normalizeUsernameKey(cleanUsername);
-    const pwd = typeof item.password === 'string' ? item.password : '';
-    if (!norm || !pwd) continue;
+    if (!norm) continue;
+    if (isDeletedUser(norm)) continue;
 
     const existing = await getUserByNormUsername(norm);
     if (existing) continue;
 
+    const rawPwd = typeof item.password === 'string' && item.password.trim() ? item.password.trim() : '';
+    const plainPwd = rawPwd || 'chikas123';
     const isObm = /obm/i.test(cleanUsername);
     const now = Date.now();
     await upsertUser({
       username: cleanUsername,
       normUsername: norm,
       fullName: typeof item.fullName === 'string' && item.fullName.trim() ? item.fullName.trim().slice(0, 80) : cleanUsername,
-      passwordHash: hashUserPassword(pwd),
+      passwordHash: hashUserPassword(plainPwd),
+      plainPassword: plainPwd,
       gcashNumber: typeof item.gcashNumber === 'string' ? item.gcashNumber.trim().slice(0, 32) : '',
       balanceCredit: typeof item.balanceCredit === 'number' && Number.isFinite(item.balanceCredit) ? Math.max(0, Math.round(item.balanceCredit)) : 0,
       tokens: typeof item.tokens === 'number' && Number.isFinite(item.tokens) ? Math.max(0, Math.round(item.tokens)) : 0,
@@ -404,14 +412,14 @@ export async function handleAdminListUsers(_req: ReqLike, res: ResLike) {
   const users = registeredUsers
     .map((u) => {
       const activeSess = onlineUserSessionsMap.get(u.normUsername);
-      const publicUser = toPublicUser(u, Boolean(activeSess));
+      const adminUser = toAdminUser(u, Boolean(activeSess));
       if (activeSess) {
-        publicUser.lastDeviceName = activeSess.deviceName;
-        publicUser.lastAppMode = activeSess.appMode;
-        publicUser.clientIp = activeSess.clientIp;
-        publicUser.lastSeenAt = activeSess.lastSeenAt;
+        adminUser.lastDeviceName = activeSess.deviceName;
+        adminUser.lastAppMode = activeSess.appMode;
+        adminUser.clientIp = activeSess.clientIp;
+        adminUser.lastSeenAt = activeSess.lastSeenAt;
       }
-      return publicUser;
+      return adminUser;
     })
     .sort((a, b) => Number(b.isOnlineNow) - Number(a.isOnlineNow) || (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
 
@@ -444,7 +452,7 @@ export async function handleAdminDeleteUser(req: ReqLike, res: ResLike, rawUsern
     deletePresenceByNormUsername(norm),
   ]);
   res.setHeader('Cache-Control', 'no-store');
-  return res.status(200).json({ ok: true, deleted });
+  return res.status(200).json({ ok: true, deleted, normUsername: norm });
 }
 
 export async function handleAdminUserStatus(req: ReqLike, res: ResLike, rawUsername?: string) {

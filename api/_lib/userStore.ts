@@ -416,7 +416,7 @@ function ensureLocalLoaded() {
     }
   } catch {}
   if (!globalThis._chikasMemSwitch) {
-    globalThis._chikasMemSwitch = { obmModelsOnline: true, updatedAt: Date.now() };
+    globalThis._chikasMemSwitch = { obmModelsOnline: false, updatedAt: Date.now() };
   }
 }
 

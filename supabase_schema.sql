@@ -46,3 +46,10 @@ ON CONFLICT (key) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_chikas_users_last_seen ON public.chikas_users (last_seen_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chikas_presence_last_seen ON public.chikas_presence (last_seen_at DESC);
+
+-- Security Hardening: Enable Row Level Security (RLS) with no public policies.
+-- Only backend /api/* routes using SUPABASE_SERVICE_ROLE_KEY (or sb_secret_ key) can read/write these tables.
+ALTER TABLE public.chikas_users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.chikas_presence ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.chikas_settings ENABLE ROW LEVEL SECURITY;
+

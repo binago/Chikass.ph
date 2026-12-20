@@ -226,7 +226,12 @@ async function startServer() {
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
-  app.use('/uploads', express.static(uploadsDir, { maxAge: '1h' }));
+  app.use('/uploads', (req, res, next) => {
+    if (/\.(json|tmp)(\?|$)/i.test(req.path)) {
+      return res.status(404).end();
+    }
+    next();
+  }, express.static(uploadsDir, { maxAge: '1h' }));
 
   const appConfigFile = path.join(uploadsDir, 'app-file-info.json');
 

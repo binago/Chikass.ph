@@ -176,20 +176,20 @@ export function toPublicUser(u: PersistedUserRecord, isOnlineNow = false) {
 // =========================================================================
 // SUPABASE CONFIG DETECTION (Serverless Vercel + Express)
 // =========================================================================
+const DEFAULT_SUPABASE_URL = 'https://wztowakreetdgtyljubr.supabase.co';
+
 function getSupabaseConfig(): { url: string; key: string } | null {
   const url = (
     process.env.SUPABASE_URL ||
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    process.env.VITE_SUPABASE_URL ||
-    ''
+    DEFAULT_SUPABASE_URL
   ).trim().replace(/\/+$/, '');
   const key = (
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.SUPABASE_SECRET_KEY ||
     process.env.SUPABASE_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
     process.env.SUPABASE_ANON_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
     ''
   ).trim();
   if (!url || !key) return null;
@@ -208,7 +208,9 @@ async function supabaseFetch<T = unknown>(
   if (!cfg) return { ok: false, status: 0, data: null };
   const headers = new Headers(init.headers);
   headers.set('apikey', cfg.key);
-  headers.set('Authorization', `Bearer ${cfg.key}`);
+  if (cfg.key.startsWith('eyJ')) {
+    headers.set('Authorization', `Bearer ${cfg.key}`);
+  }
   if (!headers.has('Accept')) headers.set('Accept', 'application/json');
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');

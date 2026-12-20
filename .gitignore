@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+uploads/users.json*
+uploads/obm-switch.json*
+

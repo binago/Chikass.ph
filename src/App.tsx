@@ -2933,25 +2933,25 @@ export default function App() {
             } catch {}
           }
         }
-        // Strict rule: System NEVER auto-approves an OBM user if userFound is false or missing.
-        // Approval requires explicit Admin record confirmation (userFound === true && isObmApproved === true && !isAccountDisabled).
+        // Polling sync: only update if server explicitly has different status and it matches persisted backend state
+        const serverApproved = isObmAccount
+          ? Boolean(data.userFound === true && data.isObmApproved === true && !data.isAccountDisabled)
+          : undefined;
         const currentApproved = Boolean(
           maleUser.isObmApproved === true &&
           maleUser.hasVipPass === true &&
           !maleUser.isAccountDisabled
         );
-        const serverApproved = isObmAccount
-          ? Boolean(data.userFound === true && data.isObmApproved === true && !data.isAccountDisabled)
-          : undefined;
         const hasApprovalDiff =
           maleUser.isRegistered &&
           isObmAccount &&
+          data.userFound === true &&
           typeof serverApproved === 'boolean' &&
           serverApproved !== currentApproved;
         const serverDisabled =
           data.userFound === true && typeof data.isAccountDisabled === 'boolean'
             ? data.isAccountDisabled
-            : (isObmAccount ? true : Boolean(maleUser.isAccountDisabled));
+            : Boolean(maleUser.isAccountDisabled);
         const hasDisabledDiff =
           maleUser.isRegistered &&
           data.userFound === true &&
@@ -2987,7 +2987,7 @@ export default function App() {
                 localStorage.removeItem('chikas_vip_expires_at');
               }
             } catch {}
-            if (activeApproved && !currentApproved && data.userFound === true) {
+            if (activeApproved && !currentApproved) {
               showToast('Na-approve na ng Admin ang iyong OBM account! Bukas na ang libreng panonood.', 'success');
             }
           }
@@ -2996,7 +2996,7 @@ export default function App() {
             setActiveVideo(null);
             setIsVideoCallModalOpen(false);
             stopModelLiveStream();
-            if (hasDisabledDiff && nextDisabled && !(isObmAccount && nextApproved === false)) {
+            if (hasDisabledDiff && nextDisabled) {
               showToast('Naka-OFF ang iyong account sa Admin Dashboard.', 'error');
             }
           }

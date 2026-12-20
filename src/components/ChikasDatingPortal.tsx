@@ -68,6 +68,7 @@ interface ChikasDatingPortalProps {
   hasAvailVideoCall: boolean;
   isPreviewModeFromAdmin: boolean;
   isAdminLoggedIn?: boolean;
+  isModelsOffline?: boolean;
   onBackToAdminOrMain?: () => void;
   onOpenCashIn: (presetAmount?: number) => void;
   onOpenBuyTokens: () => void;
@@ -251,6 +252,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
   hasAvailVideoCall,
   isPreviewModeFromAdmin,
   isAdminLoggedIn,
+  isModelsOffline = false,
   onBackToAdminOrMain,
   onOpenCashIn,
   onOpenBuyTokens,
@@ -479,7 +481,17 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
     ? filteredCandidates.findIndex(m => m.id === activeRoomModel.id)
     : -1;
 
+  useEffect(() => {
+    if (isModelsOffline && activeRoomModel) {
+      setActiveRoomModel(null);
+    }
+  }, [isModelsOffline, activeRoomModel]);
+
   const openVerifiedRoom = useCallback((model: DatingModelSource) => {
+    if (isModelsOffline) {
+      onToast('Naka-offline muna ang live ng mga models (kita ang mga picture pero hindi mabubuksan ang live).', 'error');
+      return;
+    }
     if (blockedUnsafeIds[model.id]) return;
     consecutiveVerifyErrorsRef.current = 0;
     if (moderationUnavailable) {
@@ -490,7 +502,7 @@ export const ChikasDatingPortal: React.FC<ChikasDatingPortalProps> = ({
       setShieldNotice(`Safety Shield: Verifying ${model.stageName}'s live stream...`);
     }
     setActiveRoomModel(model);
-  }, [blockedUnsafeIds, moderationUnavailable]);
+  }, [isModelsOffline, blockedUnsafeIds, moderationUnavailable, onToast]);
 
   const autoSwitchToSafeModel = useCallback(
     (unsafeModel: DatingModelSource, reason: string) => {

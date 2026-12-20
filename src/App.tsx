@@ -2920,6 +2920,10 @@ export default function App() {
       } catch {}
     };
     void migrateLocalUsers();
+    window.addEventListener('online', migrateLocalUsers);
+    return () => {
+      window.removeEventListener('online', migrateLocalUsers);
+    };
   }, [lowEndHardware]);
 
   // Live Online Presence Heartbeat (tracks online user count + phone/device model for Admin Dashboard)
@@ -4223,7 +4227,8 @@ export default function App() {
 
     const dev = await getDeviceInfoAsync();
     let serverUser: Partial<MaleUser> | null = null;
-    let serverDuplicateMsg = '';
+    let serverDatabaseMode: string = 'local';
+    let serverErrorMsg = '';
 
     try {
       const resp = await fetchWithTimeout(
@@ -4242,18 +4247,25 @@ export default function App() {
             sessionId: clientSessionIdRef.current,
           }),
         },
-        6000
+        10000
       );
-      const data = (await resp.json().catch(() => ({}))) as { user?: Partial<MaleUser>; error?: string };
+      const data = (await resp.json().catch(() => ({}))) as {
+        user?: Partial<MaleUser>;
+        error?: string;
+        databaseMode?: string;
+      };
       if (resp.status === 409) {
-        serverDuplicateMsg = data.error || `Username @${cleanUsername} is already registered! Click "Already have an account? Log In here" below.`;
+        serverErrorMsg = data.error || `Username @${cleanUsername} is already registered! Click "Already have an account? Log In here" below.`;
       } else if (resp.ok && data.user) {
         serverUser = data.user;
+        serverDatabaseMode = data.databaseMode || 'local';
+      } else if (resp.status >= 400) {
+        serverErrorMsg = data.error || 'Server error while saving your account. Please try again.';
       }
     } catch {}
 
-    if (serverDuplicateMsg) {
-      setAuthError(serverDuplicateMsg);
+    if (serverErrorMsg) {
+      setAuthError(serverErrorMsg);
       return;
     }
 
@@ -4270,7 +4282,7 @@ export default function App() {
     const isObmAccount = /obm/i.test(cleanUsername);
     const registeredUser: MaleUser = {
       ...maleUser,
-      password: serverUser ? '' : maleUser.password,
+      password: serverUser && serverDatabaseMode === 'supabase' ? '' : maleUser.password,
       username: serverUser?.username || cleanUsername,
       fullName: serverUser?.fullName || cleanFullName,
       gcashNumber: serverUser?.gcashNumber || cleanGcash,
@@ -4456,7 +4468,7 @@ export default function App() {
               sessionId: clientSessionIdRef.current,
             }),
           },
-          6000
+          10000
         );
         const data = (await resp.json().catch(() => ({}))) as {
           user?: Partial<MaleUser>;
@@ -4486,6 +4498,8 @@ export default function App() {
           serverAuthFailedMsg = data.error || 'Incorrect password for this account! Please check your password.';
         } else if (resp.status === 404 || data.notFound) {
           serverNotFound = true;
+        } else if (resp.status >= 400) {
+          serverAuthFailedMsg = data.error || `Login service error (${resp.status}). Please try again.`;
         }
       } catch {
         serverNotFound = true;
@@ -4949,6 +4963,7 @@ export default function App() {
               hasAvailVideoCall={hasFullFreeWatchAccess || isAdminLoggedIn}
               isPreviewModeFromAdmin={isChikasDatingOpen && !isChikasDatingStandalone}
               isAdminLoggedIn={isAdminLoggedIn}
+              isModelsOffline={isObmOfflineMode}
               onBackToAdminOrMain={() => {
                 if (isChikasDatingOpen && !isChikasDatingStandalone) {
                   setIsChikasDatingOpen(false);

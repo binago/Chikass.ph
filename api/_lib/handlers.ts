@@ -22,7 +22,7 @@ import {
   upsertPresence,
   upsertUser,
   verifyUserPassword,
-} from './userStore.ts';
+} from './userStore.js';
 
 function parseBody(req: ReqLike): Record<string, unknown> {
   if (req.body && typeof req.body === 'object') {
@@ -131,6 +131,7 @@ export async function handleRegisterUser(req: ReqLike, res: ResLike) {
     ok: true,
     user: toPublicUser(saved, true),
     obmModelsOnline: switchState.obmModelsOnline,
+    databaseMode: isSupabaseConfigured() ? 'supabase' : 'local',
   });
 }
 
@@ -198,6 +199,7 @@ export async function handleLoginUser(req: ReqLike, res: ResLike) {
     ok: true,
     user: toPublicUser(saved, true),
     obmModelsOnline: switchState.obmModelsOnline,
+    databaseMode: isSupabaseConfigured() ? 'supabase' : 'local',
   });
 }
 

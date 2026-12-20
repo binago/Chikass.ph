@@ -1,5 +1,5 @@
-import { handleAdminDeleteUser } from '../../_lib/handlers.ts';
-import type { ReqLike, ResLike } from '../../_lib/userStore.ts';
+import { handleAdminDeleteUser } from '../../_lib/handlers.js';
+import type { ReqLike, ResLike } from '../../_lib/userStore.js';
 
 export default async function handler(req: ReqLike, res: ResLike) {
   if (req.method !== 'DELETE') {

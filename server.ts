@@ -21,8 +21,8 @@ import {
   handlePresenceOffline,
   handleRegisterUser,
   handleSyncUser,
-} from './api/_lib/handlers.ts';
-import type { ReqLike, ResLike } from './api/_lib/userStore.ts';
+} from './api/_lib/handlers.js';
+import type { ReqLike, ResLike } from './api/_lib/userStore.js';
 
 let globalCrashGuardsInstalled = false;
 function installServerCrashGuards() {

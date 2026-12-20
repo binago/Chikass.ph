@@ -534,7 +534,7 @@ export const NetflixHeroBillboard: React.FC<NetflixHeroBillboardProps> = React.m
                 ? 'Naka-offline muna ang live stream ng model na ito ngayon.'
                 : activeFeature.isPrivate
                 ? 'Exclusive VIP Private Solo Room • Book 15 Mins (₱150) or 1 Hour (₱500) + 1-Day Free Live Pass.'
-                : 'Streaming live with interactive audience chat, live audio & instant token gifting across CHIKAS.PH.'}
+                : 'Streaming live in HD with live audio & instant token gifting across CHIKAS.PH.'}
             </p>
 
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold theme-muted">
@@ -730,7 +730,7 @@ export const NetflixBentoStage: React.FC<NetflixBentoStageProps> = React.memo(({
             15 Mins (₱150) or 1 Hour Private Solo (₱500)
           </h3>
           <p className="theme-muted text-xs leading-relaxed">
-            Instant 1-Day Free Live across all live &amp; private models with full audio + live chat.
+            Instant 1-Day Free Live across all live &amp; private models with full HD live video &amp; audio.
           </p>
         </div>
         <button

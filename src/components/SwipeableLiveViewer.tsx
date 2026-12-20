@@ -13,7 +13,6 @@ import {
   Lock,
   Maximize,
   Maximize2,
-  MessageSquare,
   Minimize,
   Minimize2,
   Plus,
@@ -25,7 +24,6 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { HlsLivePlayer } from './HlsLivePlayer';
-import { LiveStreamChat } from './LiveStreamChat';
 
 export interface SwipeLiveVideoItem {
   id: string;
@@ -96,10 +94,10 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
   onCloseGiftDrawer,
   onSendTokens,
   onShare,
-  chatName,
-  chatRole,
-  isAuthenticated,
-  latestGiftEvent,
+  chatName: _chatName,
+  chatRole: _chatRole,
+  isAuthenticated: _isAuthenticated,
+  latestGiftEvent: _latestGiftEvent,
   freePreviewSecondsLeft = null,
   onOpenAvailModal,
 }) => {
@@ -111,7 +109,6 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
   const [videoZoom, setVideoZoom] = useState<number>(1);
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState<boolean>(false);
   const [isCleanView, setIsCleanView] = useState<boolean>(false);
-  const [showChatOverlay, setShowChatOverlay] = useState<boolean>(true);
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
   // Swipe gesture state
@@ -935,18 +932,6 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowChatOverlay((v) => !v)}
-                    className={`h-8 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors shrink-0 ${
-                      showChatOverlay ? 'text-cyan-300 bg-cyan-500/15 border border-cyan-400/35' : 'text-white/75 bg-white/10 hover:text-white'
-                    }`}
-                    title={showChatOverlay ? 'Hide Chat' : 'Show Chat'}
-                    aria-label={showChatOverlay ? 'Hide Chat' : 'Show Chat'}
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    <span>{showChatOverlay ? 'Hide Chat' : 'Chat'}</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setIsCleanView(true)}
                     className="h-8 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                     title="Hide overlays para kitang-kita ang model"
@@ -1021,7 +1006,7 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
               )}
             </div>
 
-            {/* 3. BOTTOM ACTION STRIP, GIFT DRAWER & LIVE CHAT DOCK (Strictly BELOW video — ZERO model overlap) */}
+            {/* 3. BOTTOM ACTION STRIP & GIFT DRAWER (Strictly BELOW video — ZERO model overlap) */}
             <div data-no-swipe="true" className="shrink-0 z-20 w-full bg-[#0b0e16] border-t border-white/10">
               {/* Pop-Out Gift Tokens Drawer (Docked Above Action Strip When Open) */}
               {isGiftDrawerOpen && (
@@ -1071,7 +1056,7 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
               )}
 
               {/* Dedicated Model Action Row (Prev / Next / Like / Gift / Share) */}
-              <div className="px-2.5 sm:px-4 py-1.5 flex items-center justify-between gap-1.5 border-b border-white/10 overflow-x-auto scrollbar-none">
+              <div className="px-2.5 sm:px-4 py-2 flex items-center justify-between gap-1.5 overflow-x-auto scrollbar-none">
                 <div className="flex items-center gap-1.5 shrink-0">
                   {hasMultiple && (
                     <>
@@ -1137,28 +1122,6 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                   </button>
                 </div>
               </div>
-
-              {/* Real-Time Docked Live Chat */}
-              {showChatOverlay && (
-                <LiveStreamChat
-                  roomName={activeVideo.creator}
-                  currentUserName={chatName}
-                  currentUserRole={chatRole}
-                  isAuthenticated={isAuthenticated}
-                  variant="tiktok-overlay"
-                  latestGiftEvent={latestGiftEvent}
-                  actionBarExtra={
-                    <button
-                      type="button"
-                      onClick={onToggleGiftDrawer}
-                      className="h-9 px-3 rounded-full bg-gradient-to-r from-amber-500 to-yellow-400 hover:opacity-95 text-black font-black text-xs flex items-center gap-1 shadow-xl shrink-0 cursor-pointer"
-                    >
-                      <Gift className="w-3.5 h-3.5" />
-                      <span className="hidden xs:inline">Gift</span>
-                    </button>
-                  }
-                />
-              )}
             </div>
           </>
         )}

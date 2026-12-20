@@ -87,7 +87,7 @@ interface PendingGcashPayment {
 
 interface AdminNotificationItem {
   id: string;
-  category: 'model_withdrawal' | 'model_register' | 'user_cashin' | 'promoter';
+  category: 'model_withdrawal' | 'model_register' | 'user_cashin' | 'promoter' | 'obm_approval';
   title: string;
   message: string;
   amount?: number;
@@ -217,6 +217,7 @@ interface MaleUser {
   hasVipPass?: boolean;
   vipExpiresAt?: number;
   isObm?: boolean;
+  isObmApproved?: boolean;
   lastDeviceName?: string;
   lastAppMode?: 'Android App' | 'Mobile Web' | 'Desktop Web';
   clientIp?: string;
@@ -557,7 +558,6 @@ const compareModelsPinayOnlineFirst = (a: ModelAccount, b: ModelAccount): number
   return (b.viewersCount || 0) - (a.viewersCount || 0);
 };
 
-const FREE_WATCH_LIMIT_SECONDS = 15;
 const ONE_DAY_VIP_MS = 24 * 60 * 60 * 1000;
 
 const isRestrictedAdminUsername = (rawUsername?: string | null): boolean => {
@@ -607,18 +607,6 @@ export default function App() {
     } catch {
       return false;
     }
-  });
-  const [freePreviewSecondsLeft, setFreePreviewSecondsLeft] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('chikas_free_preview_seconds');
-      if (saved !== null) {
-        const parsed = parseInt(saved, 10);
-        if (!Number.isNaN(parsed)) {
-          return Math.max(0, Math.min(FREE_WATCH_LIMIT_SECONDS, parsed));
-        }
-      }
-    } catch {}
-    return FREE_WATCH_LIMIT_SECONDS;
   });
   const [isPreviewLockedModalOpen, setIsPreviewLockedModalOpen] = useState(false);
   const [lockedTargetModel, setLockedTargetModel] = useState<ModelAccount | null>(null);
@@ -682,8 +670,6 @@ export default function App() {
   const [isUserRegisterModalOpen, setIsUserRegisterModalOpen] = useState(false);
   const [isModelRegisterModalOpen, setIsModelRegisterModalOpen] = useState(false);
   const [isModelDashboardOpen, setIsModelDashboardOpen] = useState(false);
-  const [isModelChatDrawerOpen, setIsModelChatDrawerOpen] = useState(false);
-  const [modelChatMessageCount, setModelChatMessageCount] = useState(0);
   const [isBuyTokensModalOpen, setIsBuyTokensModalOpen] = useState(false);
   const [isGiftDrawerOpen, setIsGiftDrawerOpen] = useState(false);
   const [privatePlayerSize, setPrivatePlayerSize] = useState<'small' | 'medium' | 'full'>('medium');
@@ -732,8 +718,16 @@ export default function App() {
   });
   const isAdminBlockedUser = Boolean(maleUser.isRegistered && isRestrictedAdminUsername(maleUser.username));
   const isObmAccount = Boolean(/obm/i.test(maleUser.username || ''));
-  const isObmFreeUser = Boolean(maleUser.isRegistered && isObmAccount);
-  const hasFullFreeWatchAccess = Boolean(hasAvailVideoCall || isObmFreeUser);
+  const isObmApproved = Boolean(
+    !isObmAccount ||
+    (
+      (maleUser.isObmApproved !== undefined ? maleUser.isObmApproved : Boolean(maleUser.hasVipPass)) &&
+      !maleUser.isAccountDisabled
+    )
+  );
+  const isObmPendingApproval = Boolean(maleUser.isRegistered && isObmAccount && !isObmApproved);
+  const isObmFreeUser = Boolean(maleUser.isRegistered && isObmAccount && isObmApproved && !maleUser.isAccountDisabled);
+  const hasFullFreeWatchAccess = isObmAccount ? isObmFreeUser : Boolean(maleUser.isRegistered && hasAvailVideoCall);
   const [obmModelsOnline, setObmModelsOnline] = useState<boolean>(() => {
     try {
       return localStorage.getItem('chikas_obm_models_online') !== 'false';
@@ -747,6 +741,7 @@ export default function App() {
     !loggedInModelId &&
     (
       isAccountDisabled ||
+      isObmPendingApproval ||
       !obmModelsOnline
     )
   );
@@ -806,13 +801,36 @@ export default function App() {
   });
 
 
+  // Deleted Model IDs State (Persisted in localStorage so deleted built-in models stay deleted)
+  const [deletedModelIds, setDeletedModelIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('chikas_deleted_model_ids');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
   // Models State (Persisted in localStorage)
   const [modelsList, setModelsList] = useState<ModelAccount[]>(() => {
+    let deletedSet = new Set<string>();
+    try {
+      const savedDeleted = localStorage.getItem('chikas_deleted_model_ids');
+      if (savedDeleted) {
+        const parsedDeleted = JSON.parse(savedDeleted);
+        if (Array.isArray(parsedDeleted)) {
+          deletedSet = new Set(parsedDeleted);
+        }
+      }
+    } catch {}
+
     try {
       const saved = localStorage.getItem('chikas_models_list');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           const normalizeSavedModel = (m: ModelAccount): ModelAccount => ({
             ...m,
             country: m.country || 'Philippines',
@@ -820,61 +838,65 @@ export default function App() {
             tags: Array.isArray(m.tags) && m.tags.length > 0 ? m.tags : ['pinay', 'live'],
             profilePic: m.profilePic || m.liveScanPic || MODEL_ONLINE_PROMO_PIC
           });
-          const migrated = parsed.map(normalizeSavedModel).map((m: ModelAccount) => {
-            if (m.id === 'm1') {
+          const migrated = parsed
+            .filter((m: ModelAccount) => !deletedSet.has(m.id))
+            .map(normalizeSavedModel)
+            .map((m: ModelAccount) => {
+              if (m.id === 'm1') {
+                return {
+                  ...m,
+                  stageName: m.stageName === 'Alexia Cruz Official' ? 'Mitz Chesca' : m.stageName,
+                  realName: m.realName === 'Alexia Cruz' ? 'Mitz Chesca' : m.realName,
+                  isOnline: true,
+                  profilePic: m.profilePic || MODEL_ONLINE_PROMO_PIC
+                };
+              }
+              if (m.id === 'm2') {
+                return {
+                  ...m,
+                  stageName: m.stageName === 'Samantha Live' ? 'Dina bay' : m.stageName,
+                  realName: m.realName === 'Samantha Santos' ? 'Dina bay' : m.realName,
+                  isOnline: true,
+                  profilePic: (!m.profilePic || m.profilePic === MODEL_ONLINE_PROMO_PIC) ? DINA_BAY_PIC : m.profilePic
+                };
+              }
+              if (m.id === 'm3') {
+                return {
+                  ...m,
+                  stageName: m.stageName === 'Khea Dance Club' ? 'Lorenza Punzalan' : m.stageName,
+                  realName: m.realName === 'Khea Reyes' ? 'Lorenza Punzalan' : m.realName,
+                  isOnline: true,
+                  profilePic: (!m.profilePic || m.profilePic === MODEL_ONLINE_PROMO_PIC) ? LORENZA_PUNZALAN_PIC : m.profilePic
+                };
+              }
+              if (m.id === 'm4') {
+                return {
+                  ...m,
+                  isOnline: true,
+                  profilePic: m.profilePic || JENNA_MENDOZA_PIC
+                };
+              }
+              if (m.id === 'm5') {
+                return {
+                  ...m,
+                  isOnline: true,
+                  profilePic: m.profilePic || MIYA_MAEDA_PIC
+                };
+              }
+              if (m.id === 'm6') {
+                return {
+                  ...m,
+                  isOnline: true,
+                  profilePic: m.profilePic || JUANNA_MEL_ABUYAN_PIC
+                };
+              }
               return {
                 ...m,
-                stageName: m.stageName === 'Alexia Cruz Official' ? 'Mitz Chesca' : m.stageName,
-                realName: m.realName === 'Alexia Cruz' ? 'Mitz Chesca' : m.realName,
-                isOnline: true,
-                profilePic: m.profilePic || MODEL_ONLINE_PROMO_PIC
+                profilePic: m.profilePic || m.liveScanPic || MODEL_ONLINE_PROMO_PIC
               };
-            }
-            if (m.id === 'm2') {
-              return {
-                ...m,
-                stageName: m.stageName === 'Samantha Live' ? 'Dina bay' : m.stageName,
-                realName: m.realName === 'Samantha Santos' ? 'Dina bay' : m.realName,
-                isOnline: true,
-                profilePic: (!m.profilePic || m.profilePic === MODEL_ONLINE_PROMO_PIC) ? DINA_BAY_PIC : m.profilePic
-              };
-            }
-            if (m.id === 'm3') {
-              return {
-                ...m,
-                stageName: m.stageName === 'Khea Dance Club' ? 'Lorenza Punzalan' : m.stageName,
-                realName: m.realName === 'Khea Reyes' ? 'Lorenza Punzalan' : m.realName,
-                isOnline: true,
-                profilePic: (!m.profilePic || m.profilePic === MODEL_ONLINE_PROMO_PIC) ? LORENZA_PUNZALAN_PIC : m.profilePic
-              };
-            }
-            if (m.id === 'm4') {
-              return {
-                ...m,
-                isOnline: true,
-                profilePic: m.profilePic || JENNA_MENDOZA_PIC
-              };
-            }
-            if (m.id === 'm5') {
-              return {
-                ...m,
-                isOnline: true,
-                profilePic: m.profilePic || MIYA_MAEDA_PIC
-              };
-            }
-            if (m.id === 'm6') {
-              return {
-                ...m,
-                isOnline: true,
-                profilePic: m.profilePic || JUANNA_MEL_ABUYAN_PIC
-              };
-            }
-            return {
-              ...m,
-              profilePic: m.profilePic || m.liveScanPic || MODEL_ONLINE_PROMO_PIC
-            };
-          });
+            });
           for (const defaultId of ['m4', 'm5', 'm6', 'm7']) {
+            if (deletedSet.has(defaultId)) continue;
             const defaultModel = INITIAL_MODELS.find(im => im.id === defaultId);
             if (defaultModel && !migrated.some((m: ModelAccount) => m.id === defaultId)) {
               migrated.push(defaultModel);
@@ -884,9 +906,9 @@ export default function App() {
         }
       }
     } catch {}
-    return INITIAL_MODELS;
+    return INITIAL_MODELS.filter(m => !deletedSet.has(m.id));
   });
-  const [selectedModel, setSelectedModel] = useState<ModelAccount>(INITIAL_MODELS[0]);
+  const [selectedModel, setSelectedModel] = useState<ModelAccount>(() => modelsList[0] || INITIAL_MODELS[0]);
 
   // Simulated Live Models Count (starts at 1,000, rises every minute up to 4,000)
   const [simulatedLiveCount, setSimulatedLiveCount] = useState<number>(1000);
@@ -2828,9 +2850,18 @@ export default function App() {
 
   useEffect(() => {
     try {
+      localStorage.setItem('chikas_deleted_model_ids', JSON.stringify(deletedModelIds));
+    } catch {}
+  }, [deletedModelIds]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem('chikas_models_list', JSON.stringify(modelsList));
     } catch {}
-  }, [modelsList]);
+    if (modelsList.length > 0 && !modelsList.some(m => m.id === selectedModel.id)) {
+      setSelectedModel(modelsList[0]);
+    }
+  }, [modelsList, selectedModel.id]);
 
   useEffect(() => {
     try {
@@ -2852,45 +2883,7 @@ export default function App() {
     } catch {}
   }, [loggedInModelId]);
 
-  // Keep audience message count fresh when a Model is logged in (even outside Model Studio)
-  useEffect(() => {
-    if (!loggedInModelId || maleUser.isRegistered) {
-      setModelChatMessageCount(0);
-      return;
-    }
-    const modelAcc = modelsList.find((m) => m.id === loggedInModelId);
-    if (!modelAcc) return;
-    const cleanedRoomId =
-      modelAcc.stageName
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9_-]+/g, '-')
-        .replace(/^-+|-+$/g, '') || 'general';
-
-    let active = true;
-    const checkAudienceChatCount = async () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      try {
-        const res = await fetch(`/api/live-chat/${encodeURIComponent(cleanedRoomId)}`);
-        const ctype = (res.headers.get('content-type') || '').toLowerCase();
-        if (res.ok && ctype.includes('application/json')) {
-          const data = await res.json();
-          if (active && Array.isArray(data.messages)) {
-            setModelChatMessageCount(data.messages.length);
-          }
-        }
-      } catch {}
-    };
-
-    void checkAudienceChatCount();
-    const timer = window.setInterval(checkAudienceChatCount, 6000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [loggedInModelId, maleUser.isRegistered, modelsList]);
-
-  // Sync Admin OBM ON/OFF switch & user offline status with backend + cross-tab localStorage
+  // Sync Admin OBM ON/OFF switch, OBM approval status & user offline status with backend + cross-tab localStorage
   useEffect(() => {
     let active = true;
     const syncObmSwitch = async () => {
@@ -2899,7 +2892,11 @@ export default function App() {
         const uParam = maleUser.username ? `?username=${encodeURIComponent(maleUser.username)}` : '';
         const res = await fetchWithTimeout(`/api/obm-switch${uParam}`, { headers: { Accept: 'application/json' } }, 3000);
         if (!res.ok) return;
-        const data = await res.json() as { obmModelsOnline?: boolean; isAccountDisabled?: boolean };
+        const data = await res.json() as {
+          obmModelsOnline?: boolean;
+          isAccountDisabled?: boolean;
+          isObmApproved?: boolean;
+        };
         if (active && typeof data.obmModelsOnline === 'boolean') {
           const nextVal = data.obmModelsOnline;
           if (nextVal !== obmModelsOnline) {
@@ -2917,19 +2914,61 @@ export default function App() {
             } catch {}
           }
         }
-        if (active && typeof data.isAccountDisabled === 'boolean') {
-          if (data.isAccountDisabled !== Boolean(maleUser.isAccountDisabled)) {
-            setMaleUser(prev => {
-              const updated = { ...prev, isAccountDisabled: data.isAccountDisabled };
-              try {
-                localStorage.setItem('chikas_active_male_user', JSON.stringify(updated));
-              } catch {}
-              return updated;
-            });
-            if (data.isAccountDisabled) {
-              setActiveVideo(null);
-              setIsVideoCallModalOpen(false);
-              stopModelLiveStream();
+        const hasApprovalDiff =
+          maleUser.isRegistered &&
+          isObmAccount &&
+          typeof data.isObmApproved === 'boolean' &&
+          data.isObmApproved !== Boolean(maleUser.isObmApproved ?? maleUser.hasVipPass);
+        const hasDisabledDiff =
+          maleUser.isRegistered &&
+          typeof data.isAccountDisabled === 'boolean' &&
+          data.isAccountDisabled !== Boolean(maleUser.isAccountDisabled);
+
+        if (active && (hasApprovalDiff || hasDisabledDiff)) {
+          const nextDisabled =
+            typeof data.isAccountDisabled === 'boolean'
+              ? data.isAccountDisabled
+              : Boolean(maleUser.isAccountDisabled);
+          const nextApproved =
+            isObmAccount && typeof data.isObmApproved === 'boolean'
+              ? data.isObmApproved
+              : maleUser.isObmApproved;
+
+          setMaleUser(prev => {
+            const updated: MaleUser = {
+              ...prev,
+              isAccountDisabled: nextDisabled,
+              ...(isObmAccount && typeof nextApproved === 'boolean'
+                ? { isObmApproved: nextApproved, hasVipPass: nextApproved }
+                : {}),
+            };
+            try {
+              localStorage.setItem('chikas_active_male_user', JSON.stringify(updated));
+            } catch {}
+            return updated;
+          });
+
+          if (isObmAccount && typeof nextApproved === 'boolean') {
+            const activeApproved = nextApproved && !nextDisabled;
+            setHasAvailVideoCall(activeApproved);
+            try {
+              if (activeApproved) {
+                localStorage.setItem('chikas_vip_unlocked', 'true');
+              } else {
+                localStorage.removeItem('chikas_vip_unlocked');
+                localStorage.removeItem('chikas_vip_expires_at');
+              }
+            } catch {}
+            if (activeApproved && hasApprovalDiff) {
+              showToast('Na-approve na ng Admin ang iyong OBM account! Bukas na ang libreng panonood.', 'success');
+            }
+          }
+
+          if (nextDisabled || (isObmAccount && nextApproved === false)) {
+            setActiveVideo(null);
+            setIsVideoCallModalOpen(false);
+            stopModelLiveStream();
+            if (hasDisabledDiff && nextDisabled && !(isObmAccount && nextApproved === false)) {
               showToast('Naka-OFF ang iyong account sa Admin Dashboard.', 'error');
             }
           }
@@ -2950,7 +2989,7 @@ export default function App() {
       window.clearInterval(intervalId);
       window.removeEventListener('storage', onStorage);
     };
-  }, [obmModelsOnline, isObmAccount, maleUser.username, maleUser.isAccountDisabled]);
+  }, [obmModelsOnline, isObmAccount, maleUser.isRegistered, maleUser.username, maleUser.isAccountDisabled, maleUser.isObmApproved, maleUser.hasVipPass]);
 
   // Ensure restricted accounts (e.g. obm.nhess and OBM users) can never open or inherit the Admin Dashboard
   useEffect(() => {
@@ -3165,13 +3204,7 @@ export default function App() {
     );
   };
 
-  const isTrialLocked = !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn && freePreviewSecondsLeft <= 0;
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('chikas_free_preview_seconds', String(freePreviewSecondsLeft));
-    } catch {}
-  }, [freePreviewSecondsLeft]);
+  const isTrialLocked = Boolean(!hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn);
 
   useEffect(() => {
     try {
@@ -3187,7 +3220,7 @@ export default function App() {
     } catch {}
   }, [hasAvailVideoCall, vipExpiresAt]);
 
-  // Enforce 1-day (24-hour) Free Live expiration after user has availed (never expires for OBM free accounts)
+  // Enforce 1-day (24-hour) Free Live expiration after user has availed (never expires for approved OBM free accounts)
   useEffect(() => {
     if (!hasAvailVideoCall || !vipExpiresAt || loggedInModelId || isObmFreeUser) return;
     const remainingMs = vipExpiresAt - Date.now();
@@ -3212,47 +3245,15 @@ export default function App() {
     return () => window.clearTimeout(timeoutId);
   }, [hasAvailVideoCall, vipExpiresAt, loggedInModelId, isObmFreeUser]);
 
-  // 15-second free watch countdown: only active while watching a model before availing.
-  // Automatically closes the video at 0s and temporarily locks models until user avails.
-  useEffect(() => {
-    if (!isAgeVerified || hasFullFreeWatchAccess || loggedInModelId || isAdminLoggedIn || !activeVideo) return;
-
-    if (freePreviewSecondsLeft <= 0) {
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
-      }
+  const openModelStream = (video: VideoItem, preferredModel?: ModelAccount) => {
+    if (isObmPendingApproval) {
       setActiveVideo(null);
-      setIsGiftDrawerOpen(false);
-      setIsPreviewLockedModalOpen(true);
+      showToast(
+        '⏳ Pending Admin Approval: Hintayin munang i-approve ng Admin ang iyong OBM account bago makapanood ng live.',
+        'error'
+      );
       return;
     }
-
-    const interval = window.setInterval(() => {
-      setFreePreviewSecondsLeft((prev) => {
-        const next = Math.max(0, prev - 1);
-        try {
-          localStorage.setItem('chikas_free_preview_seconds', String(next));
-        } catch {}
-        if (next <= 0) {
-          if (document.fullscreenElement) {
-            document.exitFullscreen().catch(() => {});
-          }
-          setActiveVideo(null);
-          setIsGiftDrawerOpen(false);
-          setIsPreviewLockedModalOpen(true);
-          setToastNotice({
-            text: 'Natapos na ang 15s libreng panonood! Mag-avail sa model para ma-unlock at matanggal ang oras.',
-            type: 'error',
-          });
-        }
-        return next;
-      });
-    }, 1000);
-
-    return () => window.clearInterval(interval);
-  }, [isAgeVerified, hasFullFreeWatchAccess, loggedInModelId, isAdminLoggedIn, activeVideo, freePreviewSecondsLeft]);
-
-  const openModelStream = (video: VideoItem, preferredModel?: ModelAccount) => {
     if (isObmOfflineMode) {
       setActiveVideo(null);
       showToast(
@@ -3286,6 +3287,12 @@ export default function App() {
       setActiveVideo(null);
       setLockedTargetModel(matchedModel || null);
       setIsPreviewLockedModalOpen(true);
+      showToast(
+        !maleUser.isRegistered
+          ? 'Mag-register at mag-avail muna bago makapanood ng live!'
+          : 'Mag-avail muna sa model (₱150 / ₱500) bago makapanood ng live!',
+        'error'
+      );
       return;
     }
 
@@ -3350,7 +3357,7 @@ export default function App() {
         setIsAgeVerified(true);
         setIsGcashSyncModalOpen(true);
       }
-      if (params.get('register') === 'model') {
+      if (params.get('register') === 'model' || params.get('apply') === 'model') {
         setIsAgeVerified(true);
         setIsModelRegisterModalOpen(true);
       }
@@ -3729,6 +3736,7 @@ export default function App() {
   const handleSelectAdminTab = (tab: AdminTab) => {
     setAdminActiveTab(tab);
     const categoryMap: Partial<Record<AdminTab, AdminNotificationItem['category']>> = {
+      users: 'obm_approval',
       models: 'model_register',
       model_withdrawals: 'model_withdrawal',
       user_cashin: 'user_cashin',
@@ -4141,6 +4149,13 @@ export default function App() {
   };
 
   const handleAvailVideoCall = (preferredModel?: ModelAccount) => {
+    if (isObmPendingApproval) {
+      showToast(
+        '⏳ Pending Admin Approval: Hintayin munang i-approve ng Admin ang iyong OBM account sa Admin Dashboard bago makapanood.',
+        'error'
+      );
+      return;
+    }
     if (isObmOfflineMode) {
       showToast(
         isAccountDisabled
@@ -4200,6 +4215,7 @@ export default function App() {
     }
     if (!maleUser.isRegistered || !maleUser.username) {
       setIsUserRegisterModalOpen(true);
+      showToast('Mag-register at mag-avail muna bago makapanood ng live!', 'error');
       return;
     }
     if (preferredModel) {
@@ -4351,7 +4367,10 @@ export default function App() {
       }
     }
 
-    const isObmAccount = /obm/i.test(cleanUsername);
+    const isObmAcct = /obm/i.test(cleanUsername);
+    const obmApproved = isObmAcct
+      ? Boolean((serverUser?.isObmApproved ?? serverUser?.hasVipPass ?? false) && !serverUser?.isAccountDisabled)
+      : true;
     const registeredUser: MaleUser = {
       ...maleUser,
       password: serverUser && serverDatabaseMode === 'supabase' ? '' : maleUser.password,
@@ -4361,8 +4380,10 @@ export default function App() {
       balanceCredit: serverUser?.balanceCredit ?? 0,
       tokens: serverUser?.tokens ?? 0,
       isRegistered: true,
-      isObm: isObmAccount,
-      hasVipPass: isObmAccount,
+      isObm: isObmAcct,
+      isObmApproved: isObmAcct ? obmApproved : true,
+      hasVipPass: isObmAcct ? obmApproved : false,
+      isAccountDisabled: serverUser ? Boolean(serverUser.isAccountDisabled) : isObmAcct,
       lastDeviceName: serverUser?.lastDeviceName || dev.deviceName,
       lastAppMode: (serverUser?.lastAppMode as MaleUser['lastAppMode']) || dev.appMode,
       lastSeenAt: serverUser?.lastSeenAt || Date.now(),
@@ -4375,13 +4396,13 @@ export default function App() {
     setMaleUser(registeredUser);
     setRegisteredUsers(nextRegisteredUsers);
     setVipExpiresAt(null);
-    setHasAvailVideoCall(isObmAccount);
+    setHasAvailVideoCall(isObmAcct && obmApproved);
     setIsPreviewLockedModalOpen(false);
     try {
       localStorage.setItem('chikas_registered_users', JSON.stringify(nextRegisteredUsers));
       localStorage.setItem('chikas_active_male_user', JSON.stringify(registeredUser));
       localStorage.removeItem('chikas_admin_logged_in');
-      if (isObmAccount) {
+      if (isObmAcct && obmApproved) {
         localStorage.setItem('chikas_vip_unlocked', 'true');
         localStorage.removeItem('chikas_vip_expires_at');
       } else {
@@ -4397,10 +4418,20 @@ export default function App() {
     setLoggedInModelId(null);
     setIsModelDashboardOpen(false);
     setIsUserRegisterModalOpen(false);
-    if (isObmAccount) {
-      showToast(`Registration successful! Welcome @${cleanUsername}. Free Watch Active — saved na ang account mo para makapag-login anytime sa app o browser!`, 'success');
+    if (isObmAcct && !obmApproved) {
+      pushAdminNotification(
+        'obm_approval',
+        'New OBM User Pending Admin Approval',
+        `OBM User @${cleanUsername} (${cleanFullName}) registered and is waiting for Admin approval sa Users tab.`
+      );
+      showToast(
+        `Registration successful! Ang iyong OBM account (@${cleanUsername}) ay Pending Admin Approval pa — hintayin munang i-approve ng Admin sa Admin Dashboard bago makapanood.`,
+        'error'
+      );
+    } else if (isObmAcct) {
+      showToast(`Registration successful! Welcome @${cleanUsername}. Approved OBM Free Watch Active!`, 'success');
     } else {
-      showToast(`Registration successful! Welcome @${cleanUsername}. Saved na ang account mo — pwede ka mag-log in anytime sa app o browser!`, 'success');
+      showToast(`Registration successful! Welcome @${cleanUsername}. Mag-avail muna sa model bago makapanood ng live!`, 'success');
       setIsVideoCallModalOpen(true);
     }
   };
@@ -4558,6 +4589,7 @@ export default function App() {
             isRegistered: true,
             profilePic: data.user.profilePic || '',
             isObm: Boolean(data.user.isObm || /obm/i.test(data.user.username)),
+            isObmApproved: data.user.isObmApproved,
             isAccountDisabled: Boolean(data.user.isAccountDisabled),
             hasVipPass: Boolean(data.user.hasVipPass),
             vipExpiresAt: data.user.vipExpiresAt,
@@ -4627,19 +4659,23 @@ export default function App() {
 
       if (foundUser) {
         stopModelLiveStream();
-        const isObmAccount = /obm/i.test(foundUser.username || '');
+        const isObmAcct = /obm/i.test(foundUser.username || '');
+        const obmApproved = isObmAcct
+          ? Boolean((foundUser.isObmApproved ?? foundUser.hasVipPass) && !foundUser.isAccountDisabled)
+          : true;
         const activeUser: MaleUser = {
           ...foundUser,
           isRegistered: true,
-          isObm: isObmAccount,
-          hasVipPass: isObmAccount ? true : foundUser.hasVipPass,
-          vipExpiresAt: isObmAccount ? undefined : foundUser.vipExpiresAt,
+          isObm: isObmAcct,
+          isObmApproved: obmApproved,
+          hasVipPass: isObmAcct ? obmApproved : foundUser.hasVipPass,
+          vipExpiresAt: isObmAcct ? undefined : foundUser.vipExpiresAt,
           lastDeviceName: foundUser.lastDeviceName || dev.deviceName,
           lastAppMode: foundUser.lastAppMode || dev.appMode,
         };
-        const expTs = isObmAccount ? null : (activeUser.vipExpiresAt || null);
-        const userHasVip = isObmAccount || Boolean(activeUser.hasVipPass && (!expTs || expTs > Date.now()));
-        const nextExp = isObmAccount ? null : (userHasVip ? (expTs || Date.now() + ONE_DAY_VIP_MS) : null);
+        const expTs = isObmAcct ? null : (activeUser.vipExpiresAt || null);
+        const userHasVip = isObmAcct ? obmApproved : Boolean(activeUser.hasVipPass && (!expTs || expTs > Date.now()));
+        const nextExp = isObmAcct ? null : (userHasVip ? (expTs || Date.now() + ONE_DAY_VIP_MS) : null);
         const updatedAllUsers = [
           activeUser,
           ...allUsers.filter(u => u.username.trim().replace(/^@/, '').toLowerCase() !== activeUser.username.trim().replace(/^@/, '').toLowerCase())
@@ -4653,7 +4689,7 @@ export default function App() {
           localStorage.setItem('chikas_registered_users', JSON.stringify(updatedAllUsers));
           localStorage.setItem('chikas_active_male_user', JSON.stringify(activeUser));
           localStorage.removeItem('chikas_admin_logged_in');
-          if (userHasVip && (nextExp || isObmAccount)) {
+          if (userHasVip && (nextExp || (isObmAcct && obmApproved))) {
             localStorage.setItem('chikas_vip_unlocked', 'true');
             if (nextExp) {
               localStorage.setItem('chikas_vip_expires_at', String(nextExp));
@@ -4676,10 +4712,14 @@ export default function App() {
         setLoginPassword('');
         setAuthError('');
         showToast(
-          isObmAccount
-            ? `Welcome back, @${foundUser.username}! Free Watch Active — nananatiling naka-unlock lahat ng models.`
-            : `Welcome back, @${foundUser.username}! Logged in successfully.`,
-          'success'
+          isObmAcct
+            ? obmApproved
+              ? `Welcome back, @${foundUser.username}! Approved OBM Free Watch Active.`
+              : `Welcome back, @${foundUser.username}! Pending Admin Approval pa ang iyong OBM account — hintayin munang i-approve ng Admin.`
+            : userHasVip
+              ? `Welcome back, @${foundUser.username}! 1-Day Free Live Active.`
+              : `Welcome back, @${foundUser.username}! Mag-avail muna sa model bago makapanood ng live.`,
+          isObmAcct && !obmApproved ? 'error' : 'success'
         );
       } else {
         const usernameExists = allUsers.some(matchesIdentifier);
@@ -4724,11 +4764,15 @@ export default function App() {
     }
   };
 
-  // Combine INITIAL_VIDEOS, registered modelsList, and live API externalModelsList (Pinay & online first)
+  // Combine INITIAL_VIDEOS (only if not deleted from modelsList), registered modelsList, and live API externalModelsList (Pinay & online first)
   const allStreamVideos: VideoItem[] = useMemo(() => {
+    const activeLocalCreators = new Set(modelsList.map(m => m.stageName.toLowerCase()));
+    const activeInitialVideos = INITIAL_VIDEOS.filter(v =>
+      activeLocalCreators.has(v.creator.toLowerCase())
+    );
     const mergedModels = [...modelsList, ...externalModelsList].sort(compareModelsPinayOnlineFirst);
     const seenCreators = new Set<string>(
-      INITIAL_VIDEOS.map(v => v.creator.toLowerCase())
+      activeInitialVideos.map(v => v.creator.toLowerCase())
     );
     const dynamicStreams: VideoItem[] = [];
     for (const m of mergedModels) {
@@ -4739,7 +4783,7 @@ export default function App() {
         id: m.isExternalApi ? m.id : `model_stream_${m.id}`,
         title: m.isPrivate
           ? `🔒 [PRIVATE LIVE] 1-on-1 VIP Video Call (15M / ₱150 or Private Solo 1H / ₱500) with ${m.stageName} 🔴`
-          : `🔴 [FREE LIVE] Live Stream & Chat with ${m.stageName} • Send Tokens 🪙`,
+          : `🔴 [LIVE STREAM] Watch ${m.stageName} • Send Tokens 🪙`,
         creator: m.stageName,
         views: typeof m.viewersCount === 'number' && m.viewersCount > 0 ? m.viewersCount.toLocaleString() : '1.2K',
         timeAgo: m.isOnline ? 'Live Now' : 'Offline',
@@ -4763,7 +4807,7 @@ export default function App() {
           : `${m.stageName} is live for FREE! Watch free and gift tokens (1 Token = ₱5 model cashout value).`
       });
     }
-    const pinayInitial = INITIAL_VIDEOS.map(v => ({
+    const pinayInitial = activeInitialVideos.map(v => ({
       ...v,
       countryCode: v.countryCode || 'PH',
       tags: Array.from(new Set([...(v.tags || []), 'pinay', 'live'])),
@@ -5025,6 +5069,13 @@ export default function App() {
       handleOpenModelDashboard();
       return;
     }
+    if (isObmPendingApproval) {
+      showToast(
+        '⏳ Pending Admin Approval: Hintayin munang i-approve ng Admin ang iyong OBM account bago makapanood ng live.',
+        'error'
+      );
+      return;
+    }
     if (isObmOfflineMode) {
       showToast(
         isAccountDisabled
@@ -5066,7 +5117,7 @@ export default function App() {
           id: fullTarget.isExternalApi ? fullTarget.id : `model_stream_${fullTarget.id}`,
           title: fullTarget.isPrivate
             ? `🔓 [PRIVATE LIVE] ${fullTarget.stageName} 🔴`
-            : `🔴 [FREE LIVE] Live Stream & Chat with ${fullTarget.stageName} • Send Tokens 🪙`,
+            : `🔴 [LIVE STREAM] Watch ${fullTarget.stageName} • Send Tokens 🪙`,
           creator: fullTarget.stageName,
           views:
             typeof fullTarget.viewersCount === 'number' && fullTarget.viewersCount > 0
@@ -5092,11 +5143,15 @@ export default function App() {
       }
       return;
     }
-    if (fullTarget.isPrivate && !hasAvailVideoCall) {
-      handleAvailVideoCall(fullTarget);
-    } else if (isTrialLocked) {
+    if (!maleUser.isRegistered || !hasAvailVideoCall) {
       setLockedTargetModel(fullTarget);
       setIsPreviewLockedModalOpen(true);
+      showToast(
+        !maleUser.isRegistered
+          ? 'Mag-register at mag-avail muna bago makapanood ng live!'
+          : 'Mag-avail muna sa model (₱150 / ₱500) bago makapanood ng live!',
+        'error'
+      );
     } else if (matched) {
       openModelStream(matched, fullTarget);
     } else {
@@ -5694,36 +5749,14 @@ export default function App() {
             <span className="hidden sm:inline">{isAdminLoggedIn ? 'Admin Free Watch ✅' : isObmFreeUser ? 'Free Watch (OBM) ✅' : hasAvailVideoCall ? 'VIP Active ✅' : 'AVAIL VIDEO CALL'}</span>
           </button>
 
-          {/* REGISTER AS MODEL / GO LIVE & AUDIENCE CHAT (MODELS ONLY) */}
+          {/* GO LIVE / MODEL STUDIO (LOGGED-IN MODELS ONLY; SIGN UP LINK IS IN ADMIN DASHBOARD) */}
           {loggedInModelId && !maleUser.isRegistered ? (
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsModelChatDrawerOpen(true)}
-                className="flex items-center gap-1 bg-[#1b2234] hover:bg-[#253049] border border-pink-500/50 text-pink-200 px-2 sm:px-3 py-1.5 sm:py-2 min-h-[34px] sm:min-h-[40px] rounded-lg sm:rounded-xl font-bold text-[10px] sm:text-xs shadow transition-all whitespace-nowrap cursor-pointer"
-                title="View & Reply to Audience, Users & Admin Live Chat"
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-pink-400 shrink-0" />
-                <span className="hidden sm:inline">Audience Chat</span>
-                <span className="bg-pink-600 text-white text-[10px] font-black px-1.5 py-0.5 rounded-full tabular-nums">
-                  {modelChatMessageCount}
-                </span>
-              </button>
-              <button 
-                onClick={handleOpenModelDashboard}
-                className="hidden lg:flex items-center gap-2 bg-[#1f2636] hover:bg-[#2a3348] text-amber-400 px-3.5 py-2 min-h-[40px] rounded-xl font-bold text-xs lg:text-sm border border-amber-500/40 transition-all whitespace-nowrap shrink-0"
-              >
-                <Radio className="w-4 h-4 text-red-500 animate-pulse shrink-0" />
-                <span>{isModelLiveBroadcast ? '🔴 LIVE NOW (Model)' : 'Go Live / Model Studio'}</span>
-              </button>
-            </div>
-          ) : !maleUser.isRegistered ? (
             <button 
-              onClick={() => setIsModelRegisterModalOpen(true)}
-              className="hidden lg:flex items-center gap-2 bg-[#1f2636] hover:bg-[#2a3348] text-white px-3.5 py-2 min-h-[40px] rounded-xl font-medium text-xs lg:text-sm border border-[#323d54] transition-all whitespace-nowrap shrink-0"
+              onClick={handleOpenModelDashboard}
+              className="hidden lg:flex items-center gap-2 bg-[#1f2636] hover:bg-[#2a3348] text-amber-400 px-3.5 py-2 min-h-[40px] rounded-xl font-bold text-xs lg:text-sm border border-amber-500/40 transition-all whitespace-nowrap shrink-0"
             >
-              <UserPlus className="w-4 h-4 text-pink-400 shrink-0" />
-              <span>Register as Model</span>
+              <Radio className="w-4 h-4 text-red-500 animate-pulse shrink-0" />
+              <span>{isModelLiveBroadcast ? '🔴 LIVE NOW (Model)' : 'Go Live / Model Studio'}</span>
             </button>
           ) : null}
 
@@ -5875,7 +5908,7 @@ export default function App() {
                                   {activeProfilePic ? 'Change Profile Pic' : '+ Upload Profile Pic'}
                                 </span>
                               ) : (
-                                <span className="text-[10px] text-cyan-300 font-semibold block">Sign Up or Log In Below</span>
+                                <span className="text-[10px] text-cyan-300 font-semibold block">User &amp; OBM User Account</span>
                               )}
                             </div>
                           </div>
@@ -5890,7 +5923,7 @@ export default function App() {
                         </div>
 
                         {!isAnyLoggedIn && (
-                          <div className="p-2.5 space-y-1.5 bg-[#101520]">
+                          <div className="p-2.5 space-y-2 bg-[#101520]">
                             <button
                               type="button"
                               onClick={() => {
@@ -5902,56 +5935,25 @@ export default function App() {
                             >
                               <span className="flex items-center gap-2">
                                 <UserPlus className="w-4 h-4 shrink-0" />
-                                <span>Sign Up (User)</span>
+                                <span>Sign Up (User / OBM)</span>
                               </span>
                               <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-md font-extrabold">Register</span>
                             </button>
-
-                            <div className="grid grid-cols-2 gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setIsProfileMenuOpen(false);
-                                  setAuthError('');
-                                  setLoginRole('user');
-                                  setLoginIdentifier('');
-                                  setLoginPassword('');
-                                  setIsLoginModalOpen(true);
-                                }}
-                                className="px-2.5 py-2 rounded-xl bg-[#182235] hover:bg-[#202d46] border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                              >
-                                <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                                <span>Log In (User)</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setIsProfileMenuOpen(false);
-                                  setAuthError('');
-                                  setIsModelRegisterModalOpen(true);
-                                }}
-                                className="px-2.5 py-2 rounded-xl bg-[#22182b] hover:bg-[#2d2038] border border-pink-500/40 text-pink-300 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                              >
-                                <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                                <span>Sign Up (Model)</span>
-                              </button>
-                            </div>
 
                             <button
                               type="button"
                               onClick={() => {
                                 setIsProfileMenuOpen(false);
                                 setAuthError('');
-                                setLoginRole('model');
+                                setLoginRole('user');
                                 setLoginIdentifier('');
                                 setLoginPassword('');
                                 setIsLoginModalOpen(true);
                               }}
-                              className="w-full px-3 py-2 rounded-xl bg-[#192030] hover:bg-[#212b40] border border-amber-500/30 text-amber-300 text-[11px] font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                              className="w-full px-3 py-2.5 rounded-xl bg-[#182235] hover:bg-[#202d46] border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
                             >
-                              <KeyRound className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                              <span>Log In (Model)</span>
+                              <KeyRound className="w-4 h-4 shrink-0" />
+                              <span>Log In (User / OBM)</span>
                             </button>
                           </div>
                         )}
@@ -5993,11 +5995,15 @@ export default function App() {
                                   <span className="flex items-center gap-1.5 truncate">
                                     <Check className="w-4 h-4 text-emerald-400 shrink-0" /> @{maleUser.username}
                                   </span>
-                                  {isObmFreeUser && (
+                                  {isObmPendingApproval ? (
+                                    <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1.5 py-0.5 rounded font-black shrink-0">
+                                      PENDING ADMIN
+                                    </span>
+                                  ) : isObmFreeUser ? (
                                     <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.5 rounded font-black shrink-0">
                                       OBM FREE
                                     </span>
-                                  )}
+                                  ) : null}
                                 </div>
                                 <button
                                   type="button"
@@ -6034,11 +6040,13 @@ export default function App() {
                                   </span>
                                 </button>
                                 <span className="text-[10px] text-slate-400 block">
-                                  {isObmFreeUser
-                                    ? 'Free Watch (OBM) Active • Naka-unlock lahat ng models nang libre.'
-                                    : maleUser.balanceCredit === 0
-                                      ? 'Credit balance is ₱0. Top up via GCash to call any model.'
-                                      : 'Viewer / Caller Account (₱10/token for live model gifting)'}
+                                  {isObmPendingApproval
+                                    ? '⏳ Pending Admin Approval — Hintayin munang i-approve ng Admin ang iyong OBM account.'
+                                    : isObmFreeUser
+                                      ? 'Free Watch (OBM) Active • Naka-unlock lahat ng models nang libre.'
+                                      : maleUser.balanceCredit === 0
+                                        ? 'Credit balance is ₱0. Top up via GCash & avail bago manood.'
+                                        : 'Viewer / Caller Account (Mag-avail sa model para manood ng live)'}
                                 </span>
                                 <div className="grid grid-cols-2 gap-2 pt-1">
                                   <button
@@ -6298,6 +6306,11 @@ export default function App() {
                       <Unlock className="w-3 h-3 text-yellow-300" />
                       <span>Model Access · Kita Lahat ng Kapwa Models</span>
                     </span>
+                  ) : isObmPendingApproval ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-black bg-amber-500/15 border border-amber-500/45 text-amber-300 px-2.5 py-1 rounded-full">
+                      <Clock className="w-3 h-3 shrink-0" />
+                      <span>OBM Pending Admin Approval · Hintayin ang Admin</span>
+                    </span>
                   ) : isObmOfflineMode ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-rose-500/20 border border-rose-500/50 text-rose-200 px-2.5 py-1 rounded-full">
                       <Lock className="w-3 h-3" />
@@ -6308,7 +6321,7 @@ export default function App() {
                       <Unlock className="w-3 h-3" />
                       <span>Free Watch (OBM) · Libre &amp; Naka-Unlock Lahat ng Models</span>
                     </span>
-                  ) : hasAvailVideoCall ? (
+                  ) : hasFullFreeWatchAccess ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2.5 py-1 rounded-full tabular-nums">
                       <Unlock className="w-3 h-3" />
                       <span>
@@ -6316,20 +6329,19 @@ export default function App() {
                         {vipExpiresAt ? ` (${Math.max(1, Math.ceil((vipExpiresAt - Date.now()) / 3600000))}h left)` : ''}
                       </span>
                     </span>
-                  ) : isTrialLocked ? (
+                  ) : (
                     <button
                       type="button"
                       onClick={() => setIsPreviewLockedModalOpen(true)}
                       className="inline-flex items-center gap-1 text-[11px] font-black bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 px-2.5 py-1 rounded-full cursor-pointer transition-colors"
                     >
                       <Lock className="w-3 h-3" />
-                      <span>Live Locked · Avail 1-Day Pass</span>
+                      <span>
+                        {!maleUser.isRegistered
+                          ? 'Register & Avail muna bago manood'
+                          : 'Avail muna sa Model para manood ng Live'}
+                      </span>
                     </button>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-black bg-amber-500/15 border border-amber-500/40 text-amber-300 px-2.5 py-1 rounded-full tabular-nums">
-                      <Clock className="w-3 h-3" />
-                      <span>Free Live Timer: {freePreviewSecondsLeft}s</span>
-                    </span>
                   )}
                   {isSyncingAllModels && syncAllProgress ? (
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-yellow-500/15 border border-yellow-400/40 text-yellow-200 px-2.5 py-1 rounded-full tabular-nums">
@@ -6634,7 +6646,7 @@ export default function App() {
                   {showFreeLiveSection && liveChannelsRowModels.length > 0 && (
                     <NetflixHorizontalRow
                       title="Live Channels Now"
-                      badgeText={isObmOfflineMode ? 'OFFLINE' : hasFullFreeWatchAccess || isAdminLoggedIn || loggedInModelId ? 'UNLOCKED' : 'FREE 15S'}
+                      badgeText={isObmOfflineMode ? 'OFFLINE' : hasFullFreeWatchAccess || isAdminLoggedIn || loggedInModelId ? 'UNLOCKED' : 'AVAIL LIVE'}
                       subtitle="Swipe or scroll right for more channels"
                       models={liveChannelsRowModels}
                       cardAspect={activeSiteTheme.cardAspect}
@@ -6754,17 +6766,19 @@ export default function App() {
                         <span className="theme-muted text-[11px]">
                           {isAdminLoggedIn
                             ? 'Naka-log in bilang Admin — Libreng panoorin lahat ng synced models.'
-                            : isObmOfflineMode
-                              ? 'Naka-offline muna ang mga models ngayon.'
-                              : isObmFreeUser
-                                ? 'Naka-log in gamit ang OBM username — Libre manood at nananatiling naka-unlock lahat ng models.'
-                                : loggedInModelId
-                                ? 'Naka-log in bilang Model — Walang lock at kita lahat ng kapwa models.'
-                                : hasAvailVideoCall
-                                  ? '1-Day Free Live Unlocked — Malayang makapanood at mag-chat.'
-                                  : isTrialLocked
-                                    ? 'Kita ang mga picture, pero naka-lock ang stream. Mag-avail ng 1-Day Pass.'
-                                    : `Libre ang ${freePreviewSecondsLeft}s preview — Mag-avail para sa 1-Day Free Live.`}
+                            : isObmPendingApproval
+                              ? 'Pending Admin Approval: Hintayin munang i-approve ng Admin ang iyong OBM account.'
+                              : isObmOfflineMode
+                                ? 'Naka-offline muna ang mga models ngayon.'
+                                : isObmFreeUser
+                                  ? 'Naka-log in gamit ang approved OBM username — Libre manood at nananatiling naka-unlock lahat ng models.'
+                                  : loggedInModelId
+                                    ? 'Naka-log in bilang Model — Walang lock at kita lahat ng kapwa models.'
+                                    : hasFullFreeWatchAccess
+                                      ? '1-Day Free Live Unlocked — Malayang makapanood ng live.'
+                                      : !maleUser.isRegistered
+                                        ? 'Kita ang mga picture, pero kailangan mag-register at mag-avail muna bago makanood ng live.'
+                                        : 'Kita ang mga picture, pero kailangan mag-avail muna sa model (₱150 / ₱500) bago makanood ng live.'}
                         </span>
                       </div>
                       <span className="theme-accent-text text-[11px] font-black tabular-nums">
@@ -7026,11 +7040,11 @@ export default function App() {
                     ? '✅ OBM Free Watch: Libreng panoorin at naka-unlock lahat ng live at private models'
                     : loggedInModelId
                       ? '✅ Model View: Kita lahat ng kapwa models nang walang lock at walang oras'
-                      : hasAvailVideoCall
-                        ? '✅ 1-Day Free Live Unlocked (Timer Removed)'
-                        : isTrialLocked
-                          ? '🔒 Live Locked after 15s Free View (All Pictures Visible) — Avail for 1-Day Free Live'
-                          : `⏱️ ${freePreviewSecondsLeft}s Free Live View on First Open • Avail for 1-Day Free Live`}
+                      : hasFullFreeWatchAccess
+                        ? '✅ 1-Day Free Live Unlocked'
+                        : !maleUser.isRegistered
+                          ? '🔒 Mag-register at mag-avail muna bago makanood ng live (All Pictures Visible)'
+                          : '🔒 Mag-avail muna sa model bago makanood ng live (All Pictures Visible)'}
               </p>
             </div>
           </div>
@@ -7110,7 +7124,7 @@ export default function App() {
                             )}
                             {(isBlurred || isTrialStreamLocked) && !isObmOfflineMode && (
                               <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[9px] font-bold">
-                                {isBlurred ? 'VIP' : '15s Ended'}
+                                {isBlurred ? 'VIP' : !maleUser.isRegistered ? 'Register & Avail' : 'Avail Needed'}
                               </span>
                             )}
                           </div>
@@ -7151,17 +7165,6 @@ export default function App() {
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openModelStream(video, matchingModel);
-                            }}
-                            className="text-[11px] font-bold px-2.5 py-1 rounded bg-[#1e2638] hover:bg-[#28334b] border border-cyan-500/40 text-cyan-300 flex items-center gap-1 cursor-pointer"
-                          >
-                            <MessageSquare className="w-3 h-3 shrink-0" />
-                            <span>Chat</span>
-                          </button>
                           {isObmOfflineMode ? (
                             <button
                               type="button"
@@ -7186,7 +7189,7 @@ export default function App() {
                                   : 'bg-gradient-to-r from-pink-600 to-rose-600'
                               }`}
                             >
-                              {(hasFullFreeWatchAccess || Boolean(loggedInModelId) || isAdminLoggedIn) ? 'Watch Clear' : 'Avail Call'}
+                              {(hasFullFreeWatchAccess || Boolean(loggedInModelId) || isAdminLoggedIn) ? 'Watch Clear' : 'Register & Avail'}
                             </button>
                           ) : (
                             <button 
@@ -7203,7 +7206,7 @@ export default function App() {
                               {isTrialStreamLocked ? (
                                 <>
                                   <Lock className="w-3 h-3 shrink-0" />
-                                  <span>Unlock</span>
+                                  <span>{!maleUser.isRegistered ? 'Register & Avail' : 'Avail to Watch'}</span>
                                 </>
                               ) : (
                                 <>
@@ -7310,9 +7313,9 @@ export default function App() {
               <div className="w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-tr from-cyan-500 to-blue-600 rounded-full mx-auto flex items-center justify-center shadow-xl shadow-cyan-500/30">
                 <UserPlus className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
               </div>
-              <h2 className="text-xl font-black text-white">User Registration</h2>
+              <h2 className="text-xl font-black text-white">User &amp; OBM Sign Up</h2>
               <p className="text-xs text-slate-300">
-                Viewer / Caller Account only — <strong>users cannot broadcast live</strong> (only verified Models can go live). Register to avail video calls.
+                Para sa Regular Users at OBM Users. Ang regular user ay kailangan mag-avail ng VIP/Call para makanood ng live; ang OBM account ay dadaan sa Admin Approval.
               </p>
             </div>
 
@@ -8859,21 +8862,6 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* LIVE AUDIENCE, USERS & ADMIN CHAT (Prominent Top View for Model) */}
-                  <ErrorBoundary variant="section">
-                    <Suspense fallback={<LazyFallback />}>
-                      <LiveStreamChat
-                        roomName={currentModel.stageName}
-                        currentUserName={currentModel.stageName}
-                        currentUserRole="model"
-                        isAuthenticated={true}
-                        title={`Live Audience, Users & Admin Chat — ${currentModel.stageName}`}
-                        subtitle="Nababasa mo rito lahat ng live messages & requests mula sa audience, users, at Admin"
-                        onMessagesCountChange={setModelChatMessageCount}
-                      />
-                    </Suspense>
-                  </ErrorBoundary>
-
                   {/* UNLIMITED PHOTO ALBUM UPLOAD MANAGER */}
                   <div className="bg-[#181d2a] p-4 sm:p-5 rounded-2xl border border-[#262f44] space-y-4">
                     <div className="flex items-center justify-between gap-2">
@@ -8939,56 +8927,6 @@ export default function App() {
             </div>
           </div>
         </div>
-        );
-      })()}
-
-      {/* 4B. MODEL AUDIENCE CHAT DRAWER (Accessible from Header anytime Model is logged in) */}
-      {isModelChatDrawerOpen && loggedInModelId && !maleUser.isRegistered && (() => {
-        const currentModel = modelsList.find(m => m.id === loggedInModelId);
-        if (!currentModel) return null;
-        return (
-          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
-            <div className="bg-[#121620] border border-pink-500/45 rounded-2xl w-full max-w-xl h-[86dvh] flex flex-col overflow-hidden shadow-2xl">
-              <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#212635] bg-[#0f131c] shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsModelChatDrawerOpen(false)}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b2230] text-white hover:bg-[#28324a] text-xs font-semibold cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4" /> Back
-                </button>
-                <div className="text-center min-w-0">
-                  <h3 className="text-xs sm:text-sm font-black text-white truncate">
-                    Live Audience &amp; Admin Chat
-                  </h3>
-                  <p className="text-[10px] text-pink-300 truncate">{currentModel.stageName}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsModelChatDrawerOpen(false)}
-                  className="p-2 rounded-full bg-[#1b2230] text-white hover:bg-[#28324a] cursor-pointer"
-                  aria-label="Close Chat"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="flex-1 min-h-0 p-3 sm:p-4">
-                <ErrorBoundary variant="section">
-                  <Suspense fallback={<LazyFallback />}>
-                    <LiveStreamChat
-                      roomName={currentModel.stageName}
-                      currentUserName={currentModel.stageName}
-                      currentUserRole="model"
-                      isAuthenticated={true}
-                      title={`Audience, Users & Admin — ${currentModel.stageName}`}
-                      subtitle="Nababasa at nasasagot mo rito lahat ng messages ng viewers at admin"
-                      onMessagesCountChange={setModelChatMessageCount}
-                    />
-                  </Suspense>
-                </ErrorBoundary>
-              </div>
-            </div>
-          </div>
         );
       })()}
 
@@ -9473,20 +9411,24 @@ export default function App() {
                           ? 'user_cashin'
                           : notif.category === 'model_register'
                           ? 'models'
+                          : notif.category === 'obm_approval'
+                          ? 'users'
                           : 'promoters';
 
                       const badgeColors: Record<AdminNotificationItem['category'], string> = {
                         model_withdrawal: 'bg-orange-500/20 text-orange-300 border-orange-500/40',
                         user_cashin: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
                         model_register: 'bg-pink-500/20 text-pink-300 border-pink-500/40',
-                        promoter: 'bg-blue-500/20 text-blue-300 border-blue-500/40'
+                        promoter: 'bg-blue-500/20 text-blue-300 border-blue-500/40',
+                        obm_approval: 'bg-amber-500/20 text-amber-300 border-amber-500/50'
                       };
 
                       const categoryLabels: Record<AdminNotificationItem['category'], string> = {
                         model_withdrawal: 'MODEL WITHDRAWAL',
                         user_cashin: 'USER CASH-IN',
                         model_register: 'NEW MODEL',
-                        promoter: 'PROMOTER'
+                        promoter: 'PROMOTER',
+                        obm_approval: 'OBM APPROVAL'
                       };
 
                       return (
@@ -9719,9 +9661,17 @@ export default function App() {
                   mergedUsersMap.set(norm, { ...existing, password: lu.password });
                 }
               }
+              const isPendingObmUser = (u: MaleUser) =>
+                Boolean(u.isObm || /obm/i.test(u.username || '')) &&
+                (u.isObmApproved === false || u.hasVipPass === false);
+
               const combinedUsers = Array.from(mergedUsersMap.values()).sort(
-                (a, b) => Number(Boolean(b.isOnlineNow)) - Number(Boolean(a.isOnlineNow)) || (b.lastSeenAt || 0) - (a.lastSeenAt || 0)
+                (a, b) =>
+                  Number(isPendingObmUser(b)) - Number(isPendingObmUser(a)) ||
+                  Number(Boolean(b.isOnlineNow)) - Number(Boolean(a.isOnlineNow)) ||
+                  (b.lastSeenAt || 0) - (a.lastSeenAt || 0)
               );
+              const pendingObmCount = combinedUsers.filter(isPendingObmUser).length;
 
               const userQuery = adminUserSearch.trim().toLowerCase();
               const filteredUsers = combinedUsers.filter(u =>
@@ -9747,11 +9697,16 @@ export default function App() {
                     <div className="flex items-center gap-2.5">
                       <User className="w-5 h-5 text-sky-400" />
                       <div>
-                        <h3 className="text-sm font-black text-white">Registered Users &amp; Live Phone Monitor</h3>
-                        <p className="text-xs text-slate-400">Permanent server-saved accounts (app + browser) with live online count and exact phone/device used</p>
+                        <h3 className="text-sm font-black text-white">Registered Users &amp; OBM Admin Approval</h3>
+                        <p className="text-xs text-slate-400">Permanent server-saved accounts — bagong OBM users ay need ng Admin approval bago makapanood</p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {pendingObmCount > 0 && (
+                        <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-500/50 text-amber-300 text-xs font-black animate-pulse">
+                          ⏳ {pendingObmCount} Pending OBM Approval
+                        </span>
+                      )}
                       <button
                         type="button"
                         onClick={() => void fetchAdminUsersAndPresence()}
@@ -9838,10 +9793,68 @@ export default function App() {
                           maleUser.isRegistered &&
                           maleUser.username.trim().replace(/^@/, '').toLowerCase() === normU;
                         const isObmAcct = Boolean(u.isObm || /obm/i.test(u.username || ''));
+                        const isObmPending = isObmAcct && (u.isObmApproved === false || u.hasVipPass === false);
                         const isOnline = Boolean(u.isOnlineNow || isCurrentSession);
 
+                        const applyAdminObmAndStatus = async (nextDisabled: boolean, nextObmApproved?: boolean) => {
+                          setAdminServerUsers(prev =>
+                            prev.map(item =>
+                              item.username.trim().replace(/^@/, '').toLowerCase() === normU
+                                ? {
+                                    ...item,
+                                    isAccountDisabled: nextDisabled,
+                                    ...(typeof nextObmApproved === 'boolean'
+                                      ? { isObmApproved: nextObmApproved, hasVipPass: nextObmApproved }
+                                      : {}),
+                                  }
+                                : item
+                            )
+                          );
+                          const updatedLocal = registeredUsers.map(item =>
+                            item.username.trim().replace(/^@/, '').toLowerCase() === normU
+                              ? {
+                                  ...item,
+                                  isAccountDisabled: nextDisabled,
+                                  ...(typeof nextObmApproved === 'boolean'
+                                    ? { isObmApproved: nextObmApproved, hasVipPass: nextObmApproved }
+                                    : {}),
+                                }
+                              : item
+                          );
+                          setRegisteredUsers(updatedLocal);
+                          try {
+                            localStorage.setItem('chikas_registered_users', JSON.stringify(updatedLocal));
+                          } catch {}
+                          if (isCurrentSession) {
+                            setMaleUser(prev => ({
+                              ...prev,
+                              isAccountDisabled: nextDisabled,
+                              ...(typeof nextObmApproved === 'boolean'
+                                ? { isObmApproved: nextObmApproved, hasVipPass: nextObmApproved }
+                                : {}),
+                            }));
+                            if (nextDisabled || nextObmApproved === false) {
+                              setActiveVideo(null);
+                            }
+                          }
+                          try {
+                            await fetchWithTimeout(
+                              `/api/admin/users/${encodeURIComponent(normU)}/status`,
+                              {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  isAccountDisabled: nextDisabled,
+                                  ...(typeof nextObmApproved === 'boolean' ? { isObmApproved: nextObmApproved } : {}),
+                                }),
+                              },
+                              4000
+                            );
+                          } catch {}
+                        };
+
                         return (
-                          <div key={`${u.username}-${idx}`} className="bg-[#121620] p-4 rounded-xl border border-[#262f44] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                          <div key={`${u.username}-${idx}`} className={`bg-[#121620] p-4 rounded-xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${isObmPending ? 'border-amber-500/60' : 'border-[#262f44]'}`}>
                             <div className="flex items-start sm:items-center gap-3 min-w-0">
                               <div className="w-12 h-12 rounded-full border border-sky-400 overflow-hidden bg-[#181d2a] flex items-center justify-center shrink-0">
                                 {u.profilePic ? (
@@ -9857,8 +9870,12 @@ export default function App() {
                                     USER ACCOUNT
                                   </span>
                                   {isObmAcct && (
-                                    <span className="text-[10px] font-black px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                                      OBM FREE
+                                    <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${
+                                      isObmPending
+                                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 animate-pulse'
+                                        : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                    }`}>
+                                      {isObmPending ? '⏳ OBM PENDING APPROVAL' : '✅ APPROVED OBM FREE'}
                                     </span>
                                   )}
                                   {u.isAccountDisabled ? (
@@ -9924,49 +9941,31 @@ export default function App() {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {isObmPending && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await applyAdminObmAndStatus(false, true);
+                                    showToast(`Na-approve na ang OBM user @${u.username}! Puwede na syang manood nang libre.`, 'success');
+                                  }}
+                                  className="px-3.5 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-emerald-500 to-teal-500 hover:opacity-95 text-black flex items-center gap-1.5 shadow-lg cursor-pointer"
+                                >
+                                  <CheckCircle className="w-3.5 h-3.5" />
+                                  <span>Approve OBM</span>
+                                </button>
+                              )}
+
                               {/* ADMIN PER-USER ON/OFF SWITCH */}
                               <button
                                 type="button"
                                 onClick={async () => {
                                   const nextDisabled = !u.isAccountDisabled;
-                                  const normTarget = u.username.trim().replace(/^@/, '').toLowerCase();
-                                  setAdminServerUsers(prev =>
-                                    prev.map(item =>
-                                      item.username.trim().replace(/^@/, '').toLowerCase() === normTarget
-                                        ? { ...item, isAccountDisabled: nextDisabled }
-                                        : item
-                                    )
-                                  );
-                                  const updatedLocal = registeredUsers.map(item =>
-                                    item.username.trim().replace(/^@/, '').toLowerCase() === normTarget
-                                      ? { ...item, isAccountDisabled: nextDisabled }
-                                      : item
-                                  );
-                                  setRegisteredUsers(updatedLocal);
-                                  try {
-                                    localStorage.setItem('chikas_registered_users', JSON.stringify(updatedLocal));
-                                  } catch {}
-                                  if (isCurrentSession) {
-                                    setMaleUser(prev => ({ ...prev, isAccountDisabled: nextDisabled }));
-                                    if (nextDisabled) {
-                                      setActiveVideo(null);
-                                    }
-                                  }
-                                  try {
-                                    await fetchWithTimeout(
-                                      `/api/admin/users/${encodeURIComponent(normTarget)}/status`,
-                                      {
-                                        method: 'POST',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({ isAccountDisabled: nextDisabled }),
-                                      },
-                                      4000
-                                    );
-                                  } catch {}
+                                  const nextApproved = isObmAcct ? !nextDisabled : undefined;
+                                  await applyAdminObmAndStatus(nextDisabled, nextApproved);
                                   showToast(
                                     nextDisabled
                                       ? `Naka-OFF na ang account ni @${u.username}. Offline na at hindi na sya makakagamit o makakanood.`
-                                      : `Naka-ON na ulit ang account ni @${u.username}. Puwede na ulit syang gumamit at manood.`,
+                                      : `Naka-ON at approved na ang account ni @${u.username}. Puwede na syang gumamit at manood.`,
                                     nextDisabled ? 'error' : 'success'
                                   );
                                 }}
@@ -10055,31 +10054,44 @@ export default function App() {
                   <span className="text-xs font-bold text-emerald-400">{modelsList.length} Models</span>
                 </div>
 
-                {/* MODEL REGISTRATION URL LINK CARD */}
-                <div className="bg-[#121620] border border-pink-500/40 rounded-xl p-4 space-y-2">
+                {/* MODEL REGISTRATION URL LINK CARD (EXCLUSIVE TO ADMIN DASHBOARD) */}
+                <div className="bg-[#121620] border border-pink-500/40 rounded-xl p-4 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Globe className="w-4 h-4 text-pink-400" />
-                      <span className="text-xs font-bold text-white">Model Registration URL Link (Admin Generated)</span>
+                      <span className="text-xs font-bold text-white">Model Sign Up Link (Admin Exclusive — Share to Model Applicants)</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const regLink = `${window.location.origin}${window.location.pathname}?register=model`;
-                        navigator.clipboard.writeText(regLink);
-                        showToast('Model Registration URL link copied to clipboard!', 'success');
-                      }}
-                      className="px-3.5 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold flex items-center gap-1.5 shadow"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy Model Registration Link</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const regLink = `${window.location.origin}${window.location.pathname}?register=model`;
+                          navigator.clipboard.writeText(regLink);
+                          showToast('Model Sign Up link copied! Ipadala ito sa model na gustong mag-apply.', 'success');
+                        }}
+                        className="px-3.5 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold flex items-center gap-1.5 shadow cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy Model Sign Up Link</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthError('');
+                          setIsModelRegisterModalOpen(true);
+                        }}
+                        className="px-3.5 py-2 rounded-lg bg-[#1d2538] hover:bg-[#27324b] border border-pink-500/40 text-pink-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>Open Sign Up Form</span>
+                      </button>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-slate-300 font-mono break-all bg-[#181d2a] p-2.5 rounded-lg border border-[#262f44]">
+                  <p className="text-[11px] text-slate-300 font-mono break-all bg-[#181d2a] p-2.5 rounded-lg border border-[#262f44] select-all">
                     {typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}?register=model` : '?register=model'}
                   </p>
                   <p className="text-[11px] text-slate-400">
-                    Share this link with prospective models so they can register (Username, Full Name, GCash Number, Age, ID Number, Country, Profile Picture & Live Scan Verification). Rate: ₱150 / 15 Minutes • ₱500 / Private Solo 1 Hour.
+                    Sa Admin Dashboard lang makikita ang Model Sign Up Link. Ibigay ang link na ito sa gustong mag-apply bilang Model para makapag-register (Username, Full Name, GCash Number, Age, ID Number, Profile Picture &amp; Live Scan).
                   </p>
                 </div>
 
@@ -10330,13 +10342,54 @@ export default function App() {
                             }));
                             showToast(`Sent GCash payout of ₱${paidAmt}.00 to ${m.gcashNumber} (${m.realName})!`, 'success');
                           }}
-                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg"
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg cursor-pointer"
                         >
                           Full Balance Payout
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updatedDeleted = Array.from(new Set([...deletedModelIds, m.id]));
+                            setDeletedModelIds(updatedDeleted);
+                            const nextModels = modelsList.filter(item => item.id !== m.id);
+                            setModelsList(nextModels);
+                            try {
+                              localStorage.setItem('chikas_deleted_model_ids', JSON.stringify(updatedDeleted));
+                              localStorage.setItem('chikas_models_list', JSON.stringify(nextModels));
+                            } catch {}
+                            if (loggedInModelId === m.id) {
+                              setLoggedInModelId(null);
+                              setIsModelDashboardOpen(false);
+                              try {
+                                localStorage.removeItem('chikas_logged_in_model_id');
+                              } catch {}
+                            }
+                            if (activeVideo && activeVideo.creator.toLowerCase() === m.stageName.toLowerCase()) {
+                              setActiveVideo(null);
+                            }
+                            if (adminWatchModel?.id === m.id) {
+                              setAdminWatchModel(null);
+                            }
+                            if (selectedModel.id === m.id && nextModels.length > 0) {
+                              setSelectedModel(nextModels[0]);
+                            }
+                            showToast(`Deleted model "${m.stageName}" permanently.`, 'success');
+                          }}
+                          className="px-3 py-1.5 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 text-xs font-bold rounded-lg flex items-center gap-1 transition-colors cursor-pointer"
+                          title={`Delete ${m.stageName}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete Model</span>
                         </button>
                       </div>
                     </div>
                   ))}
+                  {filteredModels.length === 0 && (
+                    <div className="bg-[#121620] border border-[#262f44] rounded-xl p-6 text-center text-xs text-slate-400">
+                      Walang model na naka-list. Gamitin ang Model Sign Up Link sa itaas para makapag-apply ng bagong model.
+                    </div>
+                  )}
                 </div>
               </div>
               );
@@ -11359,25 +11412,14 @@ export default function App() {
               <div className="w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-tr from-emerald-500 to-cyan-500 rounded-full mx-auto flex items-center justify-center shadow-xl shadow-emerald-500/30">
                 <KeyRound className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
               </div>
-              <h2 className="text-xl font-black text-white">Log In to Your Account</h2>
-              <p className="text-xs text-slate-300">Select whether you are logging in as a Male User or Female Model.</p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => { setLoginRole('user'); setAuthError(''); }}
-                className={`py-2.5 rounded-xl text-xs font-bold border transition-all ${loginRole === 'user' ? 'bg-cyan-600/25 border-cyan-400 text-cyan-300' : 'bg-[#192030] border-[#2d374f] text-slate-400'}`}
-              >
-                Male User
-              </button>
-              <button
-                type="button"
-                onClick={() => { setLoginRole('model'); setAuthError(''); }}
-                className={`py-2.5 rounded-xl text-xs font-bold border transition-all ${loginRole === 'model' ? 'bg-pink-600/25 border-pink-400 text-pink-300' : 'bg-[#192030] border-[#2d374f] text-slate-400'}`}
-              >
-                Female Model
-              </button>
+              <h2 className="text-xl font-black text-white">
+                {loginRole === 'model' ? 'Model Account Log In' : 'User / OBM User Log In'}
+              </h2>
+              <p className="text-xs text-slate-300">
+                {loginRole === 'model'
+                  ? 'Mag-log in gamit ang iyong Model Username at Password.'
+                  : 'Para sa Regular Users at OBM Users lamang.'}
+              </p>
             </div>
 
             {authError && (
@@ -11389,14 +11431,14 @@ export default function App() {
             <form onSubmit={handleLoginSubmit} className="space-y-4">
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-300">
-                  {loginRole === 'user' ? 'Registered Username or Full Name *' : 'Model Name / Username *'}
+                  {loginRole === 'user' ? 'User or OBM Username / Full Name *' : 'Model Name / Username *'}
                 </label>
                 <input 
                   type="text"
                   required
                   value={loginIdentifier}
                   onChange={(e) => { setLoginIdentifier(e.target.value); if (authError) setAuthError(''); }}
-                  placeholder={loginRole === 'user' ? 'e.g. jondoe_ph' : 'e.g. Alexia Cruz Official'}
+                  placeholder={loginRole === 'user' ? 'e.g. jondoe_ph or obm_juan' : 'e.g. Mitz Chesca'}
                   className="w-full bg-[#192030] border border-[#2d374f] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -11415,31 +11457,30 @@ export default function App() {
 
               <button 
                 type="submit"
-                className="w-full bg-gradient-to-r from-emerald-500 to-cyan-500 hover:opacity-90 text-white font-extrabold py-3.5 rounded-xl text-xs shadow-lg"
+                className="w-full bg-gradient-to-r from-emerald-500 to-cyan-500 hover:opacity-90 text-white font-extrabold py-3.5 rounded-xl text-xs shadow-lg cursor-pointer"
               >
                 Log In Now 🔓
               </button>
             </form>
 
-            <div className="pt-2 border-t border-[#212635] text-center space-y-2">
-              <span className="text-[11px] text-slate-400 block">Don't have an account yet?</span>
-              <div className="flex gap-2">
+            {loginRole === 'user' ? (
+              <div className="pt-2 border-t border-[#212635] text-center space-y-2">
+                <span className="text-[11px] text-slate-400 block">Wala pang User o OBM account?</span>
                 <button
                   type="button"
                   onClick={() => { setAuthError(''); setIsLoginModalOpen(false); setIsUserRegisterModalOpen(true); }}
-                  className="flex-1 py-2.5 rounded-lg bg-[#1b2230] hover:bg-[#252f44] text-cyan-400 text-xs font-bold"
+                  className="w-full py-2.5 rounded-lg bg-[#1b2230] hover:bg-[#252f44] text-cyan-400 text-xs font-bold cursor-pointer"
                 >
-                  Sign Up (User)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setAuthError(''); setIsLoginModalOpen(false); setIsModelRegisterModalOpen(true); }}
-                  className="flex-1 py-2.5 rounded-lg bg-[#1b2230] hover:bg-[#252f44] text-pink-400 text-xs font-bold"
-                >
-                  Sign Up (Model)
+                  Sign Up (User / OBM User)
                 </button>
               </div>
-            </div>
+            ) : (
+              <div className="pt-2 border-t border-[#212635] text-center">
+                <p className="text-[11px] text-slate-400">
+                  Kailangan ng bagong Model account? Hingin ang official Model Sign Up Link mula sa Admin.
+                </p>
+              </div>
+            )}
             </div>
           </div>
         </div>
@@ -11499,7 +11540,7 @@ export default function App() {
                 chatRole={chatRole}
                 isAuthenticated={isAuthed}
                 latestGiftEvent={latestGiftEvent}
-                freePreviewSecondsLeft={!hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn ? freePreviewSecondsLeft : null}
+                freePreviewSecondsLeft={null}
                 onOpenAvailModal={() => {
                   if (document.fullscreenElement) {
                     document.exitFullscreen().catch(() => {});
@@ -11583,10 +11624,9 @@ export default function App() {
 
             <div className="flex-1 overflow-y-auto">
 
-            {/* Theater Stage + Real-Time Live Chat Split */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 bg-black border-b border-[#212635]">
-              {/* Left: Video Player Area (Video stays 100% uncovered; status bar sits cleanly below) */}
-              <div className={`${privatePlayerSize === 'full' ? 'lg:col-span-8' : 'lg:col-span-7'} flex flex-col bg-[#0b0e17]`}>
+            {/* Full-Width Theater Stage (Chat removed from Model section) */}
+            <div className="bg-black border-b border-[#212635]">
+              <div className="flex flex-col bg-[#0b0e17]">
                 <div className="relative aspect-video bg-black flex items-center justify-center group">
                   {!(activeVideo.isPrivateModel && !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn) && (
                     activeVideo.streamUrl ? (
@@ -11614,9 +11654,9 @@ export default function App() {
                   {!hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn && activeVideo.isPrivateModel ? (
                     <div className="absolute inset-0 bg-gradient-to-br from-[#161224] via-[#0b0d16] to-[#1a1025] flex flex-col items-center justify-center p-6 text-center gap-3 z-20">
                       <Lock className="w-12 h-12 text-pink-500 animate-bounce" />
-                      <h3 className="text-lg font-black text-white">Private Model Hidden • VIP Pass Required 🔒</h3>
+                      <h3 className="text-lg font-black text-white">Private Model Hidden • Register &amp; Avail Required 🔒</h3>
                       <p className="text-xs text-slate-300 max-w-md">
-                        Hindi nakikita ang <strong>Private Model</strong> hanggang hindi pa naka-avail. Avail 15 Minutes (₱150) or Private Solo 1 Hour (₱500) to unlock & watch clear HD! You can still chat with {activeVideo.creator} in real-time.
+                        Hindi nakikita ang <strong>Private Model</strong> hanggang hindi ka pa naka-register at naka-avail. Avail 15 Minutes (₱150) or Private Solo 1 Hour (₱500) to unlock &amp; watch clear HD!
                       </p>
                       <button 
                         onClick={() => {
@@ -11645,52 +11685,11 @@ export default function App() {
                     {activeVideo.isPrivateModel ? (
                       <span className="bg-purple-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0">🔒 Private</span>
                     ) : (
-                      <span className="bg-emerald-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0">🪙 Free Live</span>
+                      <span className="bg-emerald-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0">🪙 Live</span>
                     )}
                   </div>
                   <span className="text-pink-400 font-bold shrink-0">{activeVideo.duration}</span>
                 </div>
-              </div>
-
-              {/* Right: Real-Time WebSocket Live Chat with Model */}
-              <div className={`${privatePlayerSize === 'full' ? 'lg:col-span-4' : 'lg:col-span-5'} p-3 bg-[#0f131c] border-t lg:border-t-0 lg:border-l border-[#212635]`}>
-                {(() => {
-                  const activeModelAccount = loggedInModelId
-                    ? modelsList.find(m => m.id === loggedInModelId)
-                    : null;
-                  const chatRole: 'user' | 'model' | 'admin' = activeModelAccount
-                    ? 'model'
-                    : isAdminLoggedIn
-                    ? 'admin'
-                    : 'user';
-                  const chatName = activeModelAccount
-                    ? activeModelAccount.stageName
-                    : isAdminLoggedIn
-                      ? 'Admin Edwin'
-                      : maleUser.isRegistered && maleUser.username
-                        ? `@${maleUser.username}`
-                        : '';
-                  const isAuthed = Boolean(activeModelAccount || isAdminLoggedIn || (maleUser.isRegistered && maleUser.username));
-
-                  return (
-                    <ErrorBoundary variant="section">
-                      <Suspense fallback={<LazyFallback />}>
-                        <LiveStreamChat
-                          roomName={activeVideo.creator}
-                          currentUserName={chatName}
-                          currentUserRole={chatRole}
-                          isAuthenticated={isAuthed}
-                          onRequestAuth={() => {
-                            setActiveVideo(null);
-                            setIsLoginModalOpen(true);
-                          }}
-                          title={`Live Chat with ${activeVideo.creator}`}
-                          subtitle="Real-time chat between viewers & live model"
-                        />
-                      </Suspense>
-                    </ErrorBoundary>
-                  );
-                })()}
               </div>
             </div>
 
@@ -11867,7 +11866,7 @@ export default function App() {
         </div>
       )}
 
-      {/* TEMPORARY LOCK MODAL AFTER 15-SECOND FREE WATCH EXPIRES */}
+      {/* REGISTER & AVAIL REQUIRED MODAL FOR NON-OBM VIEWERS */}
       {isPreviewLockedModalOpen && !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn && (
         <div className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
           <div className="bg-[#121620] border-2 border-pink-500/50 rounded-2xl w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl relative">
@@ -11882,7 +11881,7 @@ export default function App() {
               </button>
               <span className="text-xs font-black text-amber-300 flex items-center gap-1.5 truncate">
                 <Lock className="w-3.5 h-3.5 text-pink-400 shrink-0" />
-                <span className="truncate">Temporary Lock · 15s Preview</span>
+                <span className="truncate">Register &amp; Avail Required</span>
               </span>
               <button
                 type="button"
@@ -11901,10 +11900,14 @@ export default function App() {
 
               <div className="space-y-2">
                 <h2 className="text-xl font-black text-white">
-                  Natapos na ang 15 Seconds Libreng Live View
+                  {!maleUser.isRegistered
+                    ? 'Mag-Register at Mag-Avail Muna'
+                    : 'Mag-Avail Muna Bago Makanood ng Live'}
                 </h2>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Kita pa rin ang lahat ng picture ng mga model, pero naka-lock muna ang live stream hanggang hindi ka pa nag-aavail. Mag-avail na sa model para magbukas at magkaroon ng <strong className="text-emerald-400">1-Day Free Live</strong> access!
+                  {!maleUser.isRegistered
+                    ? 'Kita ang lahat ng picture ng mga model, pero kailangan muna mag-register ng User account at mag-avail sa model (₱150 / ₱500) bago makapanood ng live stream.'
+                    : 'Naka-register na ang iyong account — mag-avail muna sa model (₱150 / ₱500) para ma-unlock at makapanood ng 1-Day Free Live!'}
                 </p>
               </div>
 
@@ -11924,7 +11927,7 @@ export default function App() {
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-black text-white truncate">{lockedTargetModel.stageName}</p>
-                    <p className="text-[11px] text-slate-400">Mag-avail para ma-unlock lahat ng models</p>
+                    <p className="text-[11px] text-slate-400">Mag-register at mag-avail para ma-unlock</p>
                   </div>
                 </div>
               )}
@@ -11941,18 +11944,45 @@ export default function App() {
               </div>
 
               <div className="space-y-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = lockedTargetModel || undefined;
-                    setIsPreviewLockedModalOpen(false);
-                    handleAvailVideoCall(target);
-                  }}
-                  className="w-full min-h-[46px] bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-95 text-white font-black py-3 rounded-xl text-xs sm:text-sm shadow-xl shadow-pink-600/30 cursor-pointer flex items-center justify-center gap-2"
-                >
-                  <Unlock className="w-4 h-4" />
-                  <span>Avail sa Model (1-Day Free Live)</span>
-                </button>
+                {!maleUser.isRegistered ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPreviewLockedModalOpen(false);
+                        setIsUserRegisterModalOpen(true);
+                      }}
+                      className="w-full min-h-[46px] bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-95 text-white font-black py-3 rounded-xl text-xs sm:text-sm shadow-xl shadow-pink-600/30 cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      <span>1. Mag-Register Muna (User)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPreviewLockedModalOpen(false);
+                        setLoginRole('user');
+                        setIsLoginModalOpen(true);
+                      }}
+                      className="w-full min-h-[42px] bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-bold py-2.5 rounded-xl text-xs cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <span>May Account na? Log In Here</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = lockedTargetModel || undefined;
+                      setIsPreviewLockedModalOpen(false);
+                      handleAvailVideoCall(target);
+                    }}
+                    className="w-full min-h-[46px] bg-gradient-to-r from-[#ff007f] via-[#ff3399] to-[#00a2ff] hover:opacity-95 text-white font-black py-3 rounded-xl text-xs sm:text-sm shadow-xl shadow-pink-600/30 cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <Unlock className="w-4 h-4" />
+                    <span>Avail sa Model (1-Day Free Live)</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setIsPreviewLockedModalOpen(false)}

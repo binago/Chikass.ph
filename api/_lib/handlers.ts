@@ -50,6 +50,7 @@ export async function handleGetObmSwitch(req: ReqLike, res: ResLike) {
   return res.status(200).json({
     ...switchState,
     isAccountDisabled: Boolean(userRecord?.isAccountDisabled),
+    isObmApproved: userRecord ? (userRecord.isObm ? Boolean(userRecord.hasVipPass) : true) : true,
     databaseMode: isSupabaseConfigured() ? 'supabase' : 'local',
   });
 }
@@ -99,11 +100,12 @@ export async function handleRegisterUser(req: ReqLike, res: ResLike) {
     tokens: 0,
     profilePic,
     isObm,
-    hasVipPass: isObm,
+    // OBM accounts start as Pending Admin Approval until approved by Admin
+    hasVipPass: false,
     lastDeviceName: deviceName,
     lastAppMode: appMode,
     clientIp,
-    isAccountDisabled: false,
+    isAccountDisabled: isObm,
     createdAt: now,
     lastSeenAt: now,
   };
@@ -130,6 +132,7 @@ export async function handleRegisterUser(req: ReqLike, res: ResLike) {
   return res.status(200).json({
     ok: true,
     user: toPublicUser(saved, true),
+    pendingAdminApproval: isObm,
     obmModelsOnline: switchState.obmModelsOnline,
     databaseMode: isSupabaseConfigured() ? 'supabase' : 'local',
   });
@@ -174,7 +177,6 @@ export async function handleLoginUser(req: ReqLike, res: ResLike) {
   found.lastAppMode = appMode;
   found.clientIp = clientIp;
   found.lastSeenAt = now;
-  if (found.isObm) found.hasVipPass = true;
 
   const saved = await upsertUser(found);
 
@@ -223,11 +225,11 @@ export async function handleSyncUser(req: ReqLike, res: ResLike) {
   if (typeof body.profilePic === 'string') {
     existing.profilePic = body.profilePic.trim().slice(0, 500);
   }
-  if (typeof body.hasVipPass === 'boolean') {
-    existing.hasVipPass = existing.isObm ? true : body.hasVipPass;
+  if (!existing.isObm && typeof body.hasVipPass === 'boolean') {
+    existing.hasVipPass = body.hasVipPass;
   }
-  if (typeof body.vipExpiresAt === 'number' && Number.isFinite(body.vipExpiresAt)) {
-    existing.vipExpiresAt = existing.isObm ? undefined : body.vipExpiresAt;
+  if (!existing.isObm && typeof body.vipExpiresAt === 'number' && Number.isFinite(body.vipExpiresAt)) {
+    existing.vipExpiresAt = body.vipExpiresAt;
   }
 
   const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
@@ -277,12 +279,14 @@ export async function handleMigrateLocalUsers(req: ReqLike, res: ResLike) {
       tokens: typeof item.tokens === 'number' && Number.isFinite(item.tokens) ? Math.max(0, Math.round(item.tokens)) : 0,
       profilePic: typeof item.profilePic === 'string' ? item.profilePic.trim().slice(0, 500) : '',
       isObm,
-      hasVipPass: isObm || Boolean(item.hasVipPass),
+      hasVipPass: isObm ? Boolean(item.isObmApproved ?? item.hasVipPass) : Boolean(item.hasVipPass),
       vipExpiresAt: typeof item.vipExpiresAt === 'number' ? item.vipExpiresAt : undefined,
       lastDeviceName: deviceName,
       lastAppMode: appMode,
       clientIp,
-      isAccountDisabled: Boolean(item.isAccountDisabled),
+      isAccountDisabled: isObm
+        ? (typeof item.isObmApproved === 'boolean' ? !item.isObmApproved : Boolean(item.isAccountDisabled))
+        : Boolean(item.isAccountDisabled),
       createdAt: now,
       lastSeenAt: now,
     });
@@ -347,6 +351,7 @@ export async function handlePresenceHeartbeat(req: ReqLike, res: ResLike) {
     serverTime: now,
     obmModelsOnline: switchState.obmModelsOnline,
     isAccountDisabled: Boolean(userRecord?.isAccountDisabled),
+    isObmApproved: userRecord ? (userRecord.isObm ? Boolean(userRecord.hasVipPass) : true) : true,
   });
 }
 
@@ -429,12 +434,20 @@ export async function handleAdminUserStatus(req: ReqLike, res: ResLike, rawUsern
     return res.status(400).json({ error: 'Invalid username' });
   }
   const body = parseBody(req);
-  const isAccountDisabled = Boolean(body.isAccountDisabled);
   const user = await getUserByNormUsername(norm);
   if (!user) {
     return res.status(404).json({ error: 'User not found in system' });
   }
-  user.isAccountDisabled = isAccountDisabled;
+  if (typeof body.isObmApproved === 'boolean') {
+    user.hasVipPass = body.isObmApproved;
+    user.isAccountDisabled =
+      typeof body.isAccountDisabled === 'boolean' ? body.isAccountDisabled : !body.isObmApproved;
+  } else if (typeof body.isAccountDisabled === 'boolean') {
+    user.isAccountDisabled = body.isAccountDisabled;
+    if (user.isObm && !body.isAccountDisabled) {
+      user.hasVipPass = true;
+    }
+  }
   const saved = await upsertUser(user);
   const activeSessions = await listActivePresence();
   const isOnline = activeSessions.some((sess) => sess.normUsername === norm);

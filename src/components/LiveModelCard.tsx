@@ -153,12 +153,12 @@ export const LiveModelCard = React.memo<LiveModelCardProps>(
                   : isObmFreeUser
                   ? 'OBM Free Watch · Naka-Unlock'
                   : model.isPrivate
-                  ? '15M/₱150 · 1H/₱500 + 1D Free'
+                  ? 'Register & Avail · 15M/₱150 · 1H/₱500'
                   : isTrialCardLocked
-                  ? 'Avail for 1-Day Free Live'
+                  ? 'Register & Avail muna bago manood'
                   : hasAvailVideoCall && !loggedInModelId
                   ? '1-Day Free Live Active'
-                  : 'FREE 15s · Gift Tokens'}
+                  : 'Register & Avail to Watch'}
               </span>
             </div>
           </div>
@@ -198,7 +198,7 @@ export const LiveModelCard = React.memo<LiveModelCardProps>(
                   : 'bg-pink-600 hover:bg-pink-500 text-white'
               }`}
             >
-              {hasAvailVideoCall ? 'Watch VIP' : 'Avail VIP'}
+              {hasAvailVideoCall ? 'Watch VIP' : 'Register & Avail'}
             </button>
           ) : isTrialCardLocked ? (
             <button
@@ -206,14 +206,14 @@ export const LiveModelCard = React.memo<LiveModelCardProps>(
               className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow flex items-center justify-center gap-1"
             >
               <Lock className="w-3 h-3 shrink-0" />
-              <span>Unlock</span>
+              <span>Register & Avail</span>
             </button>
           ) : (
             <button
               type="button"
               className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow flex items-center justify-center gap-1"
             >
-              Watch Free
+              Watch Live
             </button>
           )}
         </div>

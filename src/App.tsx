@@ -2534,7 +2534,7 @@ export default function App() {
       candidatePool = candidatePool.filter(p => p.countryCode === targetCountry);
     }
 
-    if (candidatePool.length === 0 && targetCountry !== 'ALL') {
+    if (candidatePool.length === 0 && targetCountry !== 'ALL' && !isObmOfflineMode) {
       const cInfo = RANDOM_CALL_COUNTRIES.find(c => c.code === targetCountry);
       const fallbackCountryName = cInfo ? cInfo.name : 'International';
       const fallbackFlag = cInfo ? cInfo.flag : '🌍';
@@ -3080,8 +3080,8 @@ export default function App() {
     }
     showToast(
       nextOnline
-        ? 'OBM Switch ON: Online na ang lahat ng models at makikita na ng mga OBM user.'
-        : 'OBM Switch OFF: Naka-offline na ang mga models at nakatago sa mga OBM user.',
+        ? 'OBM Switch ON: Online na ulit ang live ng lahat ng models.'
+        : 'OBM Switch OFF: Naka-offline na ang live ng mga models (kita pa rin sa Home Page pero hindi mabubuksan ang live).',
       nextOnline ? 'success' : 'error'
     );
   };
@@ -3176,7 +3176,12 @@ export default function App() {
   const openModelStream = (video: VideoItem, preferredModel?: ModelAccount) => {
     if (isObmOfflineMode) {
       setActiveVideo(null);
-      showToast('Naka-offline muna lahat ng models ngayon.', 'error');
+      showToast(
+        isAccountDisabled
+          ? 'Naka-OFF ang iyong account sa Admin Dashboard — naka-offline ang live ng mga models.'
+          : 'Naka-offline muna ang live ng model na ito (Admin Switch OFF).',
+        'error'
+      );
       return;
     }
     const matchedModel =
@@ -4058,7 +4063,12 @@ export default function App() {
 
   const handleAvailVideoCall = (preferredModel?: ModelAccount) => {
     if (isObmOfflineMode) {
-      showToast('Naka-offline muna lahat ng models ngayon.', 'error');
+      showToast(
+        isAccountDisabled
+          ? 'Naka-OFF ang iyong account sa Admin Dashboard — naka-offline ang live ng mga models.'
+          : 'Naka-offline muna ang live ng mga models ngayon (Admin Switch OFF).',
+        'error'
+      );
       return;
     }
     if (isAdminLoggedIn || isObmFreeUser) {
@@ -4461,6 +4471,7 @@ export default function App() {
             isRegistered: true,
             profilePic: data.user.profilePic || '',
             isObm: Boolean(data.user.isObm || /obm/i.test(data.user.username)),
+            isAccountDisabled: Boolean(data.user.isAccountDisabled),
             hasVipPass: Boolean(data.user.hasVipPass),
             vipExpiresAt: data.user.vipExpiresAt,
             lastDeviceName: data.user.lastDeviceName || dev.deviceName,
@@ -4681,7 +4692,6 @@ export default function App() {
 
   // Filter videos: Free Live Models under '🔴 Live Model', Paid models under '🔒 Private Model', Teen under '🍒 Teen (18+)'
   const filteredVideos = useMemo(() => {
-    if (isObmOfflineMode) return [];
     const qLower = deferredSearchQuery.trim().toLowerCase();
     return allStreamVideos.filter(video => {
       const matchesSearch =
@@ -4704,7 +4714,7 @@ export default function App() {
       }
       return matchesSearch && video.category.toLowerCase().includes(selectedCategory.replace(/[^a-zA-Z]/g, '').toLowerCase());
     });
-  }, [isObmOfflineMode, allStreamVideos, deferredSearchQuery, activeSmartSearchLabel, selectedCategory]);
+  }, [allStreamVideos, deferredSearchQuery, activeSmartSearchLabel, selectedCategory]);
 
   // Token System Handlers (1 Token = ₱10 GCash for Male User, ₱5 Peso payout value for Model)
   const handleBuyTokensWithCredit = (tokensToBuy: number) => {
@@ -4900,37 +4910,6 @@ export default function App() {
       className="min-h-[100dvh] w-full overflow-x-clip flex flex-col font-sans selection:bg-yellow-400 selection:text-black"
     >
       
-      {/* STRICT ADMIN OBM SYSTEM & INDIVIDUAL USER OFFLINE BLOCKING OVERLAY */}
-      {isObmOfflineMode && (
-        <div className="fixed inset-0 z-[99999999] bg-[#0b0e17]/98 backdrop-blur-3xl flex flex-col items-center justify-center p-6 text-center space-y-6">
-          <div className="w-20 h-20 rounded-3xl bg-rose-500/20 border-2 border-rose-500/50 flex items-center justify-center text-rose-400 animate-pulse shadow-2xl shadow-rose-500/25">
-            <Lock className="w-10 h-10" />
-          </div>
-          <div className="space-y-2 max-w-md">
-            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-wide">
-              {isAccountDisabled ? 'NAKA-OFF ANG IYONG ACCOUNT' : 'ADMIN OBM SYSTEM OFFLINE'}
-            </h2>
-            <p className="text-sm text-rose-300 font-medium leading-relaxed">
-              {isAccountDisabled
-                ? `Ang iyong user account (@${maleUser.username || 'user'}) ay pansamantalang naka-OFF sa Admin Dashboard. Hindi mo magagamit o mapapanood ang mga model hangga't hindi ito ini-ON ng Admin.`
-                : 'Pansamantalang naka-offline ang mga models at live streams sa utos ng Administrator. Naka-off ang OBM Switch sa Admin Dashboard at hindi muna makakapanood ang mga OBM user.'}
-            </p>
-          </div>
-          <div className="bg-[#181d2a] border border-rose-500/40 rounded-xl px-4 py-3 text-xs text-slate-300 max-w-sm">
-            💡 Babalik at magbubukas muli ang mga model kapag binalik sa <strong className="text-emerald-400">ON</strong> ng Admin ang switch sa Admin Dashboard.
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              window.location.reload();
-            }}
-            className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-rose-600 text-white font-bold text-sm shadow-lg hover:opacity-95 transition-all cursor-pointer"
-          >
-            I-refresh ang Sistema
-          </button>
-        </div>
-      )}
-      
       {/* IN-APP TOAST NOTIFICATION */}
       {toastNotice && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-md">
@@ -4951,14 +4930,16 @@ export default function App() {
         <ErrorBoundary variant="section">
           <Suspense fallback={<LazyFallback fullScreen />}>
             <ChikasDatingPortal
-              models={isObmOfflineMode ? [] : (() => {
+              models={(() => {
                 const merged = [...chikasPinayModels, ...modelsList, ...externalModelsList];
                 const seen = new Set<string>();
-                return merged.filter(m => {
-                  if (seen.has(m.id)) return false;
-                  seen.add(m.id);
-                  return true;
-                });
+                return merged
+                  .filter(m => {
+                    if (seen.has(m.id)) return false;
+                    seen.add(m.id);
+                    return true;
+                  })
+                  .map(m => (isObmOfflineMode ? { ...m, isOnline: false } : m));
               })()}
               maleUser={maleUser}
               loggedInModel={modelsList.find(m => m.id === loggedInModelId) || null}
@@ -5828,7 +5809,7 @@ export default function App() {
           const freeLiveModels: ModelAccount[] = [];
           const privateVipModels: ModelAccount[] = [];
 
-          if (!isObmOfflineMode) for (const m of [...modelsList, ...externalModelsList]) {
+          for (const m of [...modelsList, ...externalModelsList]) {
             const idKey = m.id.trim().toLowerCase();
             const nameKey = m.stageName.trim().toLowerCase().replace(/\s+/g, ' ');
             const compactNameKey = nameKey.replace(/[^a-z0-9]/g, '');
@@ -5908,11 +5889,16 @@ export default function App() {
                     handleOpenModelDashboard();
                     return;
                   }
+                  if (isObmOfflineMode) {
+                    showToast(
+                      isAccountDisabled
+                        ? 'Naka-OFF ang iyong account sa Admin Dashboard — naka-offline ang live ng mga models.'
+                        : 'Naka-offline muna ang live ng model na ito (Admin Switch OFF).',
+                      'error'
+                    );
+                    return;
+                  }
                   if (hasFullFreeAccess) {
-                    if (isObmOfflineMode) {
-                      showToast(isAccountDisabled ? 'Naka-OFF ang iyong account sa Admin Dashboard.' : 'Naka-offline muna ang mga models para sa OBM users.', 'error');
-                      return;
-                    }
                     if (matchedVideo) {
                       openModelStream(matchedVideo, model);
                     } else {
@@ -5982,33 +5968,37 @@ export default function App() {
                     <div className="flex flex-wrap items-center justify-between gap-1 text-[9px] sm:text-[10px]">
                       <div className="flex items-center gap-1 min-w-0">
                         <span className={`inline-flex items-center gap-1 text-white font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                          model.isOnline ? 'bg-red-600' : 'bg-slate-700'
+                          isObmOfflineMode ? 'bg-slate-700 text-rose-200 border border-rose-500/40' : model.isOnline ? 'bg-red-600' : 'bg-slate-700'
                         }`}>
-                          {model.isOnline && (
+                          {!isObmOfflineMode && model.isOnline && (
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse shrink-0" />
                           )}
-                          <span>{model.isOnline ? 'ONLINE' : 'AVAIL'}</span>
+                          <span>{isObmOfflineMode ? 'OFFLINE' : model.isOnline ? 'ONLINE' : 'AVAIL'}</span>
                         </span>
                         <span className={`font-extrabold px-1.5 py-0.5 rounded truncate ${
-                          isPrivateHidden
-                            ? 'bg-purple-900/95 text-purple-200 border border-purple-400/50'
-                            : isTrialCardLocked
-                              ? 'bg-rose-900/95 text-amber-200 border border-amber-400/50'
-                              : model.isPrivate
-                                ? 'bg-purple-900/95 text-purple-200 border border-purple-500/40'
-                                : 'bg-yellow-500/20 text-yellow-300 border border-yellow-400/45'
+                          isObmOfflineMode
+                            ? 'bg-rose-950/90 text-rose-300 border border-rose-500/40'
+                            : isPrivateHidden
+                              ? 'bg-purple-900/95 text-purple-200 border border-purple-400/50'
+                              : isTrialCardLocked
+                                ? 'bg-rose-900/95 text-amber-200 border border-amber-400/50'
+                                : model.isPrivate
+                                  ? 'bg-purple-900/95 text-purple-200 border border-purple-500/40'
+                                  : 'bg-yellow-500/20 text-yellow-300 border border-yellow-400/45'
                         }`}>
-                          {isAdminLoggedIn
-                            ? 'Admin Free'
-                            : isObmFreeUser
-                              ? 'OBM Free'
-                              : isPrivateHidden
-                                ? 'VIP'
-                                : isTrialCardLocked
-                                  ? 'Locked'
-                                  : model.isPrivate
-                                    ? 'Private'
-                                    : 'Free Live'}
+                          {isObmOfflineMode
+                            ? 'Offline'
+                            : isAdminLoggedIn
+                              ? 'Admin Free'
+                              : isObmFreeUser
+                                ? 'OBM Free'
+                                : isPrivateHidden
+                                  ? 'VIP'
+                                  : isTrialCardLocked
+                                    ? 'Locked'
+                                    : model.isPrivate
+                                      ? 'Private'
+                                      : 'Free Live'}
                         </span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0 theme-muted font-bold tabular-nums">
@@ -6025,17 +6015,19 @@ export default function App() {
                         {model.stageName}
                       </h4>
                       <span className="theme-card-sub text-[10px] block truncate">
-                        {isAdminLoggedIn
-                          ? 'Admin Free Watch · Walang Bayad'
-                          : isObmFreeUser
-                            ? 'OBM Free Watch · Naka-Unlock'
-                            : model.isPrivate
-                              ? '15M/₱150 · 1H/₱500 + 1D Free'
-                              : isTrialCardLocked
-                                ? 'Avail for 1-Day Free Live'
-                                : hasAvailVideoCall && !loggedInModelId
-                                  ? '1-Day Free Live Active'
-                                  : 'FREE 15s · Gift Tokens'}
+                        {isObmOfflineMode
+                          ? 'Naka-offline muna ang live'
+                          : isAdminLoggedIn
+                            ? 'Admin Free Watch · Walang Bayad'
+                            : isObmFreeUser
+                              ? 'OBM Free Watch · Naka-Unlock'
+                              : model.isPrivate
+                                ? '15M/₱150 · 1H/₱500 + 1D Free'
+                                : isTrialCardLocked
+                                  ? 'Avail for 1-Day Free Live'
+                                  : hasAvailVideoCall && !loggedInModelId
+                                    ? '1-Day Free Live Active'
+                                    : 'FREE 15s · Gift Tokens'}
                       </span>
                     </div>
                   </div>
@@ -6043,6 +6035,11 @@ export default function App() {
                   {isOwnModelAccount ? (
                     <button type="button" className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black">
                       My Account
+                    </button>
+                  ) : isObmOfflineMode ? (
+                    <button type="button" className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-slate-800/90 border border-rose-500/40 text-rose-300 flex items-center justify-center gap-1 shadow">
+                      <Lock className="w-3 h-3 shrink-0" />
+                      <span>Model Offline</span>
                     </button>
                   ) : hasFullFreeAccess ? (
                     <button type="button" className="theme-cta w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow">
@@ -6121,7 +6118,12 @@ export default function App() {
 
           const openCatalogModel = (target: { id: string; stageName: string; realName: string; profilePic?: string; streamUrl?: string; isOnline: boolean; isPrivate?: boolean; isExternalApi?: boolean; viewersCount?: number }) => {
             if (isObmOfflineMode) {
-              showToast('Naka-offline muna lahat ng models ngayon.', 'error');
+              showToast(
+                isAccountDisabled
+                  ? 'Naka-OFF ang iyong account sa Admin Dashboard — naka-offline ang live ng mga models.'
+                  : 'Naka-offline muna ang live ng model na ito (Admin Switch OFF).',
+                'error'
+              );
               return;
             }
             const fullTarget: ModelAccount =
@@ -6256,7 +6258,9 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span className="theme-cta text-[11px] sm:text-xs font-black px-2.5 sm:px-3 py-1 rounded-full truncate tabular-nums">
-                    {totalAllLiveModels.toLocaleString()} All Models Live
+                    {isObmOfflineMode
+                      ? `${(freeLiveModels.length + privateVipModels.length).toLocaleString()} Models · Live Offline`
+                      : `${totalAllLiveModels.toLocaleString()} All Models Live`}
                   </span>
                   {isAdminLoggedIn ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-yellow-500/15 border border-yellow-400/50 text-yellow-200 px-2.5 py-1 rounded-full">
@@ -6271,7 +6275,7 @@ export default function App() {
                   ) : isObmOfflineMode ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-rose-500/20 border border-rose-500/50 text-rose-200 px-2.5 py-1 rounded-full">
                       <Lock className="w-3 h-3" />
-                      <span>Models Offline · Naka-offline muna lahat ng models</span>
+                      <span>Models Offline · Kita ang mga model pero naka-offline ang live</span>
                     </span>
                   ) : isObmFreeUser ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2.5 py-1 rounded-full">
@@ -6475,6 +6479,7 @@ export default function App() {
                   theme={activeSiteTheme}
                   isAdminLoggedIn={isAdminLoggedIn}
                   hasAvailVideoCall={hasFullFreeWatchAccess}
+                  isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onWatchModel={openCatalogModel}
                   onAvailVideoCall={(m) => handleAvailVideoCall(m ? freeLiveModels.find(x => x.id === m.id) || privateVipModels.find(x => x.id === m.id) : undefined)}
@@ -6486,7 +6491,7 @@ export default function App() {
                 <>
                   <NetflixHorizontalRow
                     title="Featured Live Models Today"
-                    badgeText="LIVE NOW"
+                    badgeText={isObmOfflineMode ? 'OFFLINE' : 'LIVE NOW'}
                     subtitle="Most watched streams on CHIKAS.PH right now"
                     models={top10Models}
                     cardAspect={activeSiteTheme.cardAspect}
@@ -6495,12 +6500,14 @@ export default function App() {
                     loggedInModelId={loggedInModelId}
                     hasAvailVideoCall={hasFullFreeWatchAccess}
                     isTrialLocked={isTrialLocked}
+                    isModelsOffline={isObmOfflineMode}
                     fallbackImage={MODEL_ONLINE_PROMO_PIC}
                     onSelectModel={openCatalogModel}
                   />
                   {spotlightLead && secondarySpotlight && (
                     <NetflixEditorialSplit
                       spotlights={[spotlightLead, secondarySpotlight]}
+                      isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
                     />
@@ -6515,6 +6522,7 @@ export default function App() {
                   theme={activeSiteTheme}
                   isAdminLoggedIn={isAdminLoggedIn}
                   hasAvailVideoCall={hasFullFreeWatchAccess}
+                  isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onWatchModel={openCatalogModel}
                   onAvailVideoCall={(m) => handleAvailVideoCall(m ? freeLiveModels.find(x => x.id === m.id) || privateVipModels.find(x => x.id === m.id) : undefined)}
@@ -6528,6 +6536,7 @@ export default function App() {
                   miniFeatures={bentoPickedModels.slice(1, 3)}
                   isAdminLoggedIn={isAdminLoggedIn}
                   hasAvailVideoCall={hasFullFreeWatchAccess}
+                  isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onSelectModel={openCatalogModel}
                   onAvailVideoCall={(m) => handleAvailVideoCall(m ? freeLiveModels.find(x => x.id === m.id) || privateVipModels.find(x => x.id === m.id) : undefined)}
@@ -6537,6 +6546,7 @@ export default function App() {
               {effectiveSiteLayout === 'netflix-editorial' && spotlightLead && secondarySpotlight && (
                 <NetflixEditorialSplit
                   spotlights={[spotlightLead, secondarySpotlight]}
+                  isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onSelectModel={openCatalogModel}
                 />
@@ -6545,7 +6555,7 @@ export default function App() {
               {effectiveSiteLayout === 'netflix-grid' && top10Models.length > 0 && (
                 <NetflixHorizontalRow
                   title="Live Quick Watch"
-                  badgeText="LIVE NOW"
+                  badgeText={isObmOfflineMode ? 'OFFLINE' : 'LIVE NOW'}
                   models={top10Models}
                   cardAspect={activeSiteTheme.cardAspect}
                   rankedTop10
@@ -6553,6 +6563,7 @@ export default function App() {
                   loggedInModelId={loggedInModelId}
                   hasAvailVideoCall={hasFullFreeWatchAccess}
                   isTrialLocked={isTrialLocked}
+                  isModelsOffline={isObmOfflineMode}
                   fallbackImage={MODEL_ONLINE_PROMO_PIC}
                   onSelectModel={openCatalogModel}
                 />
@@ -6576,8 +6587,8 @@ export default function App() {
                   {showFreeLiveSection && top10Models.length > 0 && (
                     <NetflixHorizontalRow
                       title="Live Showcase on CHIKAS.PH"
-                      badgeText="LIVE NOW"
-                      subtitle="Live rooms online now"
+                      badgeText={isObmOfflineMode ? 'OFFLINE' : 'LIVE NOW'}
+                      subtitle={isObmOfflineMode ? 'Naka-offline muna ang live' : 'Live rooms online now'}
                       models={top10Models}
                       cardAspect={activeSiteTheme.cardAspect}
                       rankedTop10
@@ -6585,6 +6596,7 @@ export default function App() {
                       loggedInModelId={loggedInModelId}
                       hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
+                      isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
                     />
@@ -6592,7 +6604,7 @@ export default function App() {
                   {showFreeLiveSection && liveChannelsRowModels.length > 0 && (
                     <NetflixHorizontalRow
                       title="Live Channels Now"
-                      badgeText={hasFullFreeWatchAccess || isAdminLoggedIn || loggedInModelId ? 'UNLOCKED' : 'FREE 15S'}
+                      badgeText={isObmOfflineMode ? 'OFFLINE' : hasFullFreeWatchAccess || isAdminLoggedIn || loggedInModelId ? 'UNLOCKED' : 'FREE 15S'}
                       subtitle="Swipe or scroll right for more channels"
                       models={liveChannelsRowModels}
                       cardAspect={activeSiteTheme.cardAspect}
@@ -6600,6 +6612,7 @@ export default function App() {
                       loggedInModelId={loggedInModelId}
                       hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
+                      isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
                     />
@@ -6614,6 +6627,7 @@ export default function App() {
                       loggedInModelId={loggedInModelId}
                       hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
+                      isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
                     />
@@ -6621,14 +6635,15 @@ export default function App() {
                   {privateShelfModels.length > 0 && (
                     <NetflixHorizontalRow
                       title="VIP Private Solo Collection"
-                      badgeText={isObmFreeUser || isAdminLoggedIn ? 'FREE UNLOCKED' : 'VIP SOLO'}
-                      subtitle={isObmFreeUser ? 'Naka-unlock lahat ng Private Models para sa iyong OBM account' : '15 Mins ₱150 · 1 Hour ₱500 + 1-Day Free Live'}
+                      badgeText={isObmOfflineMode ? 'OFFLINE' : isObmFreeUser || isAdminLoggedIn ? 'FREE UNLOCKED' : 'VIP SOLO'}
+                      subtitle={isObmOfflineMode ? 'Naka-offline muna ang live ng mga model' : isObmFreeUser ? 'Naka-unlock lahat ng Private Models para sa iyong OBM account' : '15 Mins ₱150 · 1 Hour ₱500 + 1-Day Free Live'}
                       models={privateShelfModels}
                       cardAspect={activeSiteTheme.cardAspect}
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
                       hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
+                      isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
                     />
@@ -6643,6 +6658,7 @@ export default function App() {
                       loggedInModelId={loggedInModelId}
                       hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
+                      isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
                     />
@@ -6662,6 +6678,7 @@ export default function App() {
                       loggedInModelId={loggedInModelId}
                       hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
+                      isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
                     />
@@ -6669,13 +6686,14 @@ export default function App() {
                   {privateShelfModels.length > 0 && (
                     <NetflixHorizontalRow
                       title="VIP Private Models Shelf"
-                      badgeText={isObmFreeUser || isAdminLoggedIn ? 'FREE UNLOCKED' : 'PRIVATE VIP'}
+                      badgeText={isObmOfflineMode ? 'OFFLINE' : isObmFreeUser || isAdminLoggedIn ? 'FREE UNLOCKED' : 'PRIVATE VIP'}
                       models={privateShelfModels}
                       cardAspect={activeSiteTheme.cardAspect}
                       isAdminLoggedIn={isAdminLoggedIn}
                       loggedInModelId={loggedInModelId}
                       hasAvailVideoCall={hasFullFreeWatchAccess}
                       isTrialLocked={isTrialLocked}
+                      isModelsOffline={isObmOfflineMode}
                       fallbackImage={MODEL_ONLINE_PROMO_PIC}
                       onSelectModel={openCatalogModel}
                     />
@@ -6785,7 +6803,7 @@ export default function App() {
                 )}
 
                 {/* SECTION B: PRIVATE MODELS ONLY */}
-                {showPrivateGridSection && !isObmOfflineMode && (
+                {showPrivateGridSection && (
                   <div className={`${effectiveSiteLayout === 'netflix-bento' && showFreeLiveSection ? 'xl:col-span-4' : ''} theme-surface-alt space-y-3 border rounded-2xl p-3.5 sm:p-4`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -6900,7 +6918,7 @@ export default function App() {
               {isAdminLoggedIn
                 ? '✅ Admin Mode Active: Libreng panonood sa lahat ng models sa Home Page at Admin Panel — walang bayad at walang auto-logout.'
                 : isObmOfflineMode
-                  ? '🔌 Naka-offline muna ang mga models sa system ngayon at hindi muna makikita.'
+                  ? '🔌 Naka-offline muna ang live ng mga models ngayon (kita ang mga model pero hindi mabubuksan ang live).'
                   : isObmFreeUser
                     ? '✅ OBM Free Watch Active: Libre kang manood at nananatiling naka-unlock lahat ng Private at Live Models!'
                     : hasAvailVideoCall
@@ -6980,7 +6998,7 @@ export default function App() {
                 const isBlurred = Boolean(video.isPrivateModel && !hasFullFreeWatchAccess && !loggedInModelId && !isAdminLoggedIn);
                 const isTrialStreamLocked = Boolean(isTrialLocked && !video.isPrivateModel && !loggedInModelId && !isAdminLoggedIn);
                 const matchingModel = modelsList.find(m => m.stageName === video.creator);
-                const isModelOnline = matchingModel ? matchingModel.isOnline : true;
+                const isModelOnline = isObmOfflineMode ? false : (matchingModel ? matchingModel.isOnline : true);
 
                 return (
                   <div 
@@ -7005,8 +7023,8 @@ export default function App() {
                       <div className="space-y-2 min-w-0">
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <div className="flex flex-wrap items-center gap-1 min-w-0">
-                            <span className={`text-[9px] font-bold px-2 py-0.5 rounded flex items-center gap-1 shrink-0 ${isModelOnline ? 'bg-red-600 text-white' : 'bg-slate-700 text-slate-300'}`}>
-                              <span className={`w-1.5 h-1.5 rounded-full ${isModelOnline ? 'bg-white' : 'bg-slate-400'}`}></span>
+                            <span className={`text-[9px] font-bold px-2 py-0.5 rounded flex items-center gap-1 shrink-0 ${isModelOnline ? 'bg-red-600 text-white' : 'bg-slate-700 text-rose-200 border border-rose-500/40'}`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${isModelOnline ? 'bg-white' : 'bg-rose-400'}`}></span>
                               <span>{isModelOnline ? 'LIVE' : 'OFFLINE'}</span>
                             </span>
                             {video.isPrivateModel ? (
@@ -7015,17 +7033,17 @@ export default function App() {
                               </span>
                             ) : (
                               <span className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded border border-emerald-400/40 flex items-center gap-1">
-                                <Coins className="w-2.5 h-2.5 text-amber-300 shrink-0" /> {isTrialStreamLocked ? 'LOCKED · 1D' : 'FREE LIVE'}
+                                <Coins className="w-2.5 h-2.5 text-amber-300 shrink-0" /> {isObmOfflineMode ? 'OFFLINE' : isTrialStreamLocked ? 'LOCKED · 1D' : 'FREE LIVE'}
                               </span>
                             )}
-                            {(isBlurred || isTrialStreamLocked) && (
+                            {(isBlurred || isTrialStreamLocked) && !isObmOfflineMode && (
                               <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[9px] font-bold">
                                 {isBlurred ? 'VIP' : '15s Ended'}
                               </span>
                             )}
                           </div>
                           <span className="text-[10px] font-bold text-slate-400 shrink-0">
-                            {video.duration}
+                            {isObmOfflineMode ? 'OFFLINE' : video.duration}
                           </span>
                         </div>
 
@@ -7057,7 +7075,7 @@ export default function App() {
                             {video.views}
                           </span>
                           <span>•</span>
-                          <span className="truncate">{video.timeAgo}</span>
+                          <span className="truncate">{isObmOfflineMode ? 'Offline' : video.timeAgo}</span>
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -7072,7 +7090,19 @@ export default function App() {
                             <MessageSquare className="w-3 h-3 shrink-0" />
                             <span>Chat</span>
                           </button>
-                          {video.isPrivateModel ? (
+                          {isObmOfflineMode ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openModelStream(video, matchingModel);
+                              }}
+                              className="text-[11px] font-bold px-2.5 py-1 rounded bg-slate-800 border border-rose-500/40 text-rose-300 flex items-center gap-1 cursor-pointer"
+                            >
+                              <Lock className="w-3 h-3 shrink-0" />
+                              <span>Model Offline</span>
+                            </button>
+                          ) : video.isPrivateModel ? (
                             <button 
                               onClick={(e) => { 
                                 e.stopPropagation(); 

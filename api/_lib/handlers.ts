@@ -1,0 +1,441 @@
+import {
+  deletePresence,
+  deletePresenceByNormUsername,
+  deleteUserByNormUsername,
+  findUserByIdentifier,
+  firstStr,
+  getClientIp,
+  getObmSwitchState,
+  getUserByNormUsername,
+  hashUserPassword,
+  isSupabaseConfigured,
+  listActivePresence,
+  listAllUsers,
+  normalizeUsernameKey,
+  OnlinePresenceRecord,
+  parseServerDeviceInfo,
+  PersistedUserRecord,
+  ReqLike,
+  ResLike,
+  setObmSwitchState,
+  toPublicUser,
+  upsertPresence,
+  upsertUser,
+  verifyUserPassword,
+} from './userStore.ts';
+
+function parseBody(req: ReqLike): Record<string, unknown> {
+  if (req.body && typeof req.body === 'object') {
+    return req.body as Record<string, unknown>;
+  }
+  if (typeof req.body === 'string' && req.body.trim()) {
+    try {
+      const parsed = JSON.parse(req.body);
+      if (parsed && typeof parsed === 'object') {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {}
+  }
+  return {};
+}
+
+export async function handleGetObmSwitch(req: ReqLike, res: ResLike) {
+  const rawUser = firstStr(req.query?.username);
+  const norm = normalizeUsernameKey(rawUser);
+  const [switchState, userRecord] = await Promise.all([
+    getObmSwitchState(),
+    norm ? getUserByNormUsername(norm) : Promise.resolve(null),
+  ]);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    ...switchState,
+    isAccountDisabled: Boolean(userRecord?.isAccountDisabled),
+    databaseMode: isSupabaseConfigured() ? 'supabase' : 'local',
+  });
+}
+
+export async function handlePostObmSwitch(req: ReqLike, res: ResLike) {
+  const body = parseBody(req);
+  if (typeof body.obmModelsOnline !== 'boolean') {
+    return res.status(400).json({ error: 'obmModelsOnline boolean is required.' });
+  }
+  const next = await setObmSwitchState(body.obmModelsOnline);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ ok: true, ...next });
+}
+
+export async function handleRegisterUser(req: ReqLike, res: ResLike) {
+  const body = parseBody(req);
+  const cleanUsername = typeof body.username === 'string' ? body.username.trim().replace(/^@/, '').slice(0, 48) : '';
+  const normUsername = normalizeUsernameKey(cleanUsername);
+  const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 80) : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const gcashNumber = typeof body.gcashNumber === 'string' ? body.gcashNumber.trim().slice(0, 32) : '';
+  const profilePic = typeof body.profilePic === 'string' ? body.profilePic.trim().slice(0, 500) : '';
+
+  if (!normUsername || !fullName || !password || !gcashNumber) {
+    return res.status(400).json({ error: 'Please fill in Username, Full Name, Password, and GCash number.' });
+  }
+
+  const existing = await getUserByNormUsername(normUsername);
+  if (existing) {
+    return res.status(409).json({
+      error: `Username @${cleanUsername} is already registered! Log In anytime gamit ang app o browser.`,
+    });
+  }
+
+  const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
+  const now = Date.now();
+  const isObm = /obm/i.test(cleanUsername);
+  const clientIp = getClientIp(req);
+
+  const record: PersistedUserRecord = {
+    username: cleanUsername,
+    normUsername,
+    fullName,
+    passwordHash: hashUserPassword(password),
+    gcashNumber,
+    balanceCredit: 0,
+    tokens: 0,
+    profilePic,
+    isObm,
+    hasVipPass: isObm,
+    lastDeviceName: deviceName,
+    lastAppMode: appMode,
+    clientIp,
+    isAccountDisabled: false,
+    createdAt: now,
+    lastSeenAt: now,
+  };
+
+  const saved = await upsertUser(record);
+
+  if (typeof body.sessionId === 'string' && body.sessionId.trim()) {
+    await upsertPresence({
+      sessionId: body.sessionId.trim().slice(0, 80),
+      username: saved.username,
+      normUsername: saved.normUsername,
+      fullName: saved.fullName,
+      isRegistered: true,
+      isObm: saved.isObm,
+      deviceName,
+      appMode,
+      clientIp,
+      lastSeenAt: now,
+    });
+  }
+
+  const switchState = await getObmSwitchState();
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    ok: true,
+    user: toPublicUser(saved, true),
+    obmModelsOnline: switchState.obmModelsOnline,
+  });
+}
+
+export async function handleLoginUser(req: ReqLike, res: ResLike) {
+  const body = parseBody(req);
+  const rawIdentifier =
+    typeof body.identifier === 'string'
+      ? body.identifier.trim()
+      : typeof body.username === 'string'
+        ? body.username.trim()
+        : '';
+  const normQuery = normalizeUsernameKey(rawIdentifier);
+  const password = typeof body.password === 'string' ? body.password : '';
+
+  if (!normQuery || !password) {
+    return res.status(400).json({ error: 'Please enter your Username/Name and Password.' });
+  }
+
+  const found = await findUserByIdentifier(rawIdentifier);
+  if (!found) {
+    return res.status(404).json({
+      error: 'This username is not registered yet. Please Sign Up (User) first or check the spelling.',
+      notFound: true,
+    });
+  }
+
+  const passwordMatches =
+    verifyUserPassword(password, found.passwordHash) ||
+    verifyUserPassword(password.trim(), found.passwordHash);
+  if (!passwordMatches) {
+    return res.status(401).json({
+      error: 'Incorrect password for this account! Please check your password.',
+    });
+  }
+
+  const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
+  const clientIp = getClientIp(req);
+  const now = Date.now();
+  found.lastDeviceName = deviceName;
+  found.lastAppMode = appMode;
+  found.clientIp = clientIp;
+  found.lastSeenAt = now;
+  if (found.isObm) found.hasVipPass = true;
+
+  const saved = await upsertUser(found);
+
+  if (typeof body.sessionId === 'string' && body.sessionId.trim()) {
+    await upsertPresence({
+      sessionId: body.sessionId.trim().slice(0, 80),
+      username: saved.username,
+      normUsername: saved.normUsername,
+      fullName: saved.fullName,
+      isRegistered: true,
+      isObm: saved.isObm,
+      deviceName,
+      appMode,
+      clientIp,
+      lastSeenAt: now,
+    });
+  }
+
+  const switchState = await getObmSwitchState();
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    ok: true,
+    user: toPublicUser(saved, true),
+    obmModelsOnline: switchState.obmModelsOnline,
+  });
+}
+
+export async function handleSyncUser(req: ReqLike, res: ResLike) {
+  const body = parseBody(req);
+  const normUsername = normalizeUsernameKey(body.username);
+  if (!normUsername) {
+    return res.status(400).json({ error: 'username is required' });
+  }
+  const existing = await getUserByNormUsername(normUsername);
+  if (!existing) {
+    return res.status(404).json({ error: 'User not found' });
+  }
+
+  if (typeof body.balanceCredit === 'number' && Number.isFinite(body.balanceCredit) && body.balanceCredit >= 0) {
+    existing.balanceCredit = Math.round(body.balanceCredit);
+  }
+  if (typeof body.tokens === 'number' && Number.isFinite(body.tokens) && body.tokens >= 0) {
+    existing.tokens = Math.round(body.tokens);
+  }
+  if (typeof body.profilePic === 'string') {
+    existing.profilePic = body.profilePic.trim().slice(0, 500);
+  }
+  if (typeof body.hasVipPass === 'boolean') {
+    existing.hasVipPass = existing.isObm ? true : body.hasVipPass;
+  }
+  if (typeof body.vipExpiresAt === 'number' && Number.isFinite(body.vipExpiresAt)) {
+    existing.vipExpiresAt = existing.isObm ? undefined : body.vipExpiresAt;
+  }
+
+  const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
+  const clientIp = getClientIp(req);
+  existing.lastDeviceName = deviceName;
+  existing.lastAppMode = appMode;
+  existing.clientIp = clientIp;
+  existing.lastSeenAt = Date.now();
+
+  const saved = await upsertUser(existing);
+  const switchState = await getObmSwitchState();
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    ok: true,
+    user: toPublicUser(saved, true),
+    obmModelsOnline: switchState.obmModelsOnline,
+  });
+}
+
+export async function handleMigrateLocalUsers(req: ReqLike, res: ResLike) {
+  const body = parseBody(req);
+  const incoming = Array.isArray(body.users) ? body.users : [];
+  const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
+  const clientIp = getClientIp(req);
+  let added = 0;
+
+  for (const raw of incoming.slice(0, 100)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const cleanUsername = typeof item.username === 'string' ? item.username.trim().replace(/^@/, '').slice(0, 48) : '';
+    const norm = normalizeUsernameKey(cleanUsername);
+    const pwd = typeof item.password === 'string' ? item.password : '';
+    if (!norm || !pwd) continue;
+
+    const existing = await getUserByNormUsername(norm);
+    if (existing) continue;
+
+    const isObm = /obm/i.test(cleanUsername);
+    const now = Date.now();
+    await upsertUser({
+      username: cleanUsername,
+      normUsername: norm,
+      fullName: typeof item.fullName === 'string' && item.fullName.trim() ? item.fullName.trim().slice(0, 80) : cleanUsername,
+      passwordHash: hashUserPassword(pwd),
+      gcashNumber: typeof item.gcashNumber === 'string' ? item.gcashNumber.trim().slice(0, 32) : '',
+      balanceCredit: typeof item.balanceCredit === 'number' && Number.isFinite(item.balanceCredit) ? Math.max(0, Math.round(item.balanceCredit)) : 0,
+      tokens: typeof item.tokens === 'number' && Number.isFinite(item.tokens) ? Math.max(0, Math.round(item.tokens)) : 0,
+      profilePic: typeof item.profilePic === 'string' ? item.profilePic.trim().slice(0, 500) : '',
+      isObm,
+      hasVipPass: isObm || Boolean(item.hasVipPass),
+      vipExpiresAt: typeof item.vipExpiresAt === 'number' ? item.vipExpiresAt : undefined,
+      lastDeviceName: deviceName,
+      lastAppMode: appMode,
+      clientIp,
+      isAccountDisabled: Boolean(item.isAccountDisabled),
+      createdAt: now,
+      lastSeenAt: now,
+    });
+    added += 1;
+  }
+
+  const all = await listAllUsers();
+  return res.status(200).json({ ok: true, added, totalUsers: all.length });
+}
+
+export async function handlePresenceHeartbeat(req: ReqLike, res: ResLike) {
+  const body = parseBody(req);
+  const clientIp = getClientIp(req);
+  const sessionId =
+    typeof body.sessionId === 'string' && body.sessionId.trim()
+      ? body.sessionId.trim().slice(0, 80)
+      : `anon_${clientIp}`;
+  const normUsername = normalizeUsernameKey(body.username);
+  const isRegistered = Boolean(body.isRegistered && normUsername);
+  const userRecord = isRegistered ? await getUserByNormUsername(normUsername) : null;
+  const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
+  const now = Date.now();
+  const displayUsername =
+    userRecord?.username ||
+    (typeof body.username === 'string' ? body.username.trim().replace(/^@/, '').slice(0, 48) : '');
+  const isObm = Boolean(isRegistered && /obm/i.test(displayUsername));
+
+  await upsertPresence({
+    sessionId,
+    username: isRegistered && displayUsername ? displayUsername : 'Guest Viewer',
+    normUsername: isRegistered ? normUsername : '',
+    fullName:
+      userRecord?.fullName ||
+      (typeof body.fullName === 'string' && body.fullName.trim() ? body.fullName.trim().slice(0, 80) : 'Guest'),
+    isRegistered,
+    isObm,
+    deviceName,
+    appMode,
+    clientIp,
+    lastSeenAt: now,
+  });
+
+  if (userRecord) {
+    const deviceChanged =
+      userRecord.lastDeviceName !== deviceName ||
+      userRecord.lastAppMode !== appMode ||
+      userRecord.clientIp !== clientIp ||
+      now - userRecord.lastSeenAt > 30_000;
+    if (deviceChanged) {
+      userRecord.lastDeviceName = deviceName;
+      userRecord.lastAppMode = appMode;
+      userRecord.clientIp = clientIp;
+      userRecord.lastSeenAt = now;
+      await upsertUser(userRecord);
+    }
+  }
+
+  const switchState = await getObmSwitchState();
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    ok: true,
+    serverTime: now,
+    obmModelsOnline: switchState.obmModelsOnline,
+    isAccountDisabled: Boolean(userRecord?.isAccountDisabled),
+  });
+}
+
+export async function handlePresenceOffline(req: ReqLike, res: ResLike) {
+  const body = parseBody(req);
+  const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim().slice(0, 80) : '';
+  if (sessionId) {
+    await deletePresence(sessionId);
+  }
+  return res.status(200).json({ ok: true });
+}
+
+export async function handleAdminListUsers(_req: ReqLike, res: ResLike) {
+  const [activeSessions, registeredUsers] = await Promise.all([
+    listActivePresence(),
+    listAllUsers(),
+  ]);
+
+  const onlineUserSessionsMap = new Map<string, OnlinePresenceRecord>();
+  let onlineGuestViewers = 0;
+  for (const sess of activeSessions) {
+    if (sess.isRegistered && sess.normUsername) {
+      if (!onlineUserSessionsMap.has(sess.normUsername)) {
+        onlineUserSessionsMap.set(sess.normUsername, sess);
+      }
+    } else {
+      onlineGuestViewers += 1;
+    }
+  }
+
+  const users = registeredUsers
+    .map((u) => {
+      const activeSess = onlineUserSessionsMap.get(u.normUsername);
+      const publicUser = toPublicUser(u, Boolean(activeSess));
+      if (activeSess) {
+        publicUser.lastDeviceName = activeSess.deviceName;
+        publicUser.lastAppMode = activeSess.appMode;
+        publicUser.clientIp = activeSess.clientIp;
+        publicUser.lastSeenAt = activeSess.lastSeenAt;
+      }
+      return publicUser;
+    })
+    .sort((a, b) => Number(b.isOnlineNow) - Number(a.isOnlineNow) || (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
+
+  let onlineObmUsers = 0;
+  for (const sess of onlineUserSessionsMap.values()) {
+    if (sess.isObm) onlineObmUsers += 1;
+  }
+
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    users,
+    databaseMode: isSupabaseConfigured() ? 'supabase' : 'local',
+    onlineSummary: {
+      totalOnlineAll: activeSessions.length,
+      onlineRegisteredUsers: onlineUserSessionsMap.size,
+      onlineObmUsers,
+      onlineGuestViewers,
+      activeSessions,
+    },
+  });
+}
+
+export async function handleAdminDeleteUser(req: ReqLike, res: ResLike, rawUsername?: string) {
+  const norm = normalizeUsernameKey(rawUsername ?? firstStr(req.query?.username) ?? req.params?.username);
+  if (!norm) {
+    return res.status(400).json({ error: 'Invalid username' });
+  }
+  const [deleted] = await Promise.all([
+    deleteUserByNormUsername(norm),
+    deletePresenceByNormUsername(norm),
+  ]);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ ok: true, deleted });
+}
+
+export async function handleAdminUserStatus(req: ReqLike, res: ResLike, rawUsername?: string) {
+  const norm = normalizeUsernameKey(rawUsername ?? firstStr(req.query?.username) ?? req.params?.username);
+  if (!norm) {
+    return res.status(400).json({ error: 'Invalid username' });
+  }
+  const body = parseBody(req);
+  const isAccountDisabled = Boolean(body.isAccountDisabled);
+  const user = await getUserByNormUsername(norm);
+  if (!user) {
+    return res.status(404).json({ error: 'User not found in system' });
+  }
+  user.isAccountDisabled = isAccountDisabled;
+  const saved = await upsertUser(user);
+  const activeSessions = await listActivePresence();
+  const isOnline = activeSessions.some((sess) => sess.normUsername === norm);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ ok: true, user: toPublicUser(saved, isOnline) });
+}

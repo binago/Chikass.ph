@@ -8,8 +8,21 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import multer from 'multer';
-import crypto from 'crypto';
 import moderateFrameHandler from './api/moderate-frame.js';
+import {
+  handleAdminDeleteUser,
+  handleAdminListUsers,
+  handleAdminUserStatus,
+  handleGetObmSwitch,
+  handleLoginUser,
+  handleMigrateLocalUsers,
+  handlePostObmSwitch,
+  handlePresenceHeartbeat,
+  handlePresenceOffline,
+  handleRegisterUser,
+  handleSyncUser,
+} from './api/_lib/handlers.ts';
+import type { ReqLike, ResLike } from './api/_lib/userStore.ts';
 
 let globalCrashGuardsInstalled = false;
 function installServerCrashGuards() {
@@ -410,614 +423,49 @@ async function startServer() {
     res.json({ ok: true, ...activeSiteThemeState });
   });
 
-  // Admin ON/OFF Switch for OBM Users (controls whether models appear online or offline/hidden for OBM users)
-  const obmSwitchFile = path.join(uploadsDir, 'obm-switch.json');
-  let obmSwitchState: { obmModelsOnline: boolean; updatedAt: number } = {
-    obmModelsOnline: true,
-    updatedAt: Date.now(),
-  };
-  try {
-    if (fs.existsSync(obmSwitchFile)) {
-      const parsed = JSON.parse(fs.readFileSync(obmSwitchFile, 'utf-8'));
-      if (parsed && typeof parsed.obmModelsOnline === 'boolean') {
-        obmSwitchState = {
-          obmModelsOnline: parsed.obmModelsOnline,
-          updatedAt: Number(parsed.updatedAt) || Date.now(),
-        };
-      }
-    }
-  } catch {}
-
+  // Admin ON/OFF Switch & Persistent Users / Presence / Control (Supabase + Local Disk Store)
   app.get('/api/obm-switch', (req, res) => {
-    const rawUser = typeof req.query.username === 'string' ? req.query.username : '';
-    const norm = normalizeUsernameKey(rawUser);
-    const userRecord = norm ? registeredUsersMap.get(norm) : undefined;
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({
-      ...obmSwitchState,
-      isAccountDisabled: Boolean(userRecord?.isAccountDisabled),
-    });
+    void handleGetObmSwitch(req as unknown as ReqLike, res as unknown as ResLike);
   });
 
-  app.post('/api/obm-switch', async (req, res) => {
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    if (typeof body.obmModelsOnline !== 'boolean') {
-      return res.status(400).json({ error: 'obmModelsOnline boolean is required.' });
-    }
-    obmSwitchState = {
-      obmModelsOnline: body.obmModelsOnline,
-      updatedAt: Date.now(),
-    };
-    try {
-      await fs.promises.writeFile(obmSwitchFile, JSON.stringify(obmSwitchState, null, 2), 'utf-8');
-    } catch (err) {
-      console.error('Failed to persist OBM switch state:', err);
-    }
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, ...obmSwitchState });
+  app.post('/api/obm-switch', (req, res) => {
+    void handlePostObmSwitch(req as unknown as ReqLike, res as unknown as ResLike);
   });
 
-  // =========================================================================
-  // PERSISTENT USER ACCOUNTS (uploads/users.json) + LIVE ONLINE & PHONE TRACKING
-  // =========================================================================
-  const getClientIp = (req: Request): string => {
-    const xff = req.headers['x-forwarded-for'];
-    if (typeof xff === 'string' && xff.trim()) {
-      const parts = xff.split(',');
-      return parts[0].trim();
-    }
-    return req.ip || req.socket?.remoteAddress || '127.0.0.1';
-  };
-
-  interface PersistedUserRecord {
-    username: string;
-    normUsername: string;
-    fullName: string;
-    passwordHash: string;
-    gcashNumber: string;
-    balanceCredit: number;
-    tokens: number;
-    profilePic: string;
-    isObm: boolean;
-    hasVipPass: boolean;
-    vipExpiresAt?: number;
-    lastDeviceName: string;
-    lastAppMode: 'Android App' | 'Mobile Web' | 'Desktop Web';
-    clientIp: string;
-    isAccountDisabled?: boolean;
-    createdAt: number;
-    lastSeenAt: number;
-  }
-
-  interface OnlinePresenceRecord {
-    sessionId: string;
-    username: string;
-    normUsername: string;
-    fullName: string;
-    isRegistered: boolean;
-    isObm: boolean;
-    deviceName: string;
-    appMode: 'Android App' | 'Mobile Web' | 'Desktop Web';
-    clientIp: string;
-    lastSeenAt: number;
-  }
-
-  const usersDbFile = path.join(uploadsDir, 'users.json');
-  const registeredUsersMap = new Map<string, PersistedUserRecord>();
-  const onlinePresenceMap = new Map<string, OnlinePresenceRecord>();
-  const PRESENCE_TTL_MS = 45_000;
-
-  const normalizeUsernameKey = (raw: unknown): string => {
-    if (typeof raw !== 'string') return '';
-    return raw.trim().replace(/^@/, '').toLowerCase();
-  };
-
-  const hashUserPassword = (password: string): string => {
-    const salt = crypto.randomBytes(16).toString('hex');
-    const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-    return `${salt}:${derived}`;
-  };
-
-  const verifyUserPassword = (password: string, storedHash: string): boolean => {
-    if (!password || !storedHash || !storedHash.includes(':')) return false;
-    const [salt, expectedHex] = storedHash.split(':');
-    if (!salt || !expectedHex) return false;
-    try {
-      const derived = crypto.scryptSync(password, salt, 64);
-      const expected = Buffer.from(expectedHex, 'hex');
-      if (derived.length !== expected.length) return false;
-      return crypto.timingSafeEqual(derived, expected);
-    } catch {
-      return false;
-    }
-  };
-
-  const parseServerDeviceInfo = (
-    req: Request,
-    clientDeviceName?: unknown,
-    clientAppMode?: unknown
-  ): { deviceName: string; appMode: 'Android App' | 'Mobile Web' | 'Desktop Web' } => {
-    const ua = String(req.headers['user-agent'] || '');
-    const chModelRaw = String(req.headers['sec-ch-ua-model'] || '').replace(/^"|"$/g, '').trim();
-    const isAndroidUa = /Android/i.test(ua);
-
-    let appMode: 'Android App' | 'Mobile Web' | 'Desktop Web' = 'Desktop Web';
-    if (clientAppMode === 'Android App' || clientAppMode === 'Mobile Web' || clientAppMode === 'Desktop Web') {
-      appMode = clientAppMode;
-    } else if (isAndroidUa && /; wv\)/i.test(ua)) {
-      appMode = 'Android App';
-    } else if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) {
-      appMode = 'Mobile Web';
-    }
-
-    const cleanClientName = typeof clientDeviceName === 'string' ? clientDeviceName.trim().slice(0, 80) : '';
-    // Prefer specific hardware model from Sec-CH-UA-Model or client if generic
-    if (chModelRaw && chModelRaw.toLowerCase() !== 'k') {
-      return {
-        deviceName: isAndroidUa && !chModelRaw.toLowerCase().includes('android')
-          ? `Android • ${chModelRaw}`
-          : chModelRaw,
-        appMode,
-      };
-    }
-
-    if (cleanClientName && !/^Android Phone$|^Web Browser$/i.test(cleanClientName)) {
-      return { deviceName: cleanClientName, appMode };
-    }
-
-    if (isAndroidUa) {
-      const buildMatch = ua.match(/Android[^;)]*;\s*([^;)]+?)\s*(?:Build\/|\))/i);
-      const token = buildMatch?.[1]?.trim() || '';
-      if (token && token.toLowerCase() !== 'k' && !/^linux/i.test(token)) {
-        return { deviceName: `Android • ${token}`, appMode };
-      }
-      if (cleanClientName) return { deviceName: cleanClientName, appMode };
-      const androidVer = ua.match(/Android\s+([0-9.]+)/i)?.[1];
-      return { deviceName: androidVer ? `Android ${androidVer} Phone` : 'Android Phone', appMode };
-    }
-
-    if (cleanClientName) return { deviceName: cleanClientName, appMode };
-    if (/iPhone/i.test(ua)) return { deviceName: 'Apple iPhone (iOS)', appMode };
-    if (/iPad/i.test(ua)) return { deviceName: 'Apple iPad (iPadOS)', appMode };
-    if (/Windows NT/i.test(ua)) return { deviceName: 'Windows PC', appMode };
-    if (/Macintosh/i.test(ua)) return { deviceName: 'Mac Computer', appMode };
-    return { deviceName: 'Web Browser', appMode };
-  };
-
-  try {
-    if (fs.existsSync(usersDbFile)) {
-      const rawUsers = JSON.parse(fs.readFileSync(usersDbFile, 'utf-8'));
-      if (Array.isArray(rawUsers)) {
-        for (const u of rawUsers) {
-          if (u && typeof u.normUsername === 'string' && u.normUsername) {
-            registeredUsersMap.set(u.normUsername, u as PersistedUserRecord);
-          }
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Failed to load persisted users:', err);
-  }
-
-  let usersWriteQueue: Promise<void> = Promise.resolve();
-  const persistUsersToDisk = (): Promise<void> => {
-    const snapshot = Array.from(registeredUsersMap.values());
-    usersWriteQueue = usersWriteQueue
-      .then(async () => {
-        const tmpFile = `${usersDbFile}.tmp`;
-        await fs.promises.writeFile(tmpFile, JSON.stringify(snapshot, null, 2), 'utf-8');
-        await fs.promises.rename(tmpFile, usersDbFile);
-      })
-      .catch((err) => {
-        console.error('Failed to persist users.json:', err);
-      });
-    return usersWriteQueue;
-  };
-
-  const toPublicUser = (u: PersistedUserRecord, isOnlineNow = false) => ({
-    username: u.username,
-    fullName: u.fullName,
-    gcashNumber: u.gcashNumber,
-    balanceCredit: Number(u.balanceCredit) || 0,
-    tokens: Number(u.tokens) || 0,
-    isRegistered: true,
-    profilePic: u.profilePic || '',
-    isObm: u.isObm,
-    hasVipPass: u.isObm ? true : Boolean(u.hasVipPass),
-    vipExpiresAt: u.isObm ? undefined : u.vipExpiresAt,
-    lastDeviceName: u.lastDeviceName || 'Unknown Device',
-    lastAppMode: u.lastAppMode || 'Mobile Web',
-    clientIp: u.clientIp || '127.0.0.1',
-    isAccountDisabled: Boolean(u.isAccountDisabled),
-    lastSeenAt: u.lastSeenAt,
-    createdAt: u.createdAt,
-    isOnlineNow,
+  app.post('/api/users/register', (req, res) => {
+    void handleRegisterUser(req as unknown as ReqLike, res as unknown as ResLike);
   });
 
-  const pruneStalePresence = () => {
-    const cutoff = Date.now() - PRESENCE_TTL_MS;
-    for (const [sid, rec] of onlinePresenceMap.entries()) {
-      if (rec.lastSeenAt < cutoff) {
-        onlinePresenceMap.delete(sid);
-      }
-    }
-  };
-
-  app.post('/api/users/register', async (req, res) => {
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const cleanUsername = typeof body.username === 'string' ? body.username.trim().replace(/^@/, '').slice(0, 48) : '';
-    const normUsername = normalizeUsernameKey(cleanUsername);
-    const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 80) : '';
-    const password = typeof body.password === 'string' ? body.password : '';
-    const gcashNumber = typeof body.gcashNumber === 'string' ? body.gcashNumber.trim().slice(0, 32) : '';
-    const profilePic = typeof body.profilePic === 'string' ? body.profilePic.trim().slice(0, 500) : '';
-
-    if (!normUsername || !fullName || !password || !gcashNumber) {
-      return res.status(400).json({ error: 'Please fill in Username, Full Name, Password, and GCash number.' });
-    }
-    if (registeredUsersMap.has(normUsername)) {
-      return res.status(409).json({
-        error: `Username @${cleanUsername} is already registered! Log In anytime gamit ang app o browser.`,
-      });
-    }
-
-    const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
-    const now = Date.now();
-    const isObm = /obm/i.test(cleanUsername);
-    const clientIp = getClientIp(req);
-    const record: PersistedUserRecord = {
-      username: cleanUsername,
-      normUsername,
-      fullName,
-      passwordHash: hashUserPassword(password),
-      gcashNumber,
-      balanceCredit: 0,
-      tokens: 0,
-      profilePic,
-      isObm,
-      hasVipPass: isObm,
-      lastDeviceName: deviceName,
-      lastAppMode: appMode,
-      clientIp,
-      createdAt: now,
-      lastSeenAt: now,
-    };
-
-    registeredUsersMap.set(normUsername, record);
-    await persistUsersToDisk();
-
-    if (typeof body.sessionId === 'string' && body.sessionId.trim()) {
-      onlinePresenceMap.set(body.sessionId.trim().slice(0, 80), {
-        sessionId: body.sessionId.trim().slice(0, 80),
-        username: record.username,
-        normUsername: record.normUsername,
-        fullName: record.fullName,
-        isRegistered: true,
-        isObm: record.isObm,
-        deviceName,
-        appMode,
-        clientIp,
-        lastSeenAt: now,
-      });
-    }
-
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, user: toPublicUser(record, true), obmModelsOnline: obmSwitchState.obmModelsOnline });
+  app.post('/api/users/login', (req, res) => {
+    void handleLoginUser(req as unknown as ReqLike, res as unknown as ResLike);
   });
 
-  app.post('/api/users/login', async (req, res) => {
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const rawIdentifier =
-      typeof body.identifier === 'string'
-        ? body.identifier.trim()
-        : typeof body.username === 'string'
-          ? body.username.trim()
-          : '';
-    const normQuery = normalizeUsernameKey(rawIdentifier);
-    const password = typeof body.password === 'string' ? body.password : '';
-
-    if (!normQuery || !password) {
-      return res.status(400).json({ error: 'Please enter your Username/Name and Password.' });
-    }
-
-    let found: PersistedUserRecord | undefined = registeredUsersMap.get(normQuery);
-    if (!found) {
-      const lowerFull = rawIdentifier.toLowerCase();
-      for (const candidate of registeredUsersMap.values()) {
-        if (candidate.fullName.trim().toLowerCase() === lowerFull) {
-          found = candidate;
-          break;
-        }
-      }
-    }
-
-    if (!found) {
-      return res.status(404).json({
-        error: 'This username is not registered yet. Please Sign Up (User) first or check the spelling.',
-        notFound: true,
-      });
-    }
-
-    const passwordMatches =
-      verifyUserPassword(password, found.passwordHash) ||
-      verifyUserPassword(password.trim(), found.passwordHash);
-    if (!passwordMatches) {
-      return res.status(401).json({
-        error: 'Incorrect password for this account! Please check your password.',
-      });
-    }
-
-    if (found.isAccountDisabled) {
-      return res.status(403).json({
-        error: 'Naka-OFF ang iyong account sa Admin. Hindi ka makakapasok hangga\'t hindi ito ini-ON ng Admin sa Admin Dashboard.',
-        isAccountDisabled: true,
-      });
-    }
-
-    if (found.isObm && !obmSwitchState.obmModelsOnline) {
-      return res.status(403).json({
-        error: 'Pansamantalang naka-OFF ang OBM system sa Admin Dashboard. Naka-offline muna ang lahat ng mga OBM user.',
-        isObmOffline: true,
-      });
-    }
-
-    const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
-    const clientIp = getClientIp(req);
-    const now = Date.now();
-    found.lastDeviceName = deviceName;
-    found.lastAppMode = appMode;
-    found.clientIp = clientIp;
-    found.lastSeenAt = now;
-    if (found.isObm) found.hasVipPass = true;
-    await persistUsersToDisk();
-
-    if (typeof body.sessionId === 'string' && body.sessionId.trim()) {
-      onlinePresenceMap.set(body.sessionId.trim().slice(0, 80), {
-        sessionId: body.sessionId.trim().slice(0, 80),
-        username: found.username,
-        normUsername: found.normUsername,
-        fullName: found.fullName,
-        isRegistered: true,
-        isObm: found.isObm,
-        deviceName,
-        appMode,
-        clientIp,
-        lastSeenAt: now,
-      });
-    }
-
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, user: toPublicUser(found, true), obmModelsOnline: obmSwitchState.obmModelsOnline });
+  app.post('/api/users/sync', (req, res) => {
+    void handleSyncUser(req as unknown as ReqLike, res as unknown as ResLike);
   });
 
-  app.post('/api/users/sync', async (req, res) => {
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const normUsername = normalizeUsernameKey(body.username);
-    if (!normUsername) {
-      return res.status(400).json({ error: 'username is required' });
-    }
-    const existing = registeredUsersMap.get(normUsername);
-    if (!existing) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-    if (typeof body.balanceCredit === 'number' && Number.isFinite(body.balanceCredit) && body.balanceCredit >= 0) {
-      existing.balanceCredit = Math.round(body.balanceCredit);
-    }
-    if (typeof body.tokens === 'number' && Number.isFinite(body.tokens) && body.tokens >= 0) {
-      existing.tokens = Math.round(body.tokens);
-    }
-    if (typeof body.profilePic === 'string') {
-      existing.profilePic = body.profilePic.trim().slice(0, 500);
-    }
-    if (typeof body.hasVipPass === 'boolean') {
-      existing.hasVipPass = existing.isObm ? true : body.hasVipPass;
-    }
-    if (typeof body.vipExpiresAt === 'number' && Number.isFinite(body.vipExpiresAt)) {
-      existing.vipExpiresAt = existing.isObm ? undefined : body.vipExpiresAt;
-    }
-    const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
-    const clientIp = getClientIp(req);
-    existing.lastDeviceName = deviceName;
-    existing.lastAppMode = appMode;
-    existing.clientIp = clientIp;
-    existing.lastSeenAt = Date.now();
-    await persistUsersToDisk();
-
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, user: toPublicUser(existing, true), obmModelsOnline: obmSwitchState.obmModelsOnline });
-  });
-
-  // Migrate any legacy browser-only localStorage users into persistent server disk once
-  app.post('/api/users/migrate-local', async (req, res) => {
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const incoming = Array.isArray(body.users) ? body.users : [];
-    const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
-    const clientIp = getClientIp(req);
-    let added = 0;
-
-    for (const raw of incoming.slice(0, 100)) {
-      if (!raw || typeof raw !== 'object') continue;
-      const item = raw as Record<string, unknown>;
-      const cleanUsername = typeof item.username === 'string' ? item.username.trim().replace(/^@/, '').slice(0, 48) : '';
-      const norm = normalizeUsernameKey(cleanUsername);
-      const pwd = typeof item.password === 'string' ? item.password : '';
-      if (!norm || !pwd || registeredUsersMap.has(norm)) continue;
-
-      const isObm = /obm/i.test(cleanUsername);
-      const now = Date.now();
-      registeredUsersMap.set(norm, {
-        username: cleanUsername,
-        normUsername: norm,
-        fullName: typeof item.fullName === 'string' && item.fullName.trim() ? item.fullName.trim().slice(0, 80) : cleanUsername,
-        passwordHash: hashUserPassword(pwd),
-        gcashNumber: typeof item.gcashNumber === 'string' ? item.gcashNumber.trim().slice(0, 32) : '',
-        balanceCredit: typeof item.balanceCredit === 'number' && Number.isFinite(item.balanceCredit) ? Math.max(0, Math.round(item.balanceCredit)) : 0,
-        tokens: typeof item.tokens === 'number' && Number.isFinite(item.tokens) ? Math.max(0, Math.round(item.tokens)) : 0,
-        profilePic: typeof item.profilePic === 'string' ? item.profilePic.trim().slice(0, 500) : '',
-        isObm,
-        hasVipPass: isObm || Boolean(item.hasVipPass),
-        vipExpiresAt: typeof item.vipExpiresAt === 'number' ? item.vipExpiresAt : undefined,
-        lastDeviceName: deviceName,
-        lastAppMode: appMode,
-        clientIp,
-        createdAt: now,
-        lastSeenAt: now,
-      });
-      added += 1;
-    }
-
-    if (added > 0) {
-      await persistUsersToDisk();
-    }
-    return res.json({ ok: true, added, totalUsers: registeredUsersMap.size });
+  app.post('/api/users/migrate-local', (req, res) => {
+    void handleMigrateLocalUsers(req as unknown as ReqLike, res as unknown as ResLike);
   });
 
   app.post('/api/presence/heartbeat', (req, res) => {
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const sessionId =
-      typeof body.sessionId === 'string' && body.sessionId.trim()
-        ? body.sessionId.trim().slice(0, 80)
-        : `anon_${req.ip || 'client'}`;
-    const normUsername = normalizeUsernameKey(body.username);
-    const isRegistered = Boolean(body.isRegistered && normUsername);
-    const userRecord = isRegistered ? registeredUsersMap.get(normUsername) : undefined;
-    const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
-    const clientIp = getClientIp(req);
-    const now = Date.now();
-    const displayUsername = userRecord?.username || (typeof body.username === 'string' ? body.username.trim().replace(/^@/, '').slice(0, 48) : '');
-    const isObm = Boolean(isRegistered && /obm/i.test(displayUsername));
-
-    onlinePresenceMap.set(sessionId, {
-      sessionId,
-      username: isRegistered && displayUsername ? displayUsername : 'Guest Viewer',
-      normUsername: isRegistered ? normUsername : '',
-      fullName: userRecord?.fullName || (typeof body.fullName === 'string' && body.fullName.trim() ? body.fullName.trim().slice(0, 80) : 'Guest'),
-      isRegistered,
-      isObm,
-      deviceName,
-      appMode,
-      clientIp,
-      lastSeenAt: now,
-    });
-
-    if (userRecord) {
-      const deviceChanged = userRecord.lastDeviceName !== deviceName || userRecord.lastAppMode !== appMode || userRecord.clientIp !== clientIp;
-      userRecord.lastDeviceName = deviceName;
-      userRecord.lastAppMode = appMode;
-      userRecord.clientIp = clientIp;
-      userRecord.lastSeenAt = now;
-      if (deviceChanged) {
-        void persistUsersToDisk();
-      }
-    }
-
-    pruneStalePresence();
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({
-      ok: true,
-      serverTime: now,
-      obmModelsOnline: obmSwitchState.obmModelsOnline,
-      isAccountDisabled: Boolean(userRecord?.isAccountDisabled),
-    });
+    void handlePresenceHeartbeat(req as unknown as ReqLike, res as unknown as ResLike);
   });
 
-  app.post('/api/presence/offline', (req, res) => {
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim().slice(0, 80) : '';
-    if (sessionId) {
-      onlinePresenceMap.delete(sessionId);
-    }
-    return res.json({ ok: true });
+  app.post('/api/presence/offline', express.text({ type: 'text/plain' }), (req, res) => {
+    void handlePresenceOffline(req as unknown as ReqLike, res as unknown as ResLike);
   });
 
-  app.get('/api/admin/users', (_req, res) => {
-    pruneStalePresence();
-    const activeSessions = Array.from(onlinePresenceMap.values()).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
-
-    const onlineUserSessionsMap = new Map<string, OnlinePresenceRecord>();
-    let onlineGuestViewers = 0;
-    for (const sess of activeSessions) {
-      if (sess.isRegistered && sess.normUsername) {
-        if (!onlineUserSessionsMap.has(sess.normUsername)) {
-          onlineUserSessionsMap.set(sess.normUsername, sess);
-        }
-      } else {
-        onlineGuestViewers += 1;
-      }
-    }
-
-    const users = Array.from(registeredUsersMap.values())
-      .map((u) => {
-        const activeSess = onlineUserSessionsMap.get(u.normUsername);
-        const publicUser = toPublicUser(u, Boolean(activeSess));
-        if (activeSess) {
-          publicUser.lastDeviceName = activeSess.deviceName;
-          publicUser.lastAppMode = activeSess.appMode;
-          publicUser.lastSeenAt = activeSess.lastSeenAt;
-        }
-        return publicUser;
-      })
-      .sort((a, b) => Number(b.isOnlineNow) - Number(a.isOnlineNow) || (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
-
-    let onlineObmUsers = 0;
-    for (const sess of onlineUserSessionsMap.values()) {
-      if (sess.isObm) onlineObmUsers += 1;
-    }
-
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({
-      users,
-      onlineSummary: {
-        totalOnlineAll: activeSessions.length,
-        onlineRegisteredUsers: onlineUserSessionsMap.size,
-        onlineObmUsers,
-        onlineGuestViewers,
-        activeSessions,
-      },
-    });
+  app.get('/api/admin/users', (req, res) => {
+    void handleAdminListUsers(req as unknown as ReqLike, res as unknown as ResLike);
   });
 
-  app.delete('/api/admin/users/:username', async (req, res) => {
-    const norm = normalizeUsernameKey(req.params.username);
-    if (!norm) {
-      return res.status(400).json({ error: 'Invalid username' });
-    }
-    const existed = registeredUsersMap.delete(norm);
-    for (const [sid, sess] of onlinePresenceMap.entries()) {
-      if (sess.normUsername === norm) {
-        onlinePresenceMap.delete(sid);
-      }
-    }
-    if (existed) {
-      await persistUsersToDisk();
-    }
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, deleted: existed });
+  app.delete('/api/admin/users/:username', (req, res) => {
+    void handleAdminDeleteUser(req as unknown as ReqLike, res as unknown as ResLike, req.params.username);
   });
 
-  // Admin Toggle Switch to force a specific User (OBM or regular) Offline / Online
-  app.post('/api/admin/users/:username/status', async (req, res) => {
-    const norm = normalizeUsernameKey(req.params.username);
-    if (!norm) {
-      return res.status(400).json({ error: 'Invalid username' });
-    }
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const isAccountDisabled = Boolean(body.isAccountDisabled);
-    const user = registeredUsersMap.get(norm);
-    if (!user) {
-      return res.status(404).json({ error: 'User not found in system' });
-    }
-    user.isAccountDisabled = isAccountDisabled;
-    if (isAccountDisabled) {
-      for (const [sid, sess] of onlinePresenceMap.entries()) {
-        if (sess.normUsername === norm) {
-          onlinePresenceMap.delete(sid);
-        }
-      }
-    }
-    await persistUsersToDisk();
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, user: toPublicUser(user, !isAccountDisabled) });
+  app.post('/api/admin/users/:username/status', (req, res) => {
+    void handleAdminUserStatus(req as unknown as ReqLike, res as unknown as ResLike, req.params.username);
   });
 
   // Strict HTTPS URL sanitizer for third-party model media/stream fields

@@ -9831,18 +9831,24 @@ export default function App() {
             {/* BOX 4B: REGISTERED USERS ACCOUNTS + LIVE ONLINE & PHONE MODEL MONITOR */}
             {adminActiveTab === 'users' && (() => {
               const mergedUsersMap = new Map<string, MaleUser>();
-              for (const su of adminServerUsers) {
-                const norm = su.username.trim().replace(/^@/, '').toLowerCase();
-                if (norm) mergedUsersMap.set(norm, su);
-              }
               for (const lu of registeredUsers) {
                 const norm = lu.username.trim().replace(/^@/, '').toLowerCase();
-                if (!norm) continue;
-                const existing = mergedUsersMap.get(norm);
-                if (!existing) {
-                  mergedUsersMap.set(norm, lu);
-                } else if (!existing.password && lu.password) {
-                  mergedUsersMap.set(norm, { ...existing, password: lu.password });
+                if (norm) mergedUsersMap.set(norm, lu);
+              }
+              for (const su of adminServerUsers) {
+                const norm = su.username.trim().replace(/^@/, '').toLowerCase();
+                if (norm) {
+                  const existing = mergedUsersMap.get(norm);
+                  mergedUsersMap.set(norm, {
+                    ...(existing || su),
+                    ...su,
+                    balanceCredit: su.balanceCredit || existing?.balanceCredit || 0,
+                    tokens: su.tokens ?? existing?.tokens ?? 0,
+                    isObm: Boolean(su.isObm || existing?.isObm || /obm/i.test(su.username || '') || /obm/i.test(existing?.username || '')),
+                    isObmApproved: su.isObmApproved ?? existing?.isObmApproved,
+                    hasVipPass: su.hasVipPass ?? existing?.hasVipPass,
+                    isAccountDisabled: su.isAccountDisabled ?? existing?.isAccountDisabled,
+                  });
                 }
               }
               const isPendingObmUser = (u: MaleUser) =>

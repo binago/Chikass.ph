@@ -416,6 +416,12 @@ const backupDeletedFiles = [
   '/tmp/chikas_deleted_backup.json',
 ];
 
+const backupSwitchFiles = [
+  path.join(process.cwd(), 'uploads', 'obm-switch.json'),
+  path.join(process.cwd(), '.data', 'obm-switch.json'),
+  '/tmp/chikas_obm_switch.json',
+];
+
 declare global {
   var _chikasMemUsers: Map<string, PersistedUserRecord> | undefined;
   var _chikasMemPresence: Map<string, OnlinePresenceRecord> | undefined;
@@ -507,19 +513,36 @@ function ensureLocalLoaded() {
     } catch {}
   }
 
-  try {
-    if (fs.existsSync(obmSwitchFile)) {
-      const parsed = JSON.parse(fs.readFileSync(obmSwitchFile, 'utf-8'));
-      if (parsed && typeof parsed.obmModelsOnline === 'boolean') {
-        globalThis._chikasMemSwitch = {
-          obmModelsOnline: parsed.obmModelsOnline,
-          updatedAt: Number(parsed.updatedAt) || Date.now(),
-        };
+  const switchCheckFiles = new Set<string>([obmSwitchFile, ...backupSwitchFiles]);
+  for (const fp of switchCheckFiles) {
+    try {
+      if (fs.existsSync(fp)) {
+        const parsed = JSON.parse(fs.readFileSync(fp, 'utf-8'));
+        if (parsed && typeof parsed.obmModelsOnline === 'boolean') {
+          globalThis._chikasMemSwitch = {
+            obmModelsOnline: parsed.obmModelsOnline,
+            updatedAt: Number(parsed.updatedAt) || Date.now(),
+          };
+          break;
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
   if (!globalThis._chikasMemSwitch) {
-    globalThis._chikasMemSwitch = { obmModelsOnline: false, updatedAt: Date.now() };
+    globalThis._chikasMemSwitch = { obmModelsOnline: true, updatedAt: Date.now() };
+    void persistSwitchState(globalThis._chikasMemSwitch);
+  }
+}
+
+async function persistSwitchState(state: ObmSwitchState) {
+  const raw = JSON.stringify(state, null, 2);
+  const targets = new Set<string>([obmSwitchFile, ...backupSwitchFiles]);
+  for (const fp of targets) {
+    try {
+      const dir = path.dirname(fp);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      await fs.promises.writeFile(fp, raw, 'utf-8');
+    } catch {}
   }
 }
 
@@ -590,9 +613,7 @@ export async function setObmSwitchState(obmModelsOnline: boolean): Promise<ObmSw
   }
   ensureLocalLoaded();
   globalThis._chikasMemSwitch = next;
-  try {
-    await fs.promises.writeFile(obmSwitchFile, JSON.stringify(next, null, 2), 'utf-8');
-  } catch {}
+  await persistSwitchState(next);
   return next;
 }
 
@@ -661,6 +682,77 @@ export async function upsertUser(record: PersistedUserRecord): Promise<Persisted
     } catch {}
   }
   return record;
+}
+
+export interface UserFieldPatch {
+  plainPassword?: string;
+  balanceCredit?: number;
+  tokens?: number;
+  profilePic?: string;
+  isObm?: boolean;
+  hasVipPass?: boolean;
+  vipExpiresAt?: number;
+  lastDeviceName?: string;
+  lastAppMode?: 'Android App' | 'Mobile Web' | 'Desktop Web';
+  clientIp?: string;
+  isAccountDisabled?: boolean;
+  lastSeenAt?: number;
+}
+
+export async function patchUserFields(
+  normUsername: string,
+  patch: UserFieldPatch
+): Promise<PersistedUserRecord | null> {
+  if (!normUsername) return null;
+  ensureLocalLoaded();
+  if (memDeleted.has(normUsername)) return null;
+
+  const existing = memUsers.get(normUsername);
+  if (existing) {
+    const updated: PersistedUserRecord = { ...existing, ...patch };
+    memUsers.set(normUsername, updated);
+    await persistLocalUsers();
+  }
+
+  if (isSupabaseConfigured()) {
+    const rowPatch: Record<string, unknown> = {};
+    if (patch.balanceCredit !== undefined) rowPatch.balance_credit = Number(patch.balanceCredit) || 0;
+    if (patch.tokens !== undefined) rowPatch.tokens = Number(patch.tokens) || 0;
+    if (patch.profilePic !== undefined) rowPatch.profile_pic = patch.profilePic;
+    if (patch.isObm !== undefined) rowPatch.is_obm = Boolean(patch.isObm);
+    if (patch.hasVipPass !== undefined) rowPatch.has_vip_pass = Boolean(patch.hasVipPass);
+    if (patch.vipExpiresAt !== undefined) rowPatch.vip_expires_at = patch.vipExpiresAt ?? null;
+    if (patch.lastDeviceName !== undefined) rowPatch.last_device_name = patch.lastDeviceName;
+    if (patch.lastAppMode !== undefined) rowPatch.last_app_mode = patch.lastAppMode;
+    if (patch.clientIp !== undefined) rowPatch.client_ip = patch.clientIp;
+    if (patch.isAccountDisabled !== undefined) rowPatch.is_account_disabled = Boolean(patch.isAccountDisabled);
+    if (patch.lastSeenAt !== undefined) rowPatch.last_seen_at = Number(patch.lastSeenAt) || Date.now();
+
+    if (Object.keys(rowPatch).length > 0) {
+      try {
+        const resp = await supabaseFetch<SupabaseUserRow[]>(
+          `chikas_users?norm_username=eq.${encodeURIComponent(normUsername)}`,
+          {
+            method: 'PATCH',
+            headers: { Prefer: 'return=representation' },
+            body: JSON.stringify(rowPatch),
+          }
+        );
+        if (resp.ok && Array.isArray(resp.data) && resp.data.length > 0) {
+          const su = rowToUser(resp.data[0]);
+          const localPwd = patch.plainPassword ?? existing?.plainPassword;
+          if (!su.plainPassword && localPwd) {
+            su.plainPassword = localPwd;
+          }
+          memUsers.set(su.normUsername, su);
+          await persistLocalUsers();
+          return su;
+        }
+      } catch {}
+    }
+  }
+
+  return memUsers.get(normUsername) || null;
 }
 
 export async function deleteUserByNormUsername(normUsername: string): Promise<boolean> {

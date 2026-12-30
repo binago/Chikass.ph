@@ -527,7 +527,8 @@ const CATEGORIES = [
   'All',
   '🔴 Live Model',
   '🔒 Private Model',
-  '🍒 Teen (18+)'
+  '🍒 Teen (18+)',
+  '💑 Couple'
 ];
 
 const isPinayModel = (
@@ -546,6 +547,12 @@ const isTeenModel = (m: Pick<ModelAccount, 'tags' | 'stageName' | 'realName' | '
   if ((m.tags || []).some((t) => /teen/i.test(t))) return true;
   if (/teen/i.test(`${m.stageName || ''} ${m.realName || ''}`)) return true;
   return typeof m.age === 'number' && m.age >= 18 && m.age <= 19;
+};
+
+const isCoupleModel = (m: Pick<ModelAccount, 'tags' | 'stageName' | 'realName'>): boolean => {
+  if ((m.tags || []).some((t) => /couple/i.test(t))) return true;
+  if (/\bcouples?\b/i.test(`${m.stageName || ''} ${m.realName || ''}`)) return true;
+  return false;
 };
 
 const compareModelsPinayOnlineFirst = (a: ModelAccount, b: ModelAccount): number => {
@@ -791,6 +798,7 @@ export default function App() {
       return null;
     }
   });
+  const [isLayoutBarOpen, setIsLayoutBarOpen] = useState(false);
   const [adminUserSearch, setAdminUserSearch] = useState('');
   const [adminModelSearch, setAdminModelSearch] = useState('');
   const [adminLiveSearch, setAdminLiveSearch] = useState('');
@@ -802,6 +810,9 @@ export default function App() {
   const lowEndHardware = useMemo(() => isLowEndDevice(), []);
   const clientSessionIdRef = useRef<string>(getOrCreateClientSessionId());
   const [adminServerUsers, setAdminServerUsers] = useState<MaleUser[]>([]);
+  const adminStatusLockRef = useRef<
+    Map<string, { isAccountDisabled: boolean; isObmApproved?: boolean; expiresAt: number }>
+  >(new Map());
   const [adminOnlineSummary, setAdminOnlineSummary] = useState<AdminOnlineSummary>({
     totalOnlineAll: 0,
     onlineRegisteredUsers: 0,
@@ -1305,6 +1316,7 @@ export default function App() {
       viewersCount?: number;
       tags?: string[];
       languages?: string[];
+      gender?: string;
     },
     extraTags?: string[]
   ): ModelAccount => {
@@ -1322,6 +1334,10 @@ export default function App() {
     const cc = (item.countryCode || '').toUpperCase();
     if (cc === 'PH' && !mergedTags.includes('pinay')) {
       mergedTags.push('pinay');
+    }
+    if ((item.gender || '').toLowerCase().includes('couple')) {
+      if (!mergedTags.includes('couple')) mergedTags.push('couple');
+      if (!mergedTags.includes('couples')) mergedTags.push('couples');
     }
     return {
       id: item.id,
@@ -1506,6 +1522,35 @@ export default function App() {
       for (const batch of [teenBatch0, teenBatch400]) {
         for (const raw of Array.isArray(batch.data?.models) ? batch.data.models : []) {
           incoming.push(mapApiModelItem(raw, ['girls/teens', 'teen', 'teens']));
+        }
+      }
+      if (incoming.length === 0) return;
+
+      setExternalModelsList((prev) => {
+        const mergedMap = new Map<string, ModelAccount>();
+        prev.forEach((m) => mergedMap.set(m.id, m));
+        incoming.forEach((m) => upsertModelIntoMap(mergedMap, m));
+        return Array.from(mergedMap.values());
+      });
+    } catch {}
+  };
+
+  // Sync live Couple models and merge into current synced pool without discarding Pinay, Teen, or global online models
+  const syncCoupleModelsIntoPool = async () => {
+    try {
+      const [couplePhBatch, coupleBatch0, coupleBatch400] = await Promise.all([
+        fetchModelsBatchWithFallback('limit=400&gender=couple&modelsCountry=ph', 'ph').catch(() => ({ ok: false, data: { models: [] } })),
+        fetchModelsBatchWithFallback('limit=400&gender=couple', '').catch(() => ({ ok: false, data: { models: [] } })),
+        fetchModelsBatchWithFallback('limit=400&offset=400&gender=couple', '').catch(() => ({ ok: false, data: { models: [] } })),
+      ]);
+
+      const incoming: ModelAccount[] = [];
+      for (const raw of Array.isArray(couplePhBatch.data?.models) ? couplePhBatch.data.models : []) {
+        incoming.push(mapApiModelItem({ ...raw, countryCode: 'PH', gender: 'couple' }, ['couple', 'couples', 'pinay']));
+      }
+      for (const batch of [coupleBatch0, coupleBatch400]) {
+        for (const raw of Array.isArray(batch.data?.models) ? batch.data.models : []) {
+          incoming.push(mapApiModelItem({ ...raw, gender: 'couple' }, ['couple', 'couples']));
         }
       }
       if (incoming.length === 0) return;
@@ -1710,17 +1755,24 @@ export default function App() {
             .then(res => (res.ok ? res.data : { models: [] }))
             .catch(() => ({ models: [] }))
         );
-        // Also fetch extra Teen (18+) page on first background wave so Teen catalog is rich
+        // Also fetch extra Teen (18+) and Couple pages on first background wave so both catalogs are rich & synced
         const extraTeenPromise =
           !currentNet.isSlow && isDefaultFullSync && offset === BATCH_SIZE
             ? fetchModelsBatchWithFallback(buildBatchQuery(400, '', 'girls/teens', 400), '', signal)
                 .then(res => (res.ok ? res.data : { models: [] }))
                 .catch(() => ({ models: [] }))
             : Promise.resolve({ models: [] });
+        const extraCouplePromise =
+          !currentNet.isSlow && isDefaultFullSync && offset === BATCH_SIZE
+            ? fetchModelsBatchWithFallback('limit=400&gender=couple', '', signal)
+                .then(res => (res.ok ? res.data : { models: [] }))
+                .catch(() => ({ models: [] }))
+            : Promise.resolve({ models: [] });
 
-        const [waveResults, extraTeenData] = await Promise.all([
+        const [waveResults, extraTeenData, extraCoupleData] = await Promise.all([
           Promise.all(wavePromises),
-          extraTeenPromise
+          extraTeenPromise,
+          extraCouplePromise
         ]);
         if (syncSessionIdRef.current !== mySessionId) return;
 
@@ -1743,6 +1795,11 @@ export default function App() {
         }
         for (const raw of Array.isArray(extraTeenData?.models) ? extraTeenData.models : []) {
           if (upsertModelIntoMap(seenMap, mapApiModelItem(raw, ['girls/teens', 'teen', 'teens']))) {
+            addedInWave++;
+          }
+        }
+        for (const raw of Array.isArray(extraCoupleData?.models) ? extraCoupleData.models : []) {
+          if (upsertModelIntoMap(seenMap, mapApiModelItem({ ...raw, gender: 'couple' }, ['couple', 'couples']))) {
             addedInWave++;
           }
         }
@@ -1941,6 +1998,13 @@ export default function App() {
       return;
     }
 
+    if (['couple', 'couples'].includes(trimmed.toLowerCase())) {
+      setSearchQuery('');
+      setActiveSmartSearchLabel('');
+      handleSelectCategory('💑 Couple');
+      return;
+    }
+
     const resolved = resolveSmartSearchFilter(trimmed);
     if (resolved) {
       setActiveSmartSearchLabel(resolved.label);
@@ -1973,6 +2037,8 @@ export default function App() {
     });
     if (category === '🍒 Teen (18+)') {
       void syncTeenModelsIntoPool();
+    } else if (category === '💑 Couple') {
+      void syncCoupleModelsIntoPool();
     }
   };
 
@@ -2868,7 +2934,7 @@ export default function App() {
           isAccountDisabled?: boolean;
           isObmApproved?: boolean;
         };
-        if (active && typeof data.obmModelsOnline === 'boolean') {
+        if (active && !isTogglingObmSwitch && typeof data.obmModelsOnline === 'boolean') {
           const nextVal = data.obmModelsOnline;
           if (nextVal !== obmModelsOnline) {
             if (!nextVal && !isAdminLoggedIn && !loggedInModelId) {
@@ -2969,7 +3035,7 @@ export default function App() {
       window.clearInterval(intervalId);
       window.removeEventListener('storage', onStorage);
     };
-  }, [obmModelsOnline, isObmAccount, maleUser.isRegistered, maleUser.username, maleUser.isAccountDisabled, maleUser.isObmApproved, maleUser.hasVipPass]);
+  }, [obmModelsOnline, isTogglingObmSwitch, isObmAccount, maleUser.isRegistered, maleUser.username, maleUser.isAccountDisabled, maleUser.isObmApproved, maleUser.hasVipPass]);
 
   // Ensure restricted accounts (e.g. obm.nhess and OBM users) can never open or inherit the Admin Dashboard
   useEffect(() => {
@@ -3144,11 +3210,25 @@ export default function App() {
       };
       if (Array.isArray(data?.users)) {
         const deletedSet = getClientDeletedUsernames();
-        setAdminServerUsers(prev => {
+        const nowTs = Date.now();
+        setAdminServerUsers(() => {
           const map = new Map<string, MaleUser>();
           for (const u of data.users!) {
             const norm = u.username.trim().replace(/^@/, '').toLowerCase();
-            if (norm && !deletedSet.has(norm)) map.set(norm, u);
+            if (!norm || deletedSet.has(norm)) continue;
+            const lock = adminStatusLockRef.current.get(norm);
+            if (lock && lock.expiresAt > nowTs) {
+              map.set(norm, {
+                ...u,
+                isAccountDisabled: lock.isAccountDisabled,
+                ...(typeof lock.isObmApproved === 'boolean'
+                  ? { isObmApproved: lock.isObmApproved, hasVipPass: lock.isObmApproved }
+                  : {}),
+              });
+            } else {
+              if (lock) adminStatusLockRef.current.delete(norm);
+              map.set(norm, u);
+            }
           }
           // Also retain any local registered users not yet synced to server (excluding deleted)
           for (const lu of registeredUsers) {
@@ -3751,6 +3831,15 @@ export default function App() {
         : `Restored preset layout: ${activeSiteTheme.layoutLabel}`,
       'success'
     );
+  };
+
+  const handleQuickSwitchLayout = (nextLayout: ThemeLayoutVariant) => {
+    if (isAdminLoggedIn && !isAdminBlockedUser) {
+      handleApplyLayoutOverride(nextLayout);
+    } else {
+      setLayoutOverride(nextLayout);
+      showToast(`Layout: ${LAYOUT_VARIANT_LABELS[nextLayout]}`, 'success');
+    }
   };
 
   const handleSelectAdminTab = (tab: AdminTab) => {
@@ -4866,6 +4955,12 @@ export default function App() {
           /teen/i.test(`${video.title} ${video.creator} ${video.category}`)
         );
       }
+      if (selectedCategory === '💑 Couple') {
+        return matchesSearch && (
+          (video.tags || []).some(t => /couple/i.test(t)) ||
+          /\bcouples?\b/i.test(`${video.title} ${video.creator} ${video.category}`)
+        );
+      }
       return matchesSearch && video.category.toLowerCase().includes(selectedCategory.replace(/[^a-zA-Z]/g, '').toLowerCase());
     });
   }, [allStreamVideos, deferredSearchQuery, activeSmartSearchLabel, selectedCategory]);
@@ -4926,6 +5021,9 @@ export default function App() {
         if (selectedCategory === '🍒 Teen (18+)' && !isTeenModel(m)) {
           continue;
         }
+        if (selectedCategory === '💑 Couple' && !isCoupleModel(m)) {
+          continue;
+        }
 
         if (m.isPrivate) {
           privateVipModels.push(m);
@@ -4950,7 +5048,8 @@ export default function App() {
     const showPrivateSection =
       selectedCategory === '🔒 Private Model' ||
       selectedCategory === 'All' ||
-      selectedCategory === '🍒 Teen (18+)';
+      selectedCategory === '🍒 Teen (18+)' ||
+      selectedCategory === '💑 Couple';
 
     const usedFreeIds = new Set<string>();
     const claimUniqueFree = (pool: ModelAccount[], count: number): ModelAccount[] => {
@@ -6282,6 +6381,7 @@ export default function App() {
           {[
             { label: '🇵🇭 Pinay', query: 'pinay' },
             { label: '🍒 Teen (18+)', query: 'teen' },
+            { label: '💑 Couple', query: 'couple' },
             { label: '🇯🇵 Japanese', query: 'japanese' },
             { label: '🇰🇷 Korean', query: 'korean' },
             { label: '🇹🇭 Thai', query: 'thai' },
@@ -6299,34 +6399,94 @@ export default function App() {
         </div>
       </div>
 
-      {/* CATEGORIES / FILTER PILLS BAR */}
-      <div className="theme-surface-alt border-b px-3 sm:px-4 lg:px-8 py-2.5 overflow-x-auto whitespace-nowrap scrollbar-none flex items-center gap-2">
-        {(selectedCategory !== 'All' || searchQuery.trim() !== '' || activeSmartSearchLabel) && (
+      {/* CATEGORIES / FILTER PILLS BAR + QUICK LAYOUT DESIGN TOGGLE */}
+      <div className="theme-surface-alt border-b px-3 sm:px-4 lg:px-8 py-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="overflow-x-auto whitespace-nowrap scrollbar-none flex items-center gap-2 min-w-0 flex-1">
+            {(selectedCategory !== 'All' || searchQuery.trim() !== '' || activeSmartSearchLabel) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('All');
+                  applySmartSearchOrFilter('');
+                }}
+                className="px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-extrabold bg-[#1c2334] hover:bg-[#27314a] border border-cyan-500/40 text-cyan-300 flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to All</span>
+              </button>
+            )}
+            {CATEGORIES.map(category => (
+              <button
+                key={category}
+                onClick={() => handleSelectCategory(category)}
+                className={`px-3.5 sm:px-4 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold transition-all shrink-0 cursor-pointer ${
+                  selectedCategory === category
+                    ? 'theme-cta shadow-md'
+                    : 'theme-surface border hover:opacity-90'
+                }`}
+              >
+                {category}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
-            onClick={() => {
-              setSelectedCategory('All');
-              applySmartSearchOrFilter('');
-            }}
-            className="px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-extrabold bg-[#1c2334] hover:bg-[#27314a] border border-cyan-500/40 text-cyan-300 flex items-center gap-1.5 shrink-0 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to All</span>
-          </button>
-        )}
-        {CATEGORIES.map(category => (
-          <button
-            key={category}
-            onClick={() => handleSelectCategory(category)}
-            className={`px-3.5 sm:px-4 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold transition-all shrink-0 cursor-pointer ${
-              selectedCategory === category
-                ? 'theme-cta shadow-md'
-                : 'theme-surface border hover:opacity-90'
+            onClick={() => setIsLayoutBarOpen(prev => !prev)}
+            className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer border transition-all ${
+              isLayoutBarOpen ? 'theme-cta shadow-md border-transparent' : 'theme-surface hover:opacity-90'
             }`}
+            title="Switch Layout Design"
+            aria-expanded={isLayoutBarOpen}
           >
-            {category}
+            <Layout className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Layout:</span>
+            <span className="font-black">
+              {({
+                'netflix-rows': 'Rows',
+                'netflix-top10': 'Top 10',
+                'netflix-rail': 'Sidebar',
+                'netflix-bento': 'Bento',
+                'netflix-editorial': 'Split',
+                'netflix-grid': 'Grid',
+              } as Record<ThemeLayoutVariant, string>)[effectiveSiteLayout]}
+            </span>
           </button>
-        ))}
+        </div>
+
+        {isLayoutBarOpen && (
+          <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap scrollbar-none pt-1 border-t" style={{ borderColor: 'var(--theme-border)' }}>
+            <span className="text-[11px] font-bold theme-muted shrink-0 flex items-center gap-1">
+              <Palette className="w-3.5 h-3.5 theme-accent-text" />
+              <span>Design Layout:</span>
+            </span>
+            {(
+              [
+                { id: 'netflix-rows', label: 'Hero + Rows' },
+                { id: 'netflix-top10', label: 'Top 10 Ranked' },
+                { id: 'netflix-rail', label: 'Sidebar + Rows' },
+                { id: 'netflix-bento', label: 'Bento Stage' },
+                { id: 'netflix-editorial', label: 'Magazine Split' },
+                { id: 'netflix-grid', label: 'Catalog Wall' },
+              ] as Array<{ id: ThemeLayoutVariant; label: string }>
+            ).map(opt => {
+              const isActive = effectiveSiteLayout === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleQuickSwitchLayout(opt.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 cursor-pointer transition-all border ${
+                    isActive ? 'theme-cta shadow font-black border-transparent' : 'theme-surface hover:opacity-90'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* MAIN CONTAINER (Supports 6 UI/UX Layout Architectures from Admin Theme Studio) */}
@@ -6485,6 +6645,7 @@ export default function App() {
                   { label: '🌍 All Live', query: '' },
                   { label: '🇵🇭 Pinay', query: 'pinay' },
                   { label: '🍒 Teen (18+)', query: 'teen' },
+                  { label: '💑 Couple', query: 'couple' },
                   { label: '🇯🇵 Japanese', query: 'japanese' },
                   { label: '🇰🇷 Korean', query: 'korean' },
                   { label: '🇹🇭 Thai', query: 'thai' },
@@ -6495,6 +6656,7 @@ export default function App() {
                   const isChipActive =
                     (!chip.query && selectedCategory === 'All' && !externalApiConfig.modelsCountry && !externalApiConfig.tag && !externalApiConfig.profileEthnicity) ||
                     (chip.query === 'teen' && selectedCategory === '🍒 Teen (18+)') ||
+                    (chip.query === 'couple' && selectedCategory === '💑 Couple') ||
                     (chip.query && searchQuery.trim().toLowerCase() === chip.query);
                   return (
                     <button
@@ -6513,8 +6675,10 @@ export default function App() {
                           void syncAllExternalModels(resetCfg);
                         } else if (chip.query === 'teen') {
                           handleSelectCategory('🍒 Teen (18+)');
+                        } else if (chip.query === 'couple') {
+                          handleSelectCategory('💑 Couple');
                         } else {
-                          if (selectedCategory === '🍒 Teen (18+)') {
+                          if (selectedCategory === '🍒 Teen (18+)' || selectedCategory === '💑 Couple') {
                             startTransition(() => setSelectedCategory('All'));
                           }
                           applySmartSearchOrFilter(chip.query);
@@ -7071,6 +7235,7 @@ export default function App() {
                     {[
                       { label: '🇵🇭 Pinay', query: 'pinay' },
                       { label: '🍒 Teen 18+', query: 'teen' },
+                      { label: '💑 Couple', query: 'couple' },
                       { label: '🇯🇵 Japan', query: 'japanese' },
                       { label: '🇰🇷 Korea', query: 'korean' },
                     ].map((q) => (
@@ -7080,6 +7245,8 @@ export default function App() {
                         onClick={() => {
                           if (q.query === 'teen') {
                             handleSelectCategory('🍒 Teen (18+)');
+                          } else if (q.query === 'couple') {
+                            handleSelectCategory('💑 Couple');
                           } else {
                             applySmartSearchOrFilter(q.query);
                           }
@@ -10010,6 +10177,11 @@ export default function App() {
                         const isOnline = Boolean(u.isOnlineNow || isCurrentSession);
 
                         const applyAdminObmAndStatus = async (nextDisabled: boolean, nextObmApproved?: boolean) => {
+                          adminStatusLockRef.current.set(normU, {
+                            isAccountDisabled: nextDisabled,
+                            isObmApproved: nextObmApproved,
+                            expiresAt: Date.now() + 15000,
+                          });
                           setAdminServerUsers(prev =>
                             prev.map(item =>
                               item.username.trim().replace(/^@/, '').toLowerCase() === normU
@@ -10023,29 +10195,37 @@ export default function App() {
                                 : item
                             )
                           );
-                          const updatedLocal = registeredUsers.map(item =>
-                            item.username.trim().replace(/^@/, '').toLowerCase() === normU
-                              ? {
-                                  ...item,
-                                  isAccountDisabled: nextDisabled,
-                                  ...(typeof nextObmApproved === 'boolean'
-                                    ? { isObmApproved: nextObmApproved, hasVipPass: nextObmApproved }
-                                    : {}),
-                                }
-                              : item
-                          );
-                          setRegisteredUsers(updatedLocal);
-                          try {
-                            localStorage.setItem('chikas_registered_users', JSON.stringify(updatedLocal));
-                          } catch {}
+                          setRegisteredUsers(prev => {
+                            const updatedLocal = prev.map(item =>
+                              item.username.trim().replace(/^@/, '').toLowerCase() === normU
+                                ? {
+                                    ...item,
+                                    isAccountDisabled: nextDisabled,
+                                    ...(typeof nextObmApproved === 'boolean'
+                                      ? { isObmApproved: nextObmApproved, hasVipPass: nextObmApproved }
+                                      : {}),
+                                  }
+                                : item
+                            );
+                            try {
+                              localStorage.setItem('chikas_registered_users', JSON.stringify(updatedLocal));
+                            } catch {}
+                            return updatedLocal;
+                          });
                           if (isCurrentSession) {
-                            setMaleUser(prev => ({
-                              ...prev,
-                              isAccountDisabled: nextDisabled,
-                              ...(typeof nextObmApproved === 'boolean'
-                                ? { isObmApproved: nextObmApproved, hasVipPass: nextObmApproved }
-                                : {}),
-                            }));
+                            setMaleUser(prev => {
+                              const nextUser: MaleUser = {
+                                ...prev,
+                                isAccountDisabled: nextDisabled,
+                                ...(typeof nextObmApproved === 'boolean'
+                                  ? { isObmApproved: nextObmApproved, hasVipPass: nextObmApproved }
+                                  : {}),
+                              };
+                              try {
+                                localStorage.setItem('chikas_active_male_user', JSON.stringify(nextUser));
+                              } catch {}
+                              return nextUser;
+                            });
                             if (nextDisabled || nextObmApproved === false) {
                               setHasAvailVideoCall(false);
                               setActiveVideo(null);
@@ -10094,7 +10274,22 @@ export default function App() {
                               );
                             }
                             if (statusResp.ok) {
-                              void fetchAdminUsersAndPresence();
+                              const statusData = (await statusResp.json().catch(() => null)) as { user?: MaleUser } | null;
+                              if (statusData?.user) {
+                                const savedUser = statusData.user;
+                                adminStatusLockRef.current.set(normU, {
+                                  isAccountDisabled: Boolean(savedUser.isAccountDisabled),
+                                  isObmApproved: savedUser.isObmApproved,
+                                  expiresAt: Date.now() + 8000,
+                                });
+                                setAdminServerUsers(prev =>
+                                  prev.map(item =>
+                                    item.username.trim().replace(/^@/, '').toLowerCase() === normU
+                                      ? { ...item, ...savedUser, password: savedUser.password || item.password }
+                                      : item
+                                  )
+                                );
+                              }
                             }
                           } catch {}
                         };

@@ -15,8 +15,8 @@ import {
   normalizeUsernameKey,
   OnlinePresenceRecord,
   parseServerDeviceInfo,
+  patchUserFields,
   PersistedUserRecord,
-  recordDeletedUsername,
   ReqLike,
   ResLike,
   setObmSwitchState,
@@ -24,6 +24,7 @@ import {
   toPublicUser,
   upsertPresence,
   upsertUser,
+  type UserFieldPatch,
   verifyUserPassword,
 } from './userStore.js';
 
@@ -187,13 +188,21 @@ export async function handleLoginUser(req: ReqLike, res: ResLike) {
   const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
   const clientIp = getClientIp(req);
   const now = Date.now();
-  found.plainPassword = password;
-  found.lastDeviceName = deviceName;
-  found.lastAppMode = appMode;
-  found.clientIp = clientIp;
-  found.lastSeenAt = now;
-
-  const saved = await upsertUser(found);
+  const saved =
+    (await patchUserFields(found.normUsername, {
+      plainPassword: password,
+      lastDeviceName: deviceName,
+      lastAppMode: appMode,
+      clientIp,
+      lastSeenAt: now,
+    })) || {
+      ...found,
+      plainPassword: password,
+      lastDeviceName: deviceName,
+      lastAppMode: appMode,
+      clientIp,
+      lastSeenAt: now,
+    };
 
   if (typeof body.sessionId === 'string' && body.sessionId.trim()) {
     await upsertPresence({
@@ -231,30 +240,32 @@ export async function handleSyncUser(req: ReqLike, res: ResLike) {
     return res.status(404).json({ error: 'User not found' });
   }
 
+  const patch: UserFieldPatch = {};
   if (typeof body.balanceCredit === 'number' && Number.isFinite(body.balanceCredit) && body.balanceCredit >= 0) {
-    existing.balanceCredit = Math.round(body.balanceCredit);
+    patch.balanceCredit = Math.round(body.balanceCredit);
   }
   if (typeof body.tokens === 'number' && Number.isFinite(body.tokens) && body.tokens >= 0) {
-    existing.tokens = Math.round(body.tokens);
+    patch.tokens = Math.round(body.tokens);
   }
   if (typeof body.profilePic === 'string') {
-    existing.profilePic = body.profilePic.trim().slice(0, 500);
+    patch.profilePic = body.profilePic.trim().slice(0, 500);
   }
-  if (!existing.isObm && typeof body.hasVipPass === 'boolean') {
-    existing.hasVipPass = body.hasVipPass;
+  const existingIsObm = Boolean(existing.isObm || /obm/i.test(existing.username || ''));
+  if (!existingIsObm && typeof body.hasVipPass === 'boolean') {
+    patch.hasVipPass = body.hasVipPass;
   }
-  if (!existing.isObm && typeof body.vipExpiresAt === 'number' && Number.isFinite(body.vipExpiresAt)) {
-    existing.vipExpiresAt = body.vipExpiresAt;
+  if (!existingIsObm && typeof body.vipExpiresAt === 'number' && Number.isFinite(body.vipExpiresAt)) {
+    patch.vipExpiresAt = body.vipExpiresAt;
   }
 
   const { deviceName, appMode } = parseServerDeviceInfo(req, body.deviceName, body.appMode);
   const clientIp = getClientIp(req);
-  existing.lastDeviceName = deviceName;
-  existing.lastAppMode = appMode;
-  existing.clientIp = clientIp;
-  existing.lastSeenAt = Date.now();
+  patch.lastDeviceName = deviceName;
+  patch.lastAppMode = appMode;
+  patch.clientIp = clientIp;
+  patch.lastSeenAt = Date.now();
 
-  const saved = await upsertUser(existing);
+  const saved = (await patchUserFields(normUsername, patch)) || { ...existing, ...patch };
   const switchState = await getObmSwitchState();
   res.setHeader('Cache-Control', 'no-store');
   return res.status(200).json({
@@ -353,11 +364,12 @@ export async function handlePresenceHeartbeat(req: ReqLike, res: ResLike) {
       userRecord.clientIp !== clientIp ||
       now - userRecord.lastSeenAt > 30_000;
     if (deviceChanged) {
-      userRecord.lastDeviceName = deviceName;
-      userRecord.lastAppMode = appMode;
-      userRecord.clientIp = clientIp;
-      userRecord.lastSeenAt = now;
-      await upsertUser(userRecord);
+      await patchUserFields(userRecord.normUsername, {
+        lastDeviceName: deviceName,
+        lastAppMode: appMode,
+        clientIp,
+        lastSeenAt: now,
+      });
     }
   }
 
@@ -466,20 +478,22 @@ export async function handleAdminUserStatus(req: ReqLike, res: ResLike, rawUsern
     return res.status(404).json({ error: 'User not found in system' });
   }
   const effectiveIsObm = Boolean(user.isObm || /obm/i.test(user.username || ''));
-  user.isObm = effectiveIsObm;
+  const statusPatch: { isObm: boolean; hasVipPass?: boolean; isAccountDisabled?: boolean } = {
+    isObm: effectiveIsObm,
+  };
   if (typeof body.isObmApproved === 'boolean') {
-    user.hasVipPass = body.isObmApproved;
-    user.isAccountDisabled =
+    statusPatch.hasVipPass = body.isObmApproved;
+    statusPatch.isAccountDisabled =
       typeof body.isAccountDisabled === 'boolean' ? body.isAccountDisabled : !body.isObmApproved;
   } else if (typeof body.isAccountDisabled === 'boolean') {
-    user.isAccountDisabled = body.isAccountDisabled;
+    statusPatch.isAccountDisabled = body.isAccountDisabled;
     if (effectiveIsObm) {
-      user.hasVipPass = !body.isAccountDisabled;
+      statusPatch.hasVipPass = !body.isAccountDisabled;
     }
   }
-  const saved = await upsertUser(user);
+  const saved = (await patchUserFields(norm, statusPatch)) || { ...user, ...statusPatch };
   const activeSessions = await listActivePresence();
   const isOnline = activeSessions.some((sess) => sess.normUsername === norm);
   res.setHeader('Cache-Control', 'no-store');
-  return res.status(200).json({ ok: true, user: toPublicUser(saved, isOnline) });
+  return res.status(200).json({ ok: true, user: toAdminUser(saved, isOnline) });
 }

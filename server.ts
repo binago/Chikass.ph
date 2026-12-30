@@ -740,6 +740,11 @@ async function startServer() {
                 if (countryCode.toLowerCase() === 'ph') {
                   inferredTags.add('pinay');
                 }
+                const itemGender = typeof item.gender === 'string' ? item.gender.toLowerCase() : '';
+                if (genderParam.toLowerCase() === 'couple' || itemGender.includes('couple')) {
+                  inferredTags.add('couple');
+                  inferredTags.add('couples');
+                }
                 const tags = Array.from(inferredTags).slice(0, 12);
 
                 return {

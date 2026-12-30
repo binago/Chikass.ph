@@ -168,9 +168,31 @@ export default async function handler(req: ReqLike, res: ResLike) {
         const languages = Array.isArray(item.languages)
           ? item.languages.filter((l): l is string => typeof l === 'string').slice(0, 5)
           : [];
-        const tags = Array.isArray(item.tags)
-          ? item.tags.filter((t): t is string => typeof t === 'string').slice(0, 10)
+        const baseTags = Array.isArray(item.tags)
+          ? item.tags.filter((t): t is string => typeof t === 'string')
           : [];
+        const inferredTags = new Set<string>(baseTags);
+        if (tagParam) {
+          inferredTags.add(tagParam);
+          const slug = tagParam.includes('/') ? tagParam.split('/').pop() || '' : tagParam;
+          if (slug) inferredTags.add(slug);
+          if (/teen/i.test(tagParam)) {
+            inferredTags.add('teen');
+            inferredTags.add('teens');
+          }
+          if (/pinay|filipina/i.test(tagParam)) {
+            inferredTags.add('pinay');
+          }
+        }
+        if (countryCode.toLowerCase() === 'ph') {
+          inferredTags.add('pinay');
+        }
+        const itemGender = typeof item.gender === 'string' ? item.gender.toLowerCase() : '';
+        if (genderParam.toLowerCase() === 'couple' || itemGender.includes('couple')) {
+          inferredTags.add('couple');
+          inferredTags.add('couples');
+        }
+        const tags = Array.from(inferredTags).slice(0, 12);
 
         return {
           id: `ext_${idStr}`,
@@ -180,7 +202,7 @@ export default async function handler(req: ReqLike, res: ResLike) {
           snapshotUrl,
           streamUrl,
           countryCode,
-          gender: typeof item.gender === 'string' ? item.gender : 'female',
+          gender: typeof item.gender === 'string' ? item.gender : (genderParam || 'female'),
           status,
           isPrivate,
           viewersCount,

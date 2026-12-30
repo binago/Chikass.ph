@@ -223,7 +223,7 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
   const adjustZoom = (delta: number) => {
     setVideoZoom((prev) => {
       const next = Math.round((prev + delta) * 100) / 100;
-      return Math.min(2, Math.max(0.75, next));
+      return Math.min(5, Math.max(0.75, next));
     });
   };
 
@@ -262,7 +262,7 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       const dist = Math.hypot(dx, dy);
       const scale = dist / pinchStartDistRef.current;
-      const nextZoom = Math.min(2.2, Math.max(0.75, pinchStartZoomRef.current * scale));
+      const nextZoom = Math.min(5, Math.max(0.75, pinchStartZoomRef.current * scale));
       setVideoZoom(Math.round(nextZoom * 100) / 100);
       return;
     }
@@ -602,7 +602,7 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                 <button
                   type="button"
                   onClick={() => adjustZoom(0.25)}
-                  disabled={videoZoom >= 2}
+                  disabled={videoZoom >= 5}
                   className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40 border border-white/20 text-white flex items-center justify-center cursor-pointer shrink-0"
                   title="Zoom In / Lakihan"
                   aria-label="Zoom In"
@@ -914,7 +914,7 @@ export const SwipeableLiveViewer: React.FC<SwipeableLiveViewerProps> = ({
                     <button
                       type="button"
                       onClick={() => adjustZoom(0.25)}
-                      disabled={videoZoom >= 2}
+                      disabled={videoZoom >= 5}
                       className="w-7 h-8 rounded-full hover:bg-white/15 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer shrink-0"
                       title="Zoom In (+)"
                       aria-label="Zoom In"
